@@ -147,7 +147,7 @@ GitHub 需代理：`git -C F:\sub2 config --local http.proxy http://127.0.0.1:78
 | `project-docs/04-git-workflow.md` | Git 流程主文档：分支/提交/PR/合并/撤销/门禁/红线 |
 | `tools/pre-push-check.ps1` | 本地合并门禁：-Scope docs/backend/frontend/all，-Mode quick/full；CI 停摆时它就是门禁 |
 | `.github/PULL_REQUEST_TEMPLATE.md` | PR 四段模板 + 自检清单（含 --repo、迁移编号、i18n、变异验证） |
-| `tools/verify-deployed-build.ps1` | 线上后端版本/前端构建与本地 HEAD 比对 |
+| `tools/verify-deployed-build.ps1` | 线上后端版本/前端构建与本地 HEAD（或 `-ExpectedCommit` 指定的提交）比对 |
 
 ## 变更请求面板（forge 插件）绑定规范
 
