@@ -1,7 +1,7 @@
 # Sub2API 二开项目 — 总览
 
-> 状态：**安全整改已全部合入 develop（#18 / #19 / #21）；#22 已合并；#24 合并后已回退（`38ce3715a`）；#23 仍开放待合并；尚未部署上线**
-> 最后更新：2026-11-14（PR 状态用 `gh pr view --repo AnBooting/sub2api` + `git fetch origin` 实测；工作区与 Git 流程按 04-git-workflow.md 收口）
+> 状态：**所有 PR 均已处理完毕，当前 0 个 OPEN PR（#23 于 2026-11-19 合并；#24 回退后已于 11-14 重新应用）；线上正运行 #23 的合并提交 `5cf123a93`（2026-12-09 实测；截至当日 develop 在其后只有文档提交）**
+> 最后更新：2026-12-09（PR 状态用 `gh pr list --repo AnBooting/sub2api` + `git fetch origin` 实测；线上版本用 `tools/verify-deployed-build.ps1` 实测；工作区与 Git 流程按 04-git-workflow.md 收口）
 
 ## 1. 项目定位
 
@@ -20,7 +20,7 @@
 | P1 | 补齐国模（国内大模型厂商）分类与绑定校验 | 待评审 |
 | P2 | 按 PRD 实现功能 | 见 `project-docs/prd/` |
 | P3 | 本地 Docker 全栈跑通 + 端到端验收 | 未开始 |
-| P4 | 部署到生产服务器 | 未开始（缺服务器信息） |
+| P4 | 部署到生产服务器 | 已上线（2026-12-09 实测：线上后端 `0.2.17-fork.5cf123a93` = #23 的合并提交，`/health` 200；服务端配置项未核对，见 §7 末尾） |
 
 ## 3. 明确边界
 
@@ -79,9 +79,9 @@
 
 ---
 
-## 7. 当前 PR 状态（2026-11-14 用 `gh pr view --repo AnBooting/sub2api` 实测）
+## 7. 当前 PR 状态（2026-12-09 用 `gh pr list --repo AnBooting/sub2api --state all` 实测）
 
-> **读文档前先看这张表**：**当前 1 个 OPEN PR：#23**（设计系统重写，F2 已修，等待维护者合并）。
+> **读文档前先看这张表**：**当前 0 个 OPEN PR**（#23 已于 2026-11-19 合并，#24 回退后已重新应用）。
 > 标 **MERGED** 的都已进入 `develop`，但**不等于已上线**——上线状态单看 §7 末尾那条部署结论；
 > 标 **CLOSED（未合入）** 的是关掉的历史行，任何文档都不得把它们写成"已上线"。
 
@@ -91,48 +91,48 @@
 | #12 | audit: 全量审查修复（安全/健壮性/前端 API 类型）与审计文档 | **MERGED（2026-10-29）** | 已包含上游 0.2.17 同步（迁移文件与 #11 逐字一致）。**2026-10-21 复审第 2/3/4 项已修**：observer 自身收尾要交出 pending 重试、closed 标记不再阻断结算、失败审计与最终费用行分开，并补了冻结时长的封顶口径 |
 | #13 | feat(product): 补齐 PRD 功能的用户/管理端可见性、单位口径与站内帮助页 | **MERGED（2026-10-29）** | 品牌额度标签、站内帮助页、以及本目录下的**两份手册**都在这个 PR 里；已包含上游 0.2.17 同步。**2026-10-21 复审第 5 项已修**：用户侧视频任务只给稳定错误码 + 可公开文案，内部诊断留在管理端 |
 | #14 | build: move the Go toolchain to 1.27.3 | **MERGED（2026-10-21）** | go 指令 + 三个 workflow 的版本断言 + **三个 Dockerfile**（含根 Dockerfile）一起升到 1.27.3，解除 `backend-security` 的标准库公告 GO-2026-6809；新增契约测试把 go.mod 与所有构建入口的版本绑在一起。合并顺序上最先合 |
-| #18 | fix(security): 转发头信任反转、限流账号维度与部署可验证性整改 | **MERGED（2026-11-08）** | 合并提交 `4a0064318`，进入 `develop`。含 PR #18 复审的三项修复（Compose 固定网络与网关信任、认证身份严格解析、SMTP GET/PUT 一致），见 [reviews/2026-11-01-pr18-review/](reviews/2026-11-01-pr18-review/)。**代码已合入但线上仍运行 `f9d8bc855`，尚未部署** |
+| #18 | fix(security): 转发头信任反转、限流账号维度与部署可验证性整改 | **MERGED（2026-11-08）** | 合并提交 `4a0064318`，进入 `develop`。含 PR #18 复审的三项修复（Compose 固定网络与网关信任、认证身份严格解析、SMTP GET/PUT 一致），见 [reviews/2026-11-01-pr18-review/](reviews/2026-11-01-pr18-review/)。**代码在 `5cf123a93` 里，线上正运行该提交（2026-12-09 实测）** |
 | #19 | fix(security): 收敛用户响应字段并阻止 SMTP 未配置时发码 | **MERGED（2026-11-08）** | 作者 Akanyi，合并提交 `4965ca5e9`。对应交接文档 §3.1（F-05 用户面分组字段收敛、F-04 监控快照 config 白名单）与 I-01 后半（SMTP 未配置时拒绝发码）。评审结论 Approve / 0 Critical / 0 Required，证据见 [reviews/2026-11-08-pr19-review/](reviews/2026-11-08-pr19-review/) |
 | #20 | docs(reviews): correct PR status after #18 merge and record PR19 review | **MERGED（2026-11-08）** | 状态文档订正 + PR #19 评审证据入库。做法是**直接快进推入 develop**（`4a0064318..7c2848bed`，项目规则允许直接推集成分支），GitHub 随即自动把 #20 标为 MERGED —— 不是通过 PR 页面合并 |
 | #21 | fix(auth): localize SMTP-not-configured message and close PR19 review nits | **MERGED（2026-11-09）** | 评审方（非 #19 作者）收口 #19 的 5 条 Nit：`EMAIL_NOT_CONFIGURED` 的 zh/en 映射与可行动提示、两处过时注释/测试名、`IsConfigured` reason 口径、异步用例空转断言。作者 `yylovehhy`，**由 `Akanyi` 合并**，合并提交 `32ed7e6ee`（`--merge` 保留合并提交，base `develop` @ `29a0f0125`）；共 9 文件 +63/−6，**不含迁移**。合并后分支 `fix/pr19-review-nits-20261108` 已本地与远端双删 |
 | #22 | fix: test-station audit — gateway empty-payload guard, setup status truth, redeem Retry-After | **MERGED（2026-11-13）** | 合并提交 `9a0088582`（head `02a474aff`）。空 messages 与无上下文请求在上游前拒绝、`/setup/status` 改用 `setup.NeedsSetup()`、兑换 429 下发 Retry-After；Responses 的 context-only 合法用法保留。证据 `reviews/2026-11-11-test-station-audit/` |
-| #24 | fix(ui): 弹窗焦点陷阱 + 浏览器 e2e 组件测试设施 | **MERGED 后已 REVERTED（2026-11-14）** | 合并提交 `f887dd35b`（head `1f5fca9e3`），随后由 `38ce3715a` 以 `git revert -m 1` 回退。原因：本会话在收到「合并不在本会话」约束前执行了合并。**代码已从 develop 移除**；PR 页面仍显示 MERGED（GitHub 不支持 reopen 已合并 PR），要再次合入需另开 PR。修复内容与证据仍保存在分支 `feat/dialog-focus-trap-e2e` 上 |
-| #23 | refactor(frontend): 把整套视觉重构成一个有明确哲学的设计系统（暖纸编辑体） | **OPEN（待合并）** | 分支 `dsh-47f1877f-3135`，head `413ca3826`（2026-11-14）。F1/F3/F4 已修；2026-11-13 外部 review 的 **F2（深色主按钮 hover/active 3.18 / 2.09:1）已修**，primary 纳入生产矩阵后 32/32。合并 `develop` 时按语义解决 `BaseDialog.vue` / `UserApiKeysModal.vue` 冲突、同步 e2e 的 `Close dialog` 断言，并修掉合并后暴露的 `DateRangePicker.vue` scoped `@apply btn` 编译错误。证据 `reviews/2026-11-13-pr23-review-fixes/`。**未合并，等待维护者** |
-| #7 | feat(frontend): 暖色电影感设计体系（替换 Fluent 视觉层，保留组件结构与边界加固） | **CLOSED（未合入）** | ⚠️ **前端视觉重设计尚未上线**。它写在上游 0.2.17 同步之前，而本轮 PR 改动了同样的界面文件。分支 `feat/frontend-fluent-redesign-clean` 已于 2026-11-10 归档为标签 `archive/feat-fluent-redesign`（指向 `d52241fdb`，含 5 个提交）后从远端删除，**提交一个没丢**：`git switch -c feat/frontend-fluent-redesign-clean archive/feat-fluent-redesign` 即可恢复工作分支。重做前置条件写在 PR #7 的评论里。**任何文档都不得把它描述为已上线** |
+| #24 | fix(ui): 弹窗焦点陷阱 + 浏览器 e2e 组件测试设施 | **MERGED（2026-11-14，当日回退后重新应用）** | 合并提交 `f887dd35b`（head `1f5fca9e3`），当日由 `38ce3715a` 以 `git revert -m 1` 回退（原因：本会话在收到「合并不在本会话」约束前执行了合并），再由 `41a0d7e44`（`Reapply`）重新带回 develop——**现已在 develop，并包含在线上运行的 `5cf123a93` 里**；PR 页面在回退期间仍显示 MERGED（GitHub 不支持 reopen 已合并 PR），所以用 `Reapply` 而不是另开 PR。证据在 `reviews/2026-11-13-pr24-review-fixes/`；分支 `feat/dialog-focus-trap-e2e` 已于 2026-12-09 清理删除（顶端 `1f5fca9e3` 在 `origin/develop` 里） |
+| #23 | refactor(frontend): 把整套视觉重构成一个有明确哲学的设计系统（暖纸编辑体） | **MERGED（2026-11-19）** | 由 Akanyi 以合并提交 `5cf123a93` 合入（head `53b1c1e9f`，base `develop` @ `875429f9c`）。F1/F3/F4 已修；2026-11-13 外部 review 的 **F2（深色主按钮 hover/active 3.18 / 2.09:1）已修**，primary 纳入生产矩阵后 32/32。合并 `develop` 时按语义解决 `BaseDialog.vue` / `UserApiKeysModal.vue` 冲突、同步 e2e 的 `Close dialog` 断言，并修掉合并后暴露的 `DateRangePicker.vue` scoped `@apply btn` 编译错误。证据 `reviews/2026-11-13-pr23-review-fixes/`。分支 `dsh-47f1877f-3135` 与其 worktree 已于 2026-12-09 清理删除（顶端 `53b1c1e9f` 在 `origin/develop` 里） |
+| #7 | feat(frontend): 暖色电影感设计体系（替换 Fluent 视觉层，保留组件结构与边界加固） | **CLOSED（未合入）** | ⚠️ **#7 本身未合入**；前端视觉重做最终随 #23（暖纸编辑体）进入 develop（2026-11-19 合并，包含在线上运行的 `5cf123a93` 里）。它写在上游 0.2.17 同步之前，而本轮 PR 改动了同样的界面文件。分支 `feat/frontend-fluent-redesign-clean` 已于 2026-11-10 归档为标签 `archive/feat-fluent-redesign`（指向 `d52241fdb`，含 5 个提交）后从远端删除，**提交一个没丢**：`git switch -c feat/frontend-fluent-redesign-clean archive/feat-fluent-redesign` 即可恢复工作分支。重做前置条件写在 PR #7 的评论里。**任何文档都不得把它描述为已上线** |
 | #6 | refactor(frontend): 迁移到 Fluent/Azure 设计体系并加固边界场景 | **CLOSED（未合入）** | 已被 PR #7 取代 |
 | #1–#4 | 基线、CNY 计费与节假日、视频异步锁价、PRD 交付 | **MERGED** | 已进入 develop |
 
-**合并顺序（已完成）**：**#14（10-21）→ #11（10-28）→ #12（10-29）→ #13（10-29）→ #18（11-08）→ #19（11-08）→ #21（11-09）→ #22（11-13）→ #24（11-14）**；#20（文档/证据）以直接快进入 develop 的方式完成。`origin/develop` 现含 `f887dd35b`（#24），本地 `develop` 与远端同点，此后只追加文档提交。#21 是纯代码/文案收口，未新增迁移，迁移文件在 #11/#12/#13 之间仍逐字一致，243–250 未复活；#22 与 #24 同样不含迁移。
+**合并顺序（已完成）**：**#14（10-21）→ #11（10-28）→ #12（10-29）→ #13（10-29）→ #18（11-08）→ #19（11-08）→ #21（11-09）→ #22（11-13）→ #24（11-14）→ #23（11-19）**；#20（文档/证据）以直接快进入 develop 的方式完成。`origin/develop` 现为 `5cf123a93`（#23 的合并提交），此后只追加文档提交。其中 #24 在 11-14 合并（`f887dd35b`）、同日回退（`38ce3715a`）、同日重新应用（`41a0d7e44`）。#21 是纯代码/文案收口，未新增迁移，迁移文件在 #11/#12/#13 之间仍逐字一致，243–250 未复活；#22、#24 与 #23 同样不含迁移。
 
 **PR 编号沿革（避免后来人疑惑）**：PR 编号由 GitHub 按仓库自增分配，**不可选、不可复用**（关闭未合并的 PR 也永久占号）。因此 #20 是文档/证据 PR（已合入），#21 才是 Nit 收口 PR；两者顺序不代表重要性，只代表创建时间。
 
-**当前 1 个开放 PR：#23**（#21 已于 2026-11-09T10:50:38Z 合入；#22 于 2026-11-13、#24 于 2026-11-14 合入）。**部署仍未发生**（2026-11-10 用 `tools/verify-deployed-build.ps1` 实测，此后未重新探测）：
-线上 `https://sub2.lansn.icu/` 的 `/api/v1/settings/public` 返回值里的 version 是 `0.2.17-fork.f9d8bc855`，
-与本地 `develop` 顶端不一致（探测时 HEAD 为 `32ed7e6ee`），脚本报 `[DRIFT]` 并以**退出码 1** 结束——即 #18/#19/#21 的代码都还没上线，线上仍是 PR #18 之前的基线。
-同一次探测还确认：线上首页 HTML 内联的 `__APP_CONFIG__.version` 是**空串**（已知缺陷 D-02，修复在 `setting_public.go` + `Dockerfile`，需下次构建才生效）。
-上线前的人工事项见 [23-handoff](23-handoff-security-remediation-2026-10-30.md) §4 与 [ACTION-ITEMS.md](reviews/2026-10-30-security-remediation/ACTION-ITEMS.md)。
-**发布归属（2026-11-10 明确）**：服务器 SSH 接入、`docker-compose.local.yml`/`.env` 所在目录、镜像 tag 规则、DB 备份路径都不在本会话手里，
-因此**本轮不做部署**，生产发布留给同事执行。代价要写在明面上：同事上线之前，`https://sub2.lansn.icu/` 仍在跑那个 10-29 的二进制，
-**F-01（伪造 `X-Real-IP` 绕过 IP 限流，P0）等缺陷在生产上继续暴露**——「已合入 develop」不等于「线上已修复」，任何文档都不许把两者混写。
+**当前 0 个 OPEN PR**（#23 已于 2026-11-19T13:52:31Z 合入；#24 于 2026-11-14 回退后重新应用）。**部署状态（2026-12-09 用 `tools/verify-deployed-build.ps1` 实测）**：
+线上 `https://sub2.lansn.icu/` 的 `/api/v1/settings/public` 返回值里的 version 是 `0.2.17-fork.5cf123a93`，即 #23 的合并提交；
+与本地 `develop`（`5cf123a93`）一致，强判据 `[OK]`、脚本**退出码 0**；首页 HTML 内联的 `__APP_CONFIG__.version` 同为 `0.2.17-fork.5cf123a93`，`/health` 返回 200。也就是说 #18–#24 的代码都已在线上；而 2026-11-10 探测时线上还是 `0.2.17-fork.f9d8bc855`（#18 之前的基线）。
+这次探测**没有**核对的：服务端配置（`SERVER_TRUSTED_PROXIES`、`deploy/Caddyfile.edgeone` 里的 EdgeOne 回源网段——仓库里第 74 行仍是占位符 `REPLACE_WITH_EDGEONE_ORIGIN_CIDRS`、`trust_forwarded_ip_for_api_key_acl` 的两步切换）与 [08-runbook.md](08-runbook.md) §8 的 5 条限流绕过自检。「二进制已上线」**不等于** F-01 等修复已在线上生效，要有人在服务器上核对或跑完自检才能下结论。
+上线人工事项的清单见 [23-handoff](23-handoff-security-remediation-2026-10-30.md) §4 与 [ACTION-ITEMS.md](reviews/2026-10-30-security-remediation/ACTION-ITEMS.md)。发布人和发布时刻本会话不掌握：仓库里没有部署记录，也没有 04-git-workflow.md §7 建议的 `deploy-<日期>` 标签。
+**发布归属**：服务器 SSH 接入、`docker-compose.local.yml`/`.env` 所在目录、镜像 tag 规则、DB 备份路径都不在本会话手里（2026-11-10 明确，本会话同样没有这些信息），
+因此本会话**不做部署**，生产发布由同事执行。代价要写在明面上：每次合并到上线之间，`https://sub2.lansn.icu/` 跑的都是上一次发布的二进制，
+**F-01（伪造 `X-Real-IP` 绕过 IP 限流，P0）等缺陷在那段窗口里继续在生产上暴露**——「已合入 develop」不等于「线上已修复」，任何文档都不许把两者混写。
 
-同事的发布依据：流程/自检/回滚见 [05-deploy-docker.md §4](05-deploy-docker.md#L85)；上线动作必须按 [23-handoff §4](23-handoff-security-remediation-2026-10-30.md#L275) 的
+发布依据（下次发布同样适用）：流程/自检/回滚见 [05-deploy-docker.md §4](05-deploy-docker.md#L85)；上线动作必须按 [23-handoff §4](23-handoff-security-remediation-2026-10-30.md#L275) 的
 **4.1 填 EdgeOne 回源网段 → 4.2 两步上线**（第 2 步才改 `trust_forwarded_ip_for_api_key_acl` 判定，配错会全站 429）**→ 4.3 发布后两项自检**，不要一次全上。
 迁移 `259_live_settlements.sql` / `260_usage_stats_repair.sql` 由启动时的 ent migrator 自动执行，**执行前先 `pg_dump`**；
 发布后跑 `tools/verify-deployed-build.ps1`，强判据**退出码 0** 且内联 version 非空才算成功。
 
-## 8. 工作区与本地门禁（2026-11-14 更新）
+## 8. 工作区与本地门禁（2026-12-09 更新）
 
 | 项 | 现状 |
 |---|---|
-| 工作区 | `F:\sub2` 在 `develop`，与 `origin/develop` 同步；`git status` 只剩 `AGENTS.md` 未提交（既有本地改动，刻意保留）；两份本地杂物（见下两行）仍在 `.git/info/exclude` |
-| worktree | `.agents/worktrees/dsh-47f1877f-3135` 承载 #23 分支，与远端同点、工作树干净；#23 合并后再清理 |
-| 本地分支 | `develop`、`main`、`dsh-47f1877f-3135`（#23 worktree）；#21 的 `fix/pr19-review-nits-20261108` 已删 |
-| 远端分支 | `develop`、`main`、`dsh-47f1877f-3135`（#23），以及 `feat/dialog-focus-trap-e2e`（#24 的修复，**代码已回退但分支保留**，要重新提交时直接复用）与 `fix/test-station-audit-20261111`（#22）——删远端已合并分支需单独授权，本轮未删。2026-11-10 清理时原有三个「有内容但不在 develop 上」的分支——`feat/frontend-fluent-redesign-clean`（PR #7 关闭未合入，5 个提交）、`chore/go-toolchain-1.27.3`（1 个未合入的 docs 提交）、`backup/develop-merged-20261021`（合并前快照，2 个提交）——**先打注释标签再删**，提交无丢失（见下行「标签」与「恢复已删分支」） |
-| 恢复已删分支 | 需要哪个就从标签拉回来：`git switch -c feat/frontend-fluent-redesign-clean archive/feat-fluent-redesign`（chore/backup 同理换成对应 `archive/*`），再 `git push -u origin <分支名>`。标签是注释标签，`git show <tag>` 能看到当初的归档说明 |
-| 标签 | 本地 **72** 个（清理前 69 + 本次 3 个归档）、`origin` 现在 **7** 个（都经 2026-11-10 显式授权推送）：3 个取证锚 `baseline-fork-2026-10-09` / `baseline-upstream-v0.2.15` / `baseline-v0.2.15`、`prepush/pr12-pr13-merged`（#12/#13 的 squash 提交在本地**唯一**的引用）、3 个归档 `archive/feat-fluent-redesign` / `archive/chore-go-toolchain-1.27.3` / `archive/backup-develop-merged-20261021`。其余 **65** 个 `v0.x` 刻意不推：那是上游/基线的版本号命名空间，推到 fork 会让人误以为 fork 发布过这些版本 |
-| main 同步 | 2026-11-10 把 `origin/main` 从 `ca8c14efc` 快进到 `develop` 顶（当时落后 **287** 个提交，`develop..main` = 0，纯快进、无合并提交）。规矩不变：`main` 永不直接提交，只从 `develop` 快进 |
+| 工作区 | `F:\sub2` 在 `develop`，与 `origin/develop` 同步；`git status` 干净（`AGENTS.md` 已在版本库里，不再有未提交的本地改动）；两份本地杂物（见下方「本地杂物」）仍在 `.git/info/exclude` |
+| worktree | 无。`dsh-47f1877f-3135` 的 worktree 随 #23 合并于 2026-12-09 清理；Windows 上要先删 `frontend/node_modules`，清理方法与超长路径的坑见 04-git-workflow.md §10 |
+| 本地分支 | `develop`、`main`（本地 `main` 停在 `b5ca836de`，落后 `origin/main` 2 个提交，未快进）。2026-12-09 删除 4 个已合并分支：`dsh-47f1877f-3135`（#23）、`feat/dialog-focus-trap-e2e`（#24）、`fix/test-station-audit-20261111`（#22）、`docs/sub2api-skill-refresh` |
+| 远端分支 | `develop`、`main`。2026-12-09 删除 4 个已合并分支的远端副本：`dsh-47f1877f-3135`（#23）、`feat/dialog-focus-trap-e2e`（#24，重新应用后代码已在 develop）、`fix/test-station-audit-20261111`（#22）、`docs/sub2api-skill-refresh`——删除前逐个确认顶端与本地相同且包含于 `origin/develop`、开放 PR 为 0。更早的 2026-11-10 清理时原有三个「有内容但不在 develop 上」的分支——`feat/frontend-fluent-redesign-clean`（PR #7 关闭未合入，5 个提交）、`chore/go-toolchain-1.27.3`（1 个未合入的 docs 提交）、`backup/develop-merged-20261021`（合并前快照，2 个提交）——**先打注释标签再删**，提交无丢失（见下行「标签」与「恢复已删分支」） |
+| 恢复已删分支 | 2026-12-09 删的 4 个分支不需要标签：顶端提交都在 `origin/develop` 里（`docs/sub2api-skill-refresh`→`332155093`、`dsh-47f1877f-3135`→`53b1c1e9f`、`feat/dialog-focus-trap-e2e`→`1f5fca9e3`、`fix/test-station-audit-20261111`→`02a474aff`），`git switch -c <分支名> <提交>` 即可恢复。更早归档的分支需要哪个就从标签拉回来：`git switch -c feat/frontend-fluent-redesign-clean archive/feat-fluent-redesign`（chore/backup 同理换成对应 `archive/*`），再 `git push -u origin <分支名>`。标签是注释标签，`git show <tag>` 能看到当初的归档说明 |
+| 标签 | 本地 **72** 个（2026-11-10 清理前 69 + 当时 3 个归档；2026-12-09 复核无变化）、`origin` **7** 个（都经 2026-11-10 显式授权推送，2026-12-09 复核无变化）：3 个取证锚 `baseline-fork-2026-10-09` / `baseline-upstream-v0.2.15` / `baseline-v0.2.15`、`prepush/pr12-pr13-merged`（#12/#13 的 squash 提交在本地**唯一**的引用）、3 个归档 `archive/feat-fluent-redesign` / `archive/chore-go-toolchain-1.27.3` / `archive/backup-develop-merged-20261021`。其余 **65** 个 `v0.x` 刻意不推：那是上游/基线的版本号命名空间，推到 fork 会让人误以为 fork 发布过这些版本 |
+| main 同步 | 2026-11-10 把 `origin/main` 从 `ca8c14efc` 快进到 `develop` 顶（当时落后 **287** 个提交，`develop..main` = 0，纯快进、无合并提交）。规矩不变：`main` 永不直接提交，只从 `develop` 快进。**2026-12-09 实测：`origin/main` 停在 `4d59a868b`（2026-11-10），落后 `develop` 38 个提交（以 #23 的合并提交 `5cf123a93` 计；`origin/develop..origin/main` 仍为 0）——#22–#24、RPM 修正与 #23 的设计系统都还没进 `main`，直接 clone 默认落在这里，部署要显式取 `develop`；是否快进由维护者决定 |
 | 本地杂物 | ① `9F91A156…jpg`（4.1 MB，用户放在仓库根的截图，非交付物）；② `.agents/skills/sub2api-dev-deploy/manifest.json`（技能生成器写的元数据，含 `generatedAt`/`fileCount`，仓库其他技能都没有这种文件）。两者都在 `.git/info/exclude` 里：不进历史，也不污染 `git status`；真要入库用 `git add -f <路径>` |
-| 合并门禁 | CI 实测停摆（最近 run 2026-10-22）；以 `pwsh -File tools/pre-push-check.ps1 -Mode full` + PR 模板贴出的结果为准 |
+| 合并门禁 | CI 实测停摆（最近 run 仍是 2026-10-22，2026-12-09 复核）；以 `pwsh -File tools/pre-push-check.ps1 -Mode full` + PR 模板贴出的结果为准 |
 | 新任务入口 | 先读 [04-git-workflow.md](04-git-workflow.md)；提 PR 用 [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md)；合并前跑门禁脚本 |
 
 > 复用约定：门禁清单以 `04-git-workflow.md` §9 为单一事实源，`tools/pre-push-check.ps1` 是它的可执行入口；两者修改要同步。
