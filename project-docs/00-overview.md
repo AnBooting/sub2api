@@ -119,6 +119,7 @@
 **4.1 填 EdgeOne 回源网段 → 4.2 两步上线**（第 2 步才改 `trust_forwarded_ip_for_api_key_acl` 判定，配错会全站 429）**→ 4.3 发布后两项自检**，不要一次全上。
 迁移 `259_live_settlements.sql` / `260_usage_stats_repair.sql` 由启动时的 ent migrator 自动执行，**执行前先 `pg_dump`**；
 发布后跑 `tools/verify-deployed-build.ps1`，强判据**退出码 0** 且内联 version 非空才算成功。
+**注意**：强判据比的是线上 version 与**本地 HEAD**。develop 在发布后继续前进时，哪怕只有文档提交，脚本也会报 `[DRIFT]` 并退出 1，这不代表线上有问题——2026-12-09 就是这种状态（线上 `5cf123a93`，develop 顶端在其上只有文档提交）。遇到 `[DRIFT]` 先跑 `git diff --stat <线上提交> HEAD`，只有文档或其他非运行时文件就属正常。
 
 ## 8. 工作区与本地门禁（2026-12-09 更新）
 
@@ -132,7 +133,7 @@
 | 标签 | 本地 **72** 个（2026-11-10 清理前 69 + 当时 3 个归档；2026-12-09 复核无变化）、`origin` **7** 个（都经 2026-11-10 显式授权推送，2026-12-09 复核无变化）：3 个取证锚 `baseline-fork-2026-10-09` / `baseline-upstream-v0.2.15` / `baseline-v0.2.15`、`prepush/pr12-pr13-merged`（#12/#13 的 squash 提交在本地**唯一**的引用）、3 个归档 `archive/feat-fluent-redesign` / `archive/chore-go-toolchain-1.27.3` / `archive/backup-develop-merged-20261021`。其余 **65** 个 `v0.x` 刻意不推：那是上游/基线的版本号命名空间，推到 fork 会让人误以为 fork 发布过这些版本 |
 | main 同步 | 2026-11-10 把 `origin/main` 从 `ca8c14efc` 快进到 `develop` 顶（当时落后 **287** 个提交，`develop..main` = 0，纯快进、无合并提交）。规矩不变：`main` 永不直接提交，只从 `develop` 快进。**2026-12-09 实测：`origin/main` 停在 `4d59a868b`（2026-11-10），落后 `develop` 38 个提交（以 #23 的合并提交 `5cf123a93` 计；`origin/develop..origin/main` 仍为 0）——#22–#24、RPM 修正与 #23 的设计系统都还没进 `main`，直接 clone 默认落在这里，部署要显式取 `develop`；是否快进由维护者决定 |
 | 本地杂物 | ① `9F91A156…jpg`（4.1 MB，用户放在仓库根的截图，非交付物）；② `.agents/skills/sub2api-dev-deploy/manifest.json`（技能生成器写的元数据，含 `generatedAt`/`fileCount`，仓库其他技能都没有这种文件）。两者都在 `.git/info/exclude` 里：不进历史，也不污染 `git status`；真要入库用 `git add -f <路径>` |
-| 合并门禁 | CI 实测停摆（最近 run 仍是 2026-10-22，2026-12-09 复核）；以 `pwsh -File tools/pre-push-check.ps1 -Mode full` + PR 模板贴出的结果为准 |
+| 合并门禁 | CI 实测停摆（最近 run 仍是 2026-10-22，2026-12-09 复核）；以 `pwsh -File tools/pre-push-check.ps1 -Mode full` + PR 模板贴出的结果为准。develop 顶端最近一次本机 full 门禁：2026-12-09，HEAD `9b2ae8cf6`（代码同线上 `5cf123a93`）→ 13 PASS / 1 WARN / 0 FAIL、退出码 0；WARN 是 3 条 `TestPgDumper*`（本机无 `sh`，单独重跑确认），见 [reviews/2026-12-09-develop-tip-gate/](reviews/2026-12-09-develop-tip-gate/) |
 | 新任务入口 | 先读 [04-git-workflow.md](04-git-workflow.md)；提 PR 用 [`.github/PULL_REQUEST_TEMPLATE.md`](../.github/PULL_REQUEST_TEMPLATE.md)；合并前跑门禁脚本 |
 
 > 复用约定：门禁清单以 `04-git-workflow.md` §9 为单一事实源，`tools/pre-push-check.ps1` 是它的可执行入口；两者修改要同步。

@@ -1,0 +1,44 @@
+== started: 2026-12-09 01:05:09 +08:00 HEAD=9b2ae8cf64fae21700055ba00caf9055c0cbafd8 branch=develop
+== 仓库：F:\sub2
+== HEAD：9b2ae8cf6 docs(workflow): 补充 worktree 清理时删除 node_modules 的可用命令
+[PASS] whitespace: git diff --check (exit 0)
+[PASS] whitespace: git diff --cached --check (exit 0)
+[PASS] secrets: 敏感文件名扫描 (exit 0)
+[PASS] status: 00-overview §7 与远端一致 (exit 0)
+[PASS] backend: go version (exit 0)
+[PASS] backend: go.mod 与工具链一致 (exit 0)
+[PASS] backend: gofmt (exit 0)
+[PASS] backend: go build (exit 0)
+[WARN] backend: go test -tags=unit ./... (exit 1)
+ok  	github.com/Wei-Shaw/sub2api/internal/util/logredact	1.078s
+ok  	github.com/Wei-Shaw/sub2api/internal/util/responseheaders	0.930s
+ok  	github.com/Wei-Shaw/sub2api/internal/util/urlvalidator	0.617s
+ok  	github.com/Wei-Shaw/sub2api/internal/web	1.684s
+ok  	github.com/Wei-Shaw/sub2api/migrations	1.603s
+ok  	github.com/Wei-Shaw/sub2api/pkg/pluginapi/v1	1.943s
+FAIL
+
+[PASS] frontend: vue-tsc -b (exit 0)
+[PASS] frontend: check:i18n (exit 0)
+[PASS] frontend: vitest run (exit 0)
+[PASS] frontend: vite build (exit 0)
+[PASS] frontend: e2e（默认跳过） (exit 0)
+
+== 汇总
+[PASS] whitespace: git diff --check
+[PASS] whitespace: git diff --cached --check
+[PASS] secrets: 敏感文件名扫描
+[PASS] status: 00-overview §7 与远端一致
+[PASS] backend: go version
+[PASS] backend: go.mod 与工具链一致
+[PASS] backend: gofmt
+[PASS] backend: go build
+[WARN] backend: go test -tags=unit ./...
+[PASS] frontend: vue-tsc -b
+[PASS] frontend: check:i18n
+[PASS] frontend: vitest run
+[PASS] frontend: vite build
+[PASS] frontend: e2e（默认跳过）
+WARN 1 项（已知环境/用例外的未处理错误，见上方明细）
+全部通过（14 项）
+== gate-exit=0 finished: 2026-12-09 01:28:26 +08:00
