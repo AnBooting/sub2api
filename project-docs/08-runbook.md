@@ -310,6 +310,7 @@ cd F:\sub2
 pwsh -NoProfile -File tools\verify-deployed-build.ps1
 # exit 0 = 强判据通过；1 = 后端提交漂移；2 = 取数失败
 # 注意 [WARN]/[INFO] 行不影响退出码，但要肉眼确认
+# 本地 develop 已经前进时（哪怕只有文档提交）默认比较会报漂移；事后复核加 -ExpectedCommit <发布提交>
 ```
 
 > 发布后一键自检（PowerShell，失败即回滚）：

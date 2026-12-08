@@ -119,7 +119,7 @@ if ($LASTEXITCODE -ne 0) {
 
 | 级别 | 判据 | 是否决定退出码 | 说明 |
 |---|---|---|---|
-| **强判据** | 线上 `/api/v1/settings/public` 的 `version` 解析出的 commit == 本地 `git HEAD` | ✅ 是 | 版本号由构建期 ldflags 注入，与提交一一对应，是"线上跑的是不是这个提交"的可信证据 |
+| **强判据** | 线上 `/api/v1/settings/public` 的 `version` 解析出的 commit == 本地 `git HEAD`（传了 `-ExpectedCommit` 则与它比） | ✅ 是 | 版本号由构建期 ldflags 注入，与提交一一对应，是"线上跑的是不是这个提交"的可信证据 |
 | **弱判据** | 线上入口 hash == 本地 dist 入口 hash | ❌ 默认否 | vite 产物 hash 受构建环境影响（node/pnpm 版本、模块排序、时间戳注入），**同一提交在同机重建也会不同 hash**（本项目实测：线上 `index-DEkhF0Ff.js` vs 本地 `index-BbceXYHS.js`，同一 HEAD）。hash 不同只能证明"不是同一次构建"，**不能**证明"线上构建自不同提交" |
 
 需要把弱判据也当失败条件时（例如严格要求"线上就是这次构建的产物"）加 `-StrictDistHash`。
@@ -133,15 +133,22 @@ if ($LASTEXITCODE -ne 0) {
 | **0** | 0-a 全绿 | 强判据通过 + 弱判据 hash 相同 + 内联版本一致 | 四行全 `[OK]` | 通过 |
 | **0** | 0-b 强判据通过但弱判据弱 | 强判据通过，hash 不同（默认模式）或内联版本为空/不同 | 含 `[INFO]`/`[WARN]` | **通过**，但必须肉眼确认 `[WARN]` 行（现状即此分支：D-02 未构建） |
 | **0** | 0-c 本地无 dist | 强判据通过，`backend/internal/web/dist` 缺失，弱判据跳过 | 前端行为 `[INFO] 本地 dist 缺失` | 通过；但要意识到本地无法做 `-tags embed` 验证 |
-| **1** | 1-a 后端提交漂移 | `version` 解析出的 commit != 本地 HEAD | `[DRIFT] 线上后端` | 发布失败 -> 回滚 |
+| **1** | 1-a 后端提交漂移 | `version` 解析出的 commit != 本地 HEAD（或 `-ExpectedCommit`） | `[DRIFT] 线上后端` | 发布失败 -> 回滚；事后复核时先排除「develop 已前进」（见下方「默认基准的坑」） |
 | **1** | 1-b 后端版本缺失/不可解析 | `version` 为空串，或不匹配 `<版本>-fork.<短提交>` | `[DRIFT] 线上后端 : version 为空串 / 无法解析出提交` | 检查 `-X main.Version` 注入链 |
 | **1** | 1-c 严格模式 hash 不符 | 加了 `-StrictDistHash` 且 hash 不同 | `[DRIFT] 线上前端（-StrictDistHash 已开启）` | 仅严格发布门禁使用 |
 | **2** | 2-a 取数失败 | 网络不通 / 非 200 / 返回体无 `data` | `FAIL 取 /api/v1/settings/public 失败` 等 | **无资格判断漂移**，先修取数 |
 | **2** | 2-b HTML 不可解析 | 首页 200 但找不到 `/assets/index-*.js` | `FAIL 首页 HTML 里找不到 ... 入口脚本` | 不是内嵌前端构建，或被反代改写 HTML |
 | **2** | 2-c 前置缺失 | 不是 git 工作树 / 仓库根不存在 | `FAIL ... 不是 git 工作树` | 修调用参数（`-RepoRoot`） |
+| **2** | 2-d 期望提交无效 | `-ExpectedCommit` 不是 7–40 位十六进制，或本地仓库里没有这个提交 | `FAIL -ExpectedCommit …` | 改参数，或先 `git fetch origin`；此分支不发起任何请求 |
 
 四行结论分别对应：**线上后端**（强判据）、**线上前端**（弱判据）、**内联版本**
-（`window.__APP_CONFIG__.version`）、**本地 HEAD**（含本地 dist 陈旧性）。
+（`window.__APP_CONFIG__.version`）、**本地 HEAD**（传了 `-ExpectedCommit` 时显示为**期望提交**；含本地 dist 陈旧性）。
+
+**默认基准的坑**：强判据默认拿线上提交和**本地 HEAD** 比，这只在「刚发布完、本地还停在发布提交上」时成立。develop 在发布之后继续前进时，哪怕只有文档提交，默认模式也必然报 1-a（2026-12-09 实测：线上 `5cf123a93`，develop 顶端已是其后的文档提交，默认模式 `[DRIFT]`）。这时线上并没有问题；要复核「线上跑的是不是那个发布提交」，传 `-ExpectedCommit <发布提交>`：
+
+```powershell
+pwsh -File tools\verify-deployed-build.ps1 -ExpectedCommit 5cf123a93   # 线上应运行的提交
+```
 
 `[WARN]` / `[INFO]` 行不影响退出码，但必须人工看一眼——它正是"静默通过"的反面。
 两个典型例子：
@@ -157,6 +164,7 @@ if ($LASTEXITCODE -ne 0) {
 pwsh -File tools\verify-deployed-build.ps1 -BaseUrl https://sub2.lansn.icu   # 默认站点
 pwsh -File tools\verify-deployed-build.ps1 -LocalDistRoot <某次构建产物目录>  # 指定要比对的本地 dist
 pwsh -File tools\verify-deployed-build.ps1 -StrictDistHash                   # 弱判据也当失败条件
+pwsh -File tools\verify-deployed-build.ps1 -ExpectedCommit 5cf123a93           # 指定线上应运行的提交（develop 已前进时用）
 ```
 
 ### 版本号是怎么进二进制的

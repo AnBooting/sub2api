@@ -119,7 +119,7 @@
 **4.1 填 EdgeOne 回源网段 → 4.2 两步上线**（第 2 步才改 `trust_forwarded_ip_for_api_key_acl` 判定，配错会全站 429）**→ 4.3 发布后两项自检**，不要一次全上。
 迁移 `259_live_settlements.sql` / `260_usage_stats_repair.sql` 由启动时的 ent migrator 自动执行，**执行前先 `pg_dump`**；
 发布后跑 `tools/verify-deployed-build.ps1`，强判据**退出码 0** 且内联 version 非空才算成功。
-**注意**：强判据比的是线上 version 与**本地 HEAD**。develop 在发布后继续前进时，哪怕只有文档提交，脚本也会报 `[DRIFT]` 并退出 1，这不代表线上有问题——2026-12-09 就是这种状态（线上 `5cf123a93`，develop 顶端在其上只有文档提交）。遇到 `[DRIFT]` 先跑 `git diff --stat <线上提交> HEAD`，只有文档或其他非运行时文件就属正常。
+**注意**：强判据比的是线上 version 与**本地 HEAD**。develop 在发布后继续前进时，哪怕只有文档提交，脚本也会报 `[DRIFT]` 并退出 1，这不代表线上有问题——2026-12-09 就是这种状态（线上 `5cf123a93`，develop 顶端在其上只有文档提交）。事后复核给脚本加 `-ExpectedCommit <线上提交>`，它就只比这个提交；或者先跑 `git diff --stat <线上提交> HEAD`，只有文档或其他非运行时文件就属正常。
 
 ## 8. 工作区与本地门禁（2026-12-09 更新）
 
