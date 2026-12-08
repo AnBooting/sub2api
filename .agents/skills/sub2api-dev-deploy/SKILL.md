@@ -13,7 +13,7 @@ description: "Use when working on the Sub2API fork at F:\\sub2: Go/Vue code, mig
 |---|---|
 | 仓库 | `F:\sub2` |
 | 上游 | `Wei-Shaw/sub2api`（LGPL-3.0），基线 `v0.2.15` / `3a6fd1c9` |
-| 分支 | `main` = 上游镜像（**禁止提交**）；`develop` = 二开集成 |
+| 分支 | `main` = 线上基线（**禁止提交**；只从 `develop` 快进，等于线上正在运行的提交）；`develop` = 二开集成。上游镜像是 `upstream/main` |
 | 技术栈 | Go（版本见 `backend/go.mod`）+ Gin + Ent + PostgreSQL 18 + Redis 8；Vue 3.5 + Vite 5 + pnpm 9 |
 | 文档 | `F:\sub2\project-docs\`（先读 `00-overview.md`，规则读 `F:\sub2\AGENTS.md`） |
 

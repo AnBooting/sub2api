@@ -20,7 +20,7 @@
 
 ## 绝对红线
 
-1. **不在 `main` 分支提交**。`main` 是上游镜像，只用于 `git fetch upstream`。
+1. **不在 `main` 分支提交**。`main` 是从 `develop` 快进的基线，保持等于线上正在运行的提交（`project-docs/04-git-workflow.md` §2）；上游镜像是 `upstream/main`，只用于 `git fetch upstream`。
 2. **不整文件覆盖上游共享文件**。参考材料是参考，不是补丁；必须按行号摘录逐段提取所需片段。
 3. **不提交凭据**：`.env`、`data/`、`postgres_data/`、`redis_data/`、任何 API Key、密码、SSH 信息。
 4. **不使用任何非本机的 SSH 构建机**；构建与验证一律在本地完成。

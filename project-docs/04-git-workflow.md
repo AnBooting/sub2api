@@ -28,7 +28,7 @@ git remote set-url --push upstream https://github.com/Wei-Shaw/sub2api.git
 ```
 upstream/main   Wei-Shaw/sub2api              原始上游（只读，仅跟随 main）
      │
-     └─(团队 fork)─> origin/main = main        AnBooting 魔改基线
+     └─(团队 fork)─> origin/main = main        线上基线（等于正在运行的提交）
                          │
                          └─> develop  ★ 我们的集成分支
                                ├─ feat/<需求号>-<简述>
@@ -39,7 +39,7 @@ upstream/main   Wei-Shaw/sub2api              原始上游（只读，仅跟随 
 
 | 分支 | 允许的操作 |
 |---|---|
-| `main` | 只跟踪 `origin/main`。不直接提交；`develop` 验收后经 PR 快进合入 |
+| `main` | 只跟踪 `origin/main`。不直接提交；**保持等于线上正在运行的提交**：每次发布后把 `develop` 上已验收的那个提交快进过去（纯指针移动、不经 PR；2026-12-09 维护者确认，此前 11-10 那次是快进到 `develop` 顶端） |
 | `develop` | 合并已验收的特性分支；**部署来源**；文档/chore 允许直接推送 |
 | 特性分支 | 自由提交；完成并验证后合回 `develop`，随后删除 |
 
@@ -266,7 +266,7 @@ foreach ($f in Get-ChildItem <目录> -Recurse -File -Include *.log,*.txt,*.json
 
 ## 15. 红线
 
-- ❌ 不在 `main` 上直接提交（只经 PR 从 `develop` 快进）
+- ❌ 不在 `main` 上直接提交（只从 `develop` 快进，并且保持等于线上正在运行的提交，见 §2）
 - ❌ 不 `git push --force`；共享历史确需更新时用 `--force-with-lease` 并事先取得授权
 - ❌ 不提交 `.env`、`data/`、`postgres_data/`、`redis_data/`、任何 API Key 或密码
 - ❌ 不 `git reset --hard` 丢弃未提交工作

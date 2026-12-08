@@ -1,7 +1,7 @@
 <!--
   提 PR 前自检（详见 project-docs/04-git-workflow.md）：
   1. gh 在本目录没有默认仓库：所有 gh 命令必须带 --repo AnBooting/sub2api
-  2. base 是 develop（main 只镜像上游，不接收 PR）
+  2. base 是 develop（`main` 不接收 PR，只从 `develop` 快进）
   3. 本地门禁：pwsh -File tools/pre-push-check.ps1 -Mode full
   4. 测试结果来自实际输出；未执行/失败的检查如实标注
   5. 不包含 .env、data/、凭据或大体积二进制
