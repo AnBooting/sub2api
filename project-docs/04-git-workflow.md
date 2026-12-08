@@ -210,6 +210,7 @@ git worktree prune
 ```
 
 Windows 清理顺序：**先删 `node_modules`**（长路径会拦住 `worktree remove`），再 deregister；两步失败都不要强删目录，先确认没有会话还在用。不同会话不要在同一 checkout 里切分支。
+删除 `node_modules` 用 pwsh 7 的 `Remove-Item -LiteralPath <worktree>\frontend\node_modules -Recurse -Force`。`cmd /c rd /s /q` 对其中的超长路径会失败（2026-12-09 实测：删到只剩 `.pnpm` 下 1205 项、最长路径 311 字符，报 `The system cannot find the path specified`），剩余部分用它删干净（856 个链接/联接均指向 worktree 内部，无错误）。
 
 ## 11. 冲突解决
 
