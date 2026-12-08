@@ -87,6 +87,8 @@ temp/
 *.temp
 *.log
 *.bak
+# 项目证据目录（project-docs/reviews/）里的门禁/测试日志要入库；其余位置的 *.log 仍然忽略。
+!project-docs/reviews/**/*.log
 .cache/
 .dev/
 .serena/

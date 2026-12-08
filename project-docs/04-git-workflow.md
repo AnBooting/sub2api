@@ -114,8 +114,8 @@ gh pr create --repo AnBooting/sub2api --base develop `
 - **作者 ≠ 审者**：安全、契约、计费类改动必须由独立的人/会话复核。
 - 评审结论与证据归档到 `project-docs/reviews/<日期>-pr<N>-review/`，PR 正文链接过去。
 - 评审方可以**不参与实现**；实现者的自述不能代替复核。
-- **证据从第一次落盘就写进证据目录**，不要先放仓库根再搬：根目录的 `*.log` 被 `.gitignore` 拦下，容易到合并后才发现证据链不全（2026-11-14 PR #24 补过第二个提交才补齐）。
-- 证据文件统一 LF、去行尾空白、保留单个结尾换行，否则 `git diff --check` 会拦住提交；生成的 JSON 同样处理。
+- **证据从第一次落盘就写进证据目录**，不要先放仓库根再搬。`.gitignore` 的 `*.log` 规则对所有目录生效，曾把证据目录里的日志也挡在仓库外（2026-11-14 PR #24 因此补过第二个提交才补齐）；2026-12-09 加了否定规则 `!project-docs/reviews/**/*.log`，证据目录（`project-docs/reviews/`）里的日志现在默认可入库，其他位置的 `*.log` 仍然忽略。
+- 证据文件统一 LF、去行尾空白、去掉文件末尾的空行、保留单个结尾换行，否则 `git diff --check` 会拦住提交；生成的 JSON 同样处理。行首缩进也要处理：「空格后跟制表符」的缩进会被报成 `space before tab in indent`，Go 测试输出（`go test -run …` 的 `Error Trace` 等行）就是这种格式——把行首的制表符展开成空格，或只摘录关键行。下面的片段已经包含这几步。
 
 ### 5.3 合并
 
@@ -231,12 +231,19 @@ PowerShell 侧统一处理（`*.log/*.txt/*.json` 证据文件适用）：
 ```powershell
 $enc = New-Object System.Text.UTF8Encoding($false)
 foreach ($f in Get-ChildItem <目录> -Recurse -File -Include *.log,*.txt,*.json) {
-  $lines = [IO.File]::ReadAllLines($f.FullName) | ForEach-Object { $_.TrimEnd() }
+  $lines = [System.Collections.Generic.List[string]]::new()
+  foreach ($line in [IO.File]::ReadAllLines($f.FullName)) {
+    # 去行尾空白；行首缩进里的制表符展开成空格，否则 git diff --check 报 space before tab in indent
+    $clean = $line.TrimEnd() -replace '^[ \t]+', { $_.Value -replace "`t", '    ' }
+    $lines.Add($clean)
+  }
+  # 结尾只留一个换行：去掉文件末尾的空行
+  while ($lines.Count -gt 0 -and $lines[$lines.Count - 1] -eq '') { $lines.RemoveAt($lines.Count - 1) }
   [IO.File]::WriteAllText($f.FullName, ($lines -join "`n") + "`n", $enc)
 }
 ```
 
-> 2026-11-13/14 在 PR #23/#24 上踩了四次（日志 CRLF、JSON CRLF、EOF 多空行、EOF 缺换行）。`Set-Content`/`Out-File` 默认写 CRLF，别用它写证据。
+> 2026-11-13/14 在 PR #23/#24 上踩了四次（日志 CRLF、JSON CRLF、EOF 多空行、EOF 缺换行），2026-12-09 又踩了第五次（行首「空格 + 制表符」缩进）。`Set-Content`/`Out-File` 默认写 CRLF，别用它写证据。
 
 ## 13. 本地钩子（可选，建议）
 
