@@ -110,7 +110,7 @@
 线上 `https://sub2.lansn.icu/` 的 `/api/v1/settings/public` 返回值里的 version 是 `0.2.17-fork.5cf123a93`，即 #23 的合并提交；
 与本地 `develop`（`5cf123a93`）一致，强判据 `[OK]`、脚本**退出码 0**；首页 HTML 内联的 `__APP_CONFIG__.version` 同为 `0.2.17-fork.5cf123a93`，`/health` 返回 200。也就是说 #18–#24 的代码都已在线上；而 2026-11-10 探测时线上还是 `0.2.17-fork.f9d8bc855`（#18 之前的基线）。
 这次探测**没有**核对的：服务端配置（`SERVER_TRUSTED_PROXIES`、`deploy/Caddyfile.edgeone` 里的 EdgeOne 回源网段——仓库里第 74 行仍是占位符 `REPLACE_WITH_EDGEONE_ORIGIN_CIDRS`、`trust_forwarded_ip_for_api_key_acl` 的两步切换）与 [08-runbook.md](08-runbook.md) §8 的 5 条限流绕过自检。「二进制已上线」**不等于** F-01 等修复已在线上生效，要有人在服务器上核对或跑完自检才能下结论。
-上线人工事项的清单见 [23-handoff](23-handoff-security-remediation-2026-10-30.md) §4 与 [ACTION-ITEMS.md](reviews/2026-10-30-security-remediation/ACTION-ITEMS.md)。发布人和发布时刻本会话不掌握：仓库里没有部署记录，也没有 04-git-workflow.md §7 建议的 `deploy-<日期>` 标签。
+上线人工事项的清单见 [23-handoff](23-handoff-security-remediation-2026-10-30.md) §4 与 [ACTION-ITEMS.md](reviews/2026-10-30-security-remediation/ACTION-ITEMS.md)。发布人和发布时刻本会话不掌握：仓库里没有部署记录，也没有 04-git-workflow.md §7 建议的 `deploy-<日期>` 标签。**2026-12-09 把这个结论查实了一遍**：`gh release list` 为空、`deployments` API 返回 `[]`、远端标签只有取证锚与归档标签、仓库已禁用 issues、PR #23 的评论止于 2026-11-11（合并前）。所以部署日期**无从查证**，不会凭推断补一个 `deploy-*` 标签；要打标签必须先由发布人给出实际日期。
 **发布归属**：服务器 SSH 接入、`docker-compose.local.yml`/`.env` 所在目录、镜像 tag 规则、DB 备份路径都不在本会话手里（2026-11-10 明确，本会话同样没有这些信息），
 因此本会话**不做部署**，生产发布由同事执行。代价要写在明面上：每次合并到上线之间，`https://sub2.lansn.icu/` 跑的都是上一次发布的二进制，
 **F-01（伪造 `X-Real-IP` 绕过 IP 限流，P0）等缺陷在那段窗口里继续在生产上暴露**——「已合入 develop」不等于「线上已修复」，任何文档都不许把两者混写。

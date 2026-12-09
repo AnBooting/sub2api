@@ -11,6 +11,8 @@
 > | 线上 | https://sub2.lansn.icu/ （部署在 `develop` HEAD `f9d8bc855`，**合入的代码尚未部署**：#18/#19/#21 都不在线上。2026-11-10 用 `tools/verify-deployed-build.ps1` 复核：线上 version `0.2.17-fork.f9d8bc855` ↔ 本地 HEAD `32ed7e6ee`，报 `[DRIFT]`、退出码 1） |
 > | 轮次 | 2026-10-30 ~ 10-31 |
 > | 本文件位置 | `project-docs/23-handoff-security-remediation-2026-10-30.md` |
+>
+> **2026-12-09 补注**：本文是 2026-10-30 的交接快照，正文（含下面「线上」行记录的 11-10 状态）保持当时原样，只在本处标注已过期的两处：其一，「`main` 是上游镜像，只用于 `git fetch upstream`」已更正——上游镜像是 `upstream/main`，`main` 是从 `develop` 快进的基线，保持等于线上正在运行的提交（现行权威见 `project-docs/04-git-workflow.md` §2）；其二，线上此后已更新，2026-12-09 实测运行 `5cf123a93`。
 
 ---
 
