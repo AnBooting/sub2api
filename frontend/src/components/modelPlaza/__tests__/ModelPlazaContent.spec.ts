@@ -167,14 +167,16 @@ describe('ModelPlazaContent model cards', () => {
     opener.element.focus()
     await opener.trigger('click')
     await nextTick()
-    const close = document.querySelector('[role="dialog"] button')
-    expect(close).not.toBeNull()
+    const buttons = document.querySelectorAll<HTMLButtonElement>('[role="dialog"] button')
+    expect(buttons.length).toBeGreaterThan(1)
+    const close = buttons[0]
+    const lastCopy = buttons[buttons.length - 1]
     expect(document.activeElement).toBe(close)
-    for (const shiftKey of [false, true]) {
+    for (const shiftKey of [true, false]) {
       const tab = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, cancelable: true })
       document.dispatchEvent(tab)
       expect(tab.defaultPrevented).toBe(true)
-      expect(document.activeElement).toBe(close)
+      expect(document.activeElement).toBe(shiftKey ? lastCopy : close)
     }
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
     await nextTick()

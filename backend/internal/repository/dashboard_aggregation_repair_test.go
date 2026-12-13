@@ -4,6 +4,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"strings"
 	"testing"
@@ -135,8 +136,7 @@ func TestUsageStatsRepair_ManualCleanupUsesConsistentLocksAndDoesNotRewindOldBuc
 	end := start.AddDate(0, 0, 1)
 	mock.ExpectBegin()
 	mock.ExpectExec(`LOCK TABLE ONLY usage_logs IN ROW EXCLUSIVE MODE`).WillReturnResult(sqlmock.NewResult(0, 0))
-	mock.ExpectQuery(`SELECT id FROM usage_group_rollup_state.*FOR UPDATE`).
-		WillReturnRows(sqlmock.NewRows([]string{"id"}).AddRow(1))
+	// 分组失效由行级触发器持 FOR KEY SHARE 完成，应用层不得独占状态行。
 	// 人工删除不得推进全局 raw_safe_from（否则删除当日无法重算、旧桶残留被删数据）：
 	// 任何 repair_control / repair_days 写入都会成为未预期查询而使本测试失败。
 	mock.ExpectQuery(`DELETE FROM usage_logs.*RETURNING created_at`).
@@ -144,10 +144,24 @@ func TestUsageStatsRepair_ManualCleanupUsesConsistentLocksAndDoesNotRewindOldBuc
 		WillReturnRows(sqlmock.NewRows([]string{"created_at"}).AddRow(start.Add(time.Hour)))
 	mock.ExpectCommit()
 
-	deleted, err := repo.deleteUsageLogsBatchWithRollupInvalidation(context.Background(), db, "created_at >= $1 AND created_at < $2", []any{start, end, 1}, end)
+	deleted, err := repo.deleteUsageLogsBatchWithRollupInvalidation(context.Background(), db, "created_at >= $1 AND created_at < $2", []any{start, end, 1})
 	require.NoError(t, err)
 	require.Equal(t, int64(1), deleted)
 	require.NoError(t, mock.ExpectationsWereMet(), "manual cleanup must not advance raw_safe_from nor rewind published buckets")
+}
+
+func TestUsageStatsRepair_ManualCleanupRollsBackWhenParentLockFails(t *testing.T) {
+	db, mock := newSQLMock(t)
+	repo := &usageCleanupRepository{sql: db}
+	start := time.Date(2026, 10, 19, 16, 0, 0, 0, time.UTC)
+	mock.ExpectBegin()
+	mock.ExpectExec(`LOCK TABLE ONLY usage_logs IN ROW EXCLUSIVE MODE`).WillReturnError(sql.ErrConnDone)
+	mock.ExpectRollback()
+
+	deleted, err := repo.deleteUsageLogsBatchWithRollupInvalidation(context.Background(), db, "created_at >= $1", []any{start, 1})
+	require.ErrorIs(t, err, sql.ErrConnDone)
+	require.Zero(t, deleted)
+	require.NoError(t, mock.ExpectationsWereMet())
 }
 
 // P1-6：RecomputeRange 范围若含已有 quarantine 日，即使混合安全日也必须整体拒绝，

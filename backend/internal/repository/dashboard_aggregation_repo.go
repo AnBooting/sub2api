@@ -3,6 +3,7 @@ package repository
 import (
 	"context"
 	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 	"sort"
@@ -20,6 +21,9 @@ type dashboardAggregationRepository struct {
 }
 
 const usageLogsCleanupBatchSize = 10000
+
+// usageLogsPartitionDropLockTimeout 限定删除分区时等待父表锁的时长。
+const usageLogsPartitionDropLockTimeout = 3 * time.Second
 const usageBillingDedupCleanupBatchSize = 10000
 
 // NewDashboardAggregationRepository 创建仪表盘预聚合仓储。
@@ -207,12 +211,16 @@ func (r *dashboardAggregationRepository) RecomputeRange(ctx context.Context, sta
 			_ = tx.Rollback()
 			return err
 		}
-		txRepo := newDashboardAggregationRepositoryWithSQL(tx)
-		if err := txRepo.recomputeRangeInTx(ctx, hourStart, hourEnd, dayStart, dayEnd); err != nil {
+		// 只清掉已证实可重算、已失效的旧桶。重建由后台同步完成，期间读原始尾段。
+		if _, err := tx.ExecContext(ctx, `DELETE FROM usage_group_daily_rollups
+			WHERE bucket_date >= $1::date AND bucket_date < $2::date
+			AND bucket_date >= (SELECT closed_before FROM usage_group_rollup_state WHERE id = 1)`,
+			service.GroupUsageDate(dayStart), service.GroupUsageDate(dayEnd)); err != nil {
 			_ = tx.Rollback()
 			return err
 		}
-		if err := txRepo.syncGroupUsageRollupsInTx(ctx, service.GroupUsageTodayStart(r.now())); err != nil {
+		txRepo := newDashboardAggregationRepositoryWithSQL(tx)
+		if err := txRepo.recomputeRangeInTx(ctx, hourStart, hourEnd, dayStart, dayEnd); err != nil {
 			_ = tx.Rollback()
 			return err
 		}
@@ -391,7 +399,13 @@ func (r *dashboardAggregationRepository) CleanupAggregates(ctx context.Context, 
 	return nil
 }
 
+// CleanupUsageLogs 删除服务端配置时区内 cutoff 所在自然日零点之前的 usage_logs。
+// 删除前先把分组日汇总的保留下界推进到该零点，被删除的记录不触发日桶失效。
 func (r *dashboardAggregationRepository) CleanupUsageLogs(ctx context.Context, cutoff time.Time) error {
+	cutoff = service.GroupUsageTodayStart(cutoff)
+	if err := expireGroupUsageRollupsBefore(ctx, r.sql, cutoff); err != nil {
+		return err
+	}
 	isPartitioned, err := r.isUsageLogsPartitioned(ctx)
 	if err != nil {
 		return err
@@ -410,14 +424,21 @@ func (r *dashboardAggregationRepository) CleanupUsageLogs(ctx context.Context, c
 }
 
 func (r *dashboardAggregationRepository) cleanupUsageLogsBatches(ctx context.Context, cutoff time.Time) error {
-	db, transactional := r.sql.(*sql.DB)
-	if !transactional {
+	db, _ := r.sql.(*sql.DB)
+	tx, _ := r.sql.(*sql.Tx)
+	if db == nil && tx == nil {
 		// 非事务执行器无法保证「推进完整性边界 + 隔离 + 删除」的原子性，
 		// 直接删除会让已发布日桶被静默破坏，fail-closed。
 		return fmt.Errorf("cannot clean usage statistics source without a database transaction")
 	}
 	for {
-		affected, err := cleanupUsageLogsBatchWithRollupInvalidation(ctx, db, cutoff)
+		var affected int64
+		var err error
+		if tx != nil {
+			affected, err = cleanupUsageLogsBatchInTx(ctx, tx, cutoff)
+		} else {
+			affected, err = cleanupUsageLogsBatchWithRollupInvalidation(ctx, db, cutoff)
+		}
 		if err != nil {
 			return err
 		}
@@ -426,24 +447,32 @@ func (r *dashboardAggregationRepository) cleanupUsageLogsBatches(ctx context.Con
 		}
 	}
 }
+
 func cleanupUsageLogsBatchWithRollupInvalidation(ctx context.Context, db *sql.DB, cutoff time.Time) (int64, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
 	}
-	rollback := func(err error) (int64, error) {
-		_ = tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
+	affected, err := cleanupUsageLogsBatchInTx(ctx, tx, cutoff)
+	if err != nil || affected == 0 {
 		return 0, err
 	}
+	if err := tx.Commit(); err != nil {
+		return 0, err
+	}
+	return affected, nil
+}
 
+func cleanupUsageLogsBatchInTx(ctx context.Context, tx *sql.Tx, cutoff time.Time) (int64, error) {
 	if _, err := tx.ExecContext(ctx, "LOCK TABLE ONLY usage_logs IN ROW EXCLUSIVE MODE"); err != nil {
-		return rollback(err)
+		return 0, err
 	}
 	if err := lockGroupUsageRollupState(ctx, tx); err != nil {
-		return rollback(err)
+		return 0, err
 	}
 	if err := advanceUsageRawSafeFrom(ctx, tx, cutoff); err != nil {
-		return rollback(err)
+		return 0, err
 	}
 	rows, err := tx.QueryContext(ctx, `
 		WITH victims AS (
@@ -458,7 +487,7 @@ func cleanupUsageLogsBatchWithRollupInvalidation(ctx context.Context, db *sql.DB
 		RETURNING created_at
 	`, cutoff.UTC(), usageLogsCleanupBatchSize)
 	if err != nil {
-		return rollback(err)
+		return 0, err
 	}
 
 	var affected int64
@@ -466,24 +495,15 @@ func cleanupUsageLogsBatchWithRollupInvalidation(ctx context.Context, db *sql.DB
 		var deletedAt time.Time
 		if err := rows.Scan(&deletedAt); err != nil {
 			_ = rows.Close()
-			return rollback(err)
+			return 0, err
 		}
 		affected++
 	}
 	if err := rows.Err(); err != nil {
 		_ = rows.Close()
-		return rollback(err)
+		return 0, err
 	}
 	if err := rows.Close(); err != nil {
-		return rollback(err)
-	}
-	if affected == 0 {
-		if err := tx.Rollback(); err != nil {
-			return 0, err
-		}
-		return 0, nil
-	}
-	if err := tx.Commit(); err != nil {
 		return 0, err
 	}
 	return affected, nil
@@ -498,9 +518,9 @@ func advanceUsageRawSafeFrom(ctx context.Context, tx *sql.Tx, cutoff time.Time) 
 	if control.timezoneName != timezone.Name() {
 		return fmt.Errorf("cannot clean usage statistics source: timezone mismatch")
 	}
-	boundary := truncateToDay(cutoff.In(timezone.Location()))
+	boundary := service.GroupUsageTodayStart(cutoff)
 	if boundary.Before(cutoff) {
-		boundary = boundary.AddDate(0, 0, 1)
+		boundary = service.GroupUsageTodayStart(boundary.Add(36 * time.Hour))
 	}
 	if boundary.Before(control.rawSafeFrom) {
 		boundary = control.rawSafeFrom
@@ -808,38 +828,66 @@ func (r *dashboardAggregationRepository) dropUsageLogsPartitions(ctx context.Con
 	sort.Slice(partitions, func(i, j int) bool {
 		return partitions[i].month.Before(partitions[j].month)
 	})
-	if db, ok := r.sql.(*sql.DB); ok {
-		for _, partition := range partitions {
-			if err := dropUsageLogsPartitionWithRollupInvalidation(ctx, db, partition.name, partition.month); err != nil {
-				return err
+	for _, partition := range partitions {
+		if err := r.dropUsageLogsPartition(ctx, partition.name); err != nil {
+			// 父表锁等待超时：保留该分区，其中的过期记录由随后的按行删除清理，空分区在下次清理时删除。
+			if isPostgresLockNotAvailable(err) {
+				log.Printf("[DashboardAggregation] 删除分区 %s 等待锁超时，本次改为按行删除", partition.name)
+				continue
 			}
+			return err
 		}
-		return nil
 	}
-	// 非事务执行器无法保证推进完整性边界，DROP 会让落下的月份静默从统计消失，fail-closed。
-	return fmt.Errorf("cannot drop usage_logs partitions without a database transaction")
+	return nil
 }
-func dropUsageLogsPartitionWithRollupInvalidation(ctx context.Context, db *sql.DB, name string, monthStart time.Time) error {
+
+func isPostgresLockNotAvailable(err error) bool {
+	var pqErr *pq.Error
+	return errors.As(err, &pqErr) && pqErr.Code == "55P03"
+}
+
+// 分区名称仅用于筛选。建表时区可能让前一个月的分区仍含保留期内的记录。
+func (r *dashboardAggregationRepository) dropUsageLogsPartition(ctx context.Context, name string) error {
+	db, ok := r.sql.(*sql.DB)
+	if !ok {
+		return fmt.Errorf("cannot drop usage_logs partitions without a database transaction")
+	}
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return err
 	}
-	rollback := func(err error) error {
+	if _, err := tx.ExecContext(ctx, fmt.Sprintf("SET LOCAL lock_timeout = '%dms'", usageLogsPartitionDropLockTimeout.Milliseconds())); err != nil {
 		_ = tx.Rollback()
 		return err
 	}
-
+	defer func() { _ = tx.Rollback() }()
+	// 先锁表再读保留下界，避免检查和 DROP 之间又写入应保留的行。
 	if _, err := tx.ExecContext(ctx, "LOCK TABLE ONLY usage_logs IN ACCESS EXCLUSIVE MODE"); err != nil {
-		return rollback(err)
+		return err
 	}
-	if err := lockGroupUsageRollupState(ctx, tx); err != nil {
-		return rollback(err)
+	if _, err := tx.ExecContext(ctx, "LOCK TABLE "+pq.QuoteIdentifier(name)+" IN ACCESS EXCLUSIVE MODE"); err != nil {
+		return err
 	}
-	if err := advanceUsageRawSafeFrom(ctx, tx, truncateToMonthUTC(monthStart).AddDate(0, 1, 0)); err != nil {
-		return rollback(err)
+	var expiredBefore time.Time
+	if err := tx.QueryRowContext(ctx, `SELECT expired_before FROM usage_group_rollup_state WHERE id = 1 FOR UPDATE`).Scan(&expiredBefore); err != nil {
+		return fmt.Errorf("读取分组用量汇总保留下界: %w", err)
+	}
+	var earliestRetained sql.NullTime
+	if err := scanSingleRow(ctx, tx,
+		fmt.Sprintf("SELECT MIN(created_at) FROM %s WHERE created_at >= $1", pq.QuoteIdentifier(name)),
+		[]any{expiredBefore.UTC()}, &earliestRetained,
+	); err != nil {
+		return err
+	}
+	if earliestRetained.Valid {
+		// 交给后续按行清理，保留未过期记录。
+		return nil
+	}
+	if err := advanceUsageRawSafeFrom(ctx, tx, expiredBefore); err != nil {
+		return err
 	}
 	if _, err := tx.ExecContext(ctx, fmt.Sprintf("DROP TABLE IF EXISTS %s", pq.QuoteIdentifier(name))); err != nil {
-		return rollback(err)
+		return err
 	}
 	return tx.Commit()
 }

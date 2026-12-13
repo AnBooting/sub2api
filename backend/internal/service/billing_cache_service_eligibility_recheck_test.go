@@ -38,7 +38,7 @@ func TestDestinationGroupRPMDoesNotReuseEntryOverrideOrCountGlobal(t *testing.T)
 	rpm := &userRPMCacheStub{userGroupCounts: []int{1, 2}}
 	repo := &rpmOverrideRepoStub{override: &targetLimit}
 	svc := newBillingServiceForRPM(t, rpm, repo)
-	user := &User{ID: 1, RPMLimit: 10, UserGroupRPMOverride: &zero}
+	user := &User{ID: 1, RPMLimit: 10, UserGroupRPMOverride: &zero, UserGroupRPMOverrideGroupID: 2}
 	ctx := context.Background()
 	require.NoError(t, svc.checkRPM(ctx, user, &Group{ID: 2, RPMLimit: 10}))
 	require.NoError(t, svc.CheckGroupRPMEligibility(ctx, user, &Group{ID: 3, RPMLimit: 10}))

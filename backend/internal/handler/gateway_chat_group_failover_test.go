@@ -428,6 +428,8 @@ func TestSharedCCGeminiFirstToAnthropic(t *testing.T) {
 			f.account.Platform = service.PlatformGemini
 			f.account.Credentials = map[string]any{"api_key": "fixture-not-a-secret", "model_mapping": map[string]any{"client-model": "gemini-2.5-flash"}}
 			geminiUpstream := &ccGeminiUpstream{geminiLockedUpstream: &geminiLockedUpstream{}, failStatus: 429}
+			// 夹具未经过配置加载，显式设置生产默认值。零值会禁用同号重试。
+			f.handler.cfg.Gateway.MaxSameAccountRetriesGemini = 4
 			f.handler.geminiCompatService = service.NewGeminiMessagesCompatService(&ccGeminiAccountRepo{}, nil, nil, nil, nil, nil, geminiUpstream, nil, f.handler.cfg)
 			f.handler.maxAccountSwitchesGemini = 1
 			f.handler.maxAccountSwitches = 3

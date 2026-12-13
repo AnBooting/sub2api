@@ -15,6 +15,33 @@ describe('channel price snapshots', () => {
     expect(result.pricing[2]).toMatchObject({ models: ['missing'], input_price: null })
   })
 
+  it('converts a 12h per-token price and keeps missing distinct from free', () => {
+    const price = { found: true, input_price: 1e-6, output_price: 2e-6 }
+    const result = fillPricingSnapshots(['paid', 'free', 'absent'].map(emptyModelPricing), new Map([
+      ['paid', { ...price, cache_write_12h_price: 4e-6 }],
+      ['free', { ...price, cache_write_12h_price: 0 }],
+      ['absent', { ...price, cache_write_12h_price: null }]
+    ]))
+    expect(result.pricing.map(entry => entry.cache_write_12h_price)).toEqual([4, 0, null])
+  })
+
+  it('skips an invalid 12h price and preserves manual 12h and ultrafast settings', () => {
+    const entries = [
+      emptyModelPricing('invalid'),
+      { ...emptyModelPricing('manual'), cache_write_12h_price: 0 },
+      { ...emptyModelPricing('multiplier'), ultrafast_multiplier: '1.25' }
+    ]
+    const price = { found: true, input_price: 1e-6, output_price: 2e-6 }
+    const result = fillPricingSnapshots(entries, new Map([
+      ['invalid', { ...price, cache_write_12h_price: -1 }],
+      ['manual', { ...price, cache_write_12h_price: 3e-6 }],
+      ['multiplier', { ...price, cache_write_12h_price: null }]
+    ]))
+    expect(result.pricing).toEqual(entries)
+    expect(result.filled).toBe(0)
+    expect(result.missing).toEqual(['invalid'])
+  })
+
   it('preserves partial manual prices, zero prices, multipliers and non-token rules', () => {
     const entries = [
       { ...emptyModelPricing('a'), input_price: 0 },

@@ -36,12 +36,24 @@ func review29DB(t *testing.T) *sql.DB {
  cache_creation_tokens BIGINT NOT NULL DEFAULT 0, cache_read_tokens BIGINT NOT NULL DEFAULT 0,
  total_cost NUMERIC NOT NULL DEFAULT 0, account_stats_cost NUMERIC, account_rate_multiplier NUMERIC, duration_ms INT)`)
 	require.NoError(t, err)
-	for _, name := range []string{"034_usage_dashboard_aggregation_tables.sql", "107_add_account_cost_to_dashboard_tables.sql", "222_group_usage_daily_rollups.sql", "223_group_usage_rollup_timezone.sql", "259_live_settlements.sql", "260_usage_stats_repair.sql"} {
+	// Existing fork databases already applied 260 when they pick up upstream 251.
+	for _, name := range []string{
+		"034_usage_dashboard_aggregation_tables.sql",
+		"107_add_account_cost_to_dashboard_tables.sql",
+		"222_group_usage_daily_rollups.sql",
+		"223_group_usage_rollup_timezone.sql",
+		"259_live_settlements.sql",
+		"260_usage_stats_repair.sql",
+		"251_group_usage_rollup_nonblocking_build.sql",
+		"261_merge_group_usage_rollup_invalidation.sql",
+	} {
 		data, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)
 		_, err = db.Exec(string(data))
 		require.NoError(t, err, "execute production migration %s", name)
 	}
+	// The review scenarios use Shanghai civil days, regardless of the DSN default.
+	review29Exec(t, db, `UPDATE usage_stats_repair_control SET timezone_name = 'Asia/Shanghai' WHERE id = 1`)
 	return db
 }
 
@@ -104,6 +116,52 @@ func TestReview29UpgradeDayMustNotSilentlySkipDashboardAggregation(t *testing.T)
 	require.Error(t, err, "skipping all current-day work must not report success and allow the service watermark to advance")
 }
 
+// Existing forks install upstream 251 after 260. A write on a partial day
+// must still bump the repair queue, but cannot invalidate the rollup.
+func TestReview29GroupUsageInvalidationAfterUpgrade(t *testing.T) {
+	db := review29DB(t)
+	tx, err := db.Begin()
+	require.NoError(t, err)
+	defer func() { _ = tx.Rollback() }()
+	_, err = tx.Exec(`
+		SET LOCAL TIME ZONE 'UTC';
+		UPDATE usage_stats_repair_control SET raw_safe_from = '2026-08-11 06:00+08';
+		UPDATE usage_group_rollup_state SET closed_before = '2026-08-12', building_until = '2026-08-15';
+		INSERT INTO groups VALUES (7);
+		INSERT INTO usage_logs(group_id, created_at) VALUES
+			(7, '2026-08-11 12:00+08'), (7, '2026-08-13 01:00+08');
+		SELECT invalidate_group_usage_rollups_at('2026-08-11 12:00+08', 'Asia/Shanghai');
+	`)
+	require.NoError(t, err)
+	check := func(closed, dirty string, generation int) {
+		t.Helper()
+		var watermark, earliest, state string
+		var gotGeneration int
+		require.NoError(t, tx.QueryRow(`
+			SELECT closed_before::text, build_dirty_from::text, d.state, d.generation
+			FROM usage_group_rollup_state CROSS JOIN usage_stats_repair_days d
+			WHERE d.day_start = '2026-08-11 00:00+08' AND d.timezone_name = 'Asia/Shanghai'
+		`).Scan(&watermark, &earliest, &state, &gotGeneration))
+		require.Equal(t, closed, watermark)
+		require.Equal(t, dirty, earliest)
+		require.Equal(t, "quarantine", state)
+		require.Equal(t, generation, gotGeneration)
+	}
+	check("2026-08-12", "2026-08-13", 1)
+	_, err = tx.Exec(`UPDATE usage_logs SET created_at = '2026-08-12 00:00+08' WHERE created_at = '2026-08-11 12:00+08'`)
+	require.NoError(t, err)
+	check("2026-08-12", "2026-08-12", 2)
+	_, err = tx.Exec(`
+		UPDATE usage_group_rollup_state SET closed_before = '2026-08-15', build_dirty_from = NULL;
+		UPDATE usage_logs SET created_at = '2026-08-11 12:00+08' WHERE created_at = '2026-08-12 00:00+08';
+	`)
+	require.NoError(t, err)
+	check("2026-08-12", "2026-08-12", 3)
+	_, err = tx.Exec(`DELETE FROM usage_logs WHERE created_at = '2026-08-11 12:00+08'`)
+	require.NoError(t, err)
+	check("2026-08-12", "2026-08-12", 4)
+}
+
 func TestReview29FullMigrationRunner(t *testing.T) {
 	dsn := review29DSN(t)
 	require.Contains(t, dsn, "host=127.0.0.1")
@@ -121,10 +179,12 @@ func TestReview29FullMigrationRunner(t *testing.T) {
 	defer cancel()
 	require.NoError(t, ApplyMigrations(ctx, db), "all migrations through the production runner on an empty database")
 	var count int
-	require.NoError(t, db.QueryRow(`SELECT count(*) FROM schema_migrations WHERE filename IN ('259_live_settlements.sql','260_usage_stats_repair.sql')`).Scan(&count))
-	require.Equal(t, 2, count)
+	require.NoError(t, db.QueryRow(`SELECT count(*) FROM schema_migrations WHERE filename IN (
+		'251_group_usage_rollup_nonblocking_build.sql', '259_live_settlements.sql',
+		'260_usage_stats_repair.sql', '261_merge_group_usage_rollup_invalidation.sql')`).Scan(&count))
+	require.Equal(t, 4, count)
 	require.NoError(t, ApplyMigrations(ctx, db), "second application must be idempotent")
-	t.Log("production migration runner applied all migrations including 259/260, then repeated successfully")
+	t.Log("production migration runner applied all migrations through 261, then repeated successfully")
 }
 
 func review29DSN(t *testing.T) string {

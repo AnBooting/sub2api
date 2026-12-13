@@ -52,6 +52,8 @@ func cloneRequestModelPricing(source *ModelPricing) *ModelPricing {
 	out.NativeCard = cloneRequestNativeCard(source.NativeCard)
 	out.FastMultiplier = cloneGroupValuePointer(source.FastMultiplier)
 	out.FlexMultiplier = cloneGroupValuePointer(source.FlexMultiplier)
+	out.UltrafastMultiplierOverride = cloneGroupValuePointer(source.UltrafastMultiplierOverride)
+	out.CacheCreation12hPricePerToken = cloneGroupValuePointer(source.CacheCreation12hPricePerToken)
 	out.ReasoningEffortMultipliers = maps.Clone(source.ReasoningEffortMultipliers)
 	return &out
 }
