@@ -981,9 +981,26 @@ const (
 	ImageConcurrencyOverflowModeWait   = "wait"
 )
 
+// ProbeGuardConfig controls exact, single-turn connectivity checks, not substring moderation.
+type ProbeGuardConfig struct {
+	Enabled          bool     `mapstructure:"enabled"`
+	Keywords         []string `mapstructure:"keywords"`
+	ChannelChallenge bool     `mapstructure:"channel_challenge"`
+}
+
+// DefaultProbeGuardConfig returns a fresh keyword list so deployments can replace it.
+func DefaultProbeGuardConfig() ProbeGuardConfig {
+	return ProbeGuardConfig{Enabled: true, ChannelChallenge: true, Keywords: []string{
+		"hi", "你好", "hello", "ping",
+		"Output only your specific model name with no additional text.", // One API
+		"You just need to output 'hi' next.",                            // One Hub
+	}}
+}
+
 // GatewayConfig API网关相关配置
 type GatewayConfig struct {
 	ArtexGuard ArtexGuardConfig `mapstructure:"artex_guard"`
+	ProbeGuard ProbeGuardConfig `mapstructure:"probe_guard"`
 	// MinOutputTokens is the minimum max_output_tokens used when
 	// converting Chat Completions or Anthropic requests to Responses.
 	MinOutputTokens int `mapstructure:"min_output_tokens"`
@@ -1933,6 +1950,7 @@ func load(allowMissingJWTSecret bool) (*Config, error) {
 	cfg.OIDC.ValidateIDTokenExplicit = hasExplicitConfigOrEnv("oidc_connect.validate_id_token", "OIDC_CONNECT_VALIDATE_ID_TOKEN")
 	cfg.Dashboard.KeyPrefix = strings.TrimSpace(cfg.Dashboard.KeyPrefix)
 	cfg.CORS.AllowedOrigins = normalizeStringSlice(cfg.CORS.AllowedOrigins)
+	cfg.Gateway.ProbeGuard.Keywords = normalizeStringSlice(cfg.Gateway.ProbeGuard.Keywords)
 	cfg.Security.ResponseHeaders.AdditionalAllowed = normalizeStringSlice(cfg.Security.ResponseHeaders.AdditionalAllowed)
 	cfg.Security.ResponseHeaders.ForceRemove = normalizeStringSlice(cfg.Security.ResponseHeaders.ForceRemove)
 	cfg.Security.CSP.Policy = strings.TrimSpace(cfg.Security.CSP.Policy)
@@ -2541,6 +2559,10 @@ func setDefaults() {
 	viper.SetDefault("gateway.antigravity_fallback_cooldown_minutes", 1)
 	viper.SetDefault("gateway.antigravity_extra_retries", 10)
 	viper.SetDefault("gateway.artex_guard.mode", ArtexGuardEnforce)
+	guard := DefaultProbeGuardConfig()
+	viper.SetDefault("gateway.probe_guard.enabled", guard.Enabled)
+	viper.SetDefault("gateway.probe_guard.keywords", guard.Keywords)
+	viper.SetDefault("gateway.probe_guard.channel_challenge", guard.ChannelChallenge)
 	viper.SetDefault("gateway.max_body_size", int64(256*1024*1024))
 	viper.SetDefault("gateway.text_max_body_size", int64(32*1024*1024))
 	viper.SetDefault("gateway.upstream_response_read_max_bytes", DefaultUpstreamResponseReadMaxBytes)

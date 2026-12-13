@@ -76,7 +76,8 @@ func (h *GatewayHandler) ChatCompletions(c *gin.Context) {
 		return
 	}
 	// N-03：空 messages 直接 400，不转发上游、不计费（各协议入口同口径）。
-	if rejectEmptyMessages(c, body, h.chatCompletionsErrorResponse) {
+	if rejectEmptyMessages(c, body, h.chatCompletionsErrorResponse) ||
+		rejectGatewayProbe(c, h.cfg, service.ContentModerationProtocolOpenAIChat, body, h.chatCompletionsErrorResponse) {
 		return
 	}
 	reqModel := modelResult.String()

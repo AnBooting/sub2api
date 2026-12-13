@@ -248,13 +248,15 @@ func newOpenAICompatibleChatAdapter(path string) providerAdapter {
 	}
 }
 
+const monitorResponseInstructions = "You are a channel health-check endpoint. Answer the arithmetic challenge exactly and briefly."
+
 //nolint:gochecknoglobals // 适配器表是只读静态数据，初始化后不变更。
 var providerOpenAIResponsesAdapter = providerAdapter{
 	buildPath: func(string) string { return providerOpenAIResponsesPath },
 	buildBody: func(model, prompt string) ([]byte, error) {
 		return json.Marshal(map[string]any{
 			"model":             model,
-			"instructions":      "You are a channel health-check endpoint. Answer the arithmetic challenge exactly and briefly.",
+			"instructions":      monitorResponseInstructions,
 			"input":             prompt,
 			"max_output_tokens": monitorChallengeMaxTokens,
 			"stream":            false,

@@ -495,7 +495,8 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		return
 	}
 	// N-03：仅拒绝没有 input 或其他上下文的空请求。
-	if rejectEmptyResponsesInput(c, body, h.errorResponse) {
+	if rejectEmptyResponsesInput(c, body, h.errorResponse) ||
+		rejectGatewayProbe(c, h.cfg, service.ContentModerationProtocolOpenAIResponses, body, h.errorResponse) {
 		return
 	}
 	reqModel := modelResult.String()
@@ -1557,7 +1558,8 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 		return
 	}
 	// N-03：空 messages 直接 400，不转发上游、不计费。
-	if rejectEmptyMessages(c, body, h.anthropicErrorResponse) {
+	if rejectEmptyMessages(c, body, h.anthropicErrorResponse) ||
+		rejectGatewayProbe(c, h.cfg, service.ContentModerationProtocolAnthropicMessages, body, h.anthropicErrorResponse) {
 		return
 	}
 	reqModel := modelResult.String()

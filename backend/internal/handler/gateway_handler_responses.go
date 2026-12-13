@@ -76,7 +76,8 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		return
 	}
 	// N-03：仅拒绝没有 input 或其他上下文的空请求。
-	if rejectEmptyResponsesInput(c, body, h.responsesErrorResponse) {
+	if rejectEmptyResponsesInput(c, body, h.responsesErrorResponse) ||
+		rejectGatewayProbe(c, h.cfg, service.ContentModerationProtocolOpenAIResponses, body, h.responsesErrorResponse) {
 		return
 	}
 	reqModel := modelResult.String()

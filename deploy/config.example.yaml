@@ -219,6 +219,20 @@ security:
 # 网关配置
 # =============================================================================
 gateway:
+  # Standalone user text only, not substrings. A real single-word greeting is indistinguishable.
+  # 仅拦截单轮纯文本，忽略大小写、首尾空白和句末标点。真人单独问候也会命中。
+  # 替换词表或关闭后重启生效；不影响后台直接发出的账号定时测试。
+  probe_guard:
+    enabled: true
+    keywords:
+      - "hi"
+      - "你好"
+      - "hello"
+      - "ping"
+      - "Output only your specific model name with no additional text."
+      - "You just need to output 'hi' next."
+    # 仅匹配内置渠道监控的完整算术模板及令牌上限，不拦截普通算式。
+    channel_challenge: true
   # Minimum max_output_tokens when converting Chat Completions or Anthropic requests to Responses (minimum 16, default 128)
   # Chat Completions 或 Anthropic 请求转换为 Responses 时的最小 max_output_tokens（最小 16，默认 128）
   min_output_tokens: 128

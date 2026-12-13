@@ -224,7 +224,8 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 		return
 	}
 	// N-03：空 messages 直接 400，不转发上游、不计费（各协议入口同口径）。
-	if rejectEmptyMessages(c, body, h.errorResponse) {
+	if rejectEmptyMessages(c, body, h.errorResponse) ||
+		rejectGatewayProbe(c, h.cfg, service.ContentModerationProtocolAnthropicMessages, body, h.errorResponse) {
 		return
 	}
 	if !compositeTargetPlatformResolved(c, apiKey, reqModel) {
