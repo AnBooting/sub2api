@@ -2,6 +2,22 @@ export default {
     settings: {
 	  pricing: {
 	    calendarYears: 'Calendar coverage years',
+      peakScope: {
+        title: 'DeepSeek official peak pricing',
+        range: 'Apply to',
+        official: 'Official rates only (default)',
+        off: 'Off',
+        all: 'All channels',
+        selected: 'Selected channels',
+        choose: 'Select at least one channel.',
+        empty: 'No channels available. Existing selections are preserved.',
+        loadFailed: 'Could not load all channels. Retry to review your selections.',
+        unavailable: 'Channel #{id} is missing. Retry or remove it to save.',
+        remove: 'Remove #{id}',
+        hint: 'By default, the DeepSeek peak schedule applies only to official rates. Manual prices (including explicit zero prices) and all custom channel schedules remain unchanged. Only channels covered by All or Selected use manual DeepSeek token rates as off-peak prices. Peak prices are 2× the manual base rates. The official schedule replaces custom channel schedules so the two adjustments never stack. When disabled or outside the selection, no official surcharge applies.',
+        save: 'Save peak pricing',
+        missingReadback: 'The server did not confirm the selected peak pricing policy. Your draft has been kept.'
+      },
       deepseekPeriod: {
         title: 'DeepSeek official peak / off-peak',
         current: 'Current period',
@@ -19,7 +35,7 @@ export default {
         "yearMissing": "The current Shanghai year has no custom or built-in holiday coverage. Official peak pricing is disabled; maintain the complete year to restore it.",
         "yearMaintained": "The current Shanghai year is covered by custom or built-in dates; an explicit empty date array also counts as maintained.",
         "editorLabel": "Statutory holidays by year (JSON)",
-        "editorHelp": "Use an object mapping four-digit years to date arrays. Dates must be valid YYYY-MM-DD, match the year, and have no duplicates. Do not enter makeup-work days. A year with [] is explicitly maintained with no holidays. Missing years use the built-in 2026 calendar; years absent from both disable official peak pricing. Saving {'{'}{'}'} removes custom overrides and restores the built-in fallback. Custom prices follow operator settings.",
+        "editorHelp": "Use an object mapping four-digit years to date arrays. Dates must be valid YYYY-MM-DD, match the year, and have no duplicates. Do not enter makeup-work days. A year with [] is explicitly maintained with no holidays. Missing years use the built-in 2026 calendar; years absent from both disable official peak pricing. Saving {'{'}{'}'} removes custom overrides and restores the built-in fallback. The peak pricing scope determines whether manual rates follow this calendar.",
         "unsaved": "Unsaved draft. Polling, pricing refreshes, and switch saves preserve it. The draft is not effective yet.",
         "save": "Save calendar",
         "resetDraft": "Discard draft and restore server value",

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"time"
 )
 
@@ -13,8 +14,81 @@ const SettingKeyPricingControls = "model_pricing_controls"
 
 var ErrPricingPullDisabled = errors.New("remote model pricing pull is disabled")
 
+var ErrInvalidDeepSeekPeak = errors.New("deepseek_peak requires official, off, all, or selected with unique positive channel IDs only for selected")
+
+// DeepSeekPeakPolicy limits official peak pricing to a price source or channel set.
+type DeepSeekPeakPolicy struct {
+	Mode       string  `json:"mode"`
+	ChannelIDs []int64 `json:"channel_ids,omitempty"`
+}
+
+func (p *DeepSeekPeakPolicy) validate() error {
+	if p == nil {
+		return nil
+	}
+	switch p.Mode {
+	case "official", "off", "all":
+		if len(p.ChannelIDs) != 0 {
+			return ErrInvalidDeepSeekPeak
+		}
+	case "selected":
+		if len(p.ChannelIDs) == 0 {
+			return ErrInvalidDeepSeekPeak
+		}
+		seen := make(map[int64]bool, len(p.ChannelIDs))
+		for _, id := range p.ChannelIDs {
+			if id <= 0 || seen[id] {
+				return ErrInvalidDeepSeekPeak
+			}
+			seen[id] = true
+		}
+	default:
+		return ErrInvalidDeepSeekPeak
+	}
+	return nil
+}
+
+func (p *DeepSeekPeakPolicy) clone() *DeepSeekPeakPolicy {
+	if p == nil {
+		return nil
+	}
+	return &DeepSeekPeakPolicy{Mode: p.Mode, ChannelIDs: slices.Clone(p.ChannelIDs)}
+}
+
+// Published policies are immutable; the hot path reads without copying the holiday map.
+func (s *PricingService) deepSeekPeakPolicy() DeepSeekPeakPolicy {
+	if s != nil {
+		s.controlsMu.Lock()
+		defer s.controlsMu.Unlock()
+	}
+	return s.deepSeekPeakPolicyLocked()
+}
+
+func (s *PricingService) deepSeekPeakPolicyLocked() DeepSeekPeakPolicy {
+	if s != nil && s.controls != nil && s.controls.DeepSeekPeak != nil {
+		return *s.controls.DeepSeekPeak
+	}
+	return DeepSeekPeakPolicy{Mode: "official"}
+}
+
+// manual includes explicit zero prices and any custom TimePricing. When the policy
+// applies, the official schedule replaces the custom one to avoid multiplying twice.
+func (p DeepSeekPeakPolicy) applies(channelID int64, manual bool) bool {
+	switch p.Mode {
+	case "all":
+		return true
+	case "selected":
+		return slices.Contains(p.ChannelIDs, channelID)
+	case "off":
+		return false
+	default:
+		return !manual
+	}
+}
+
 // PricingControls is persisted before use, including before startup fetches.
 type PricingControls struct {
+	DeepSeekPeak     *DeepSeekPeakPolicy `json:"deepseek_peak,omitempty"`
 	RemoteEnabled    bool                `json:"remote_enabled"`
 	NativeCNYEnabled bool                `json:"native_cny_enabled"`
 	DeepSeekHolidays map[string][]string `json:"deepseek_holidays"`
@@ -29,6 +103,7 @@ type PricingControls struct {
 func (s *PricingService) controlsLocked() PricingControls {
 	if s.controls != nil {
 		clone := *s.controls
+		clone.DeepSeekPeak = clone.DeepSeekPeak.clone()
 		clone.DeepSeekHolidays = cloneDeepSeekHolidays(clone.DeepSeekHolidays)
 		return clone
 	}
@@ -141,6 +216,13 @@ func (s *PricingService) GetPricingControlStatus() map[string]any {
 	// for controls would invert the order used by the pricing writers
 	// (controlsMu → mu in savePricingData / syncNativeCNY) and deadlock.
 	controls := s.GetControls()
+	if controls.DeepSeekPeak == nil {
+		controls.DeepSeekPeak = &DeepSeekPeakPolicy{Mode: "official"}
+	}
+	var period map[string]any
+	if controls.DeepSeekPeak.Mode != "off" {
+		period = s.deepseekCurrentPeriod()
+	}
 	holidayDates := s.DeepseekHolidayDates()
 	years, calendarError := s.deepseekCalendarStatus()
 	calendarMissing := !s.deepseekCalendarAt(time.Now()).years[time.Now().In(deepSeekLocation).Year()]
@@ -155,7 +237,8 @@ func (s *PricingService) GetPricingControlStatus() map[string]any {
 		"deepseek_holiday_dates":         holidayDates,
 		"deepseek_calendar_year_missing": calendarMissing,
 		"deepseek_calendar_years":        years, "deepseek_calendar_error": calendarError,
-		"deepseek_current_period": s.deepseekCurrentPeriod(),
+		"deepseek_peak":           controls.DeepSeekPeak,
+		"deepseek_current_period": period,
 		"usd_model_count":         len(s.pricingData), "usd_last_updated": s.lastUpdated,
 		"usd_error":       s.usdPricingError,
 		"cny_model_count": len(s.nativeCNYCards), "cny_last_updated": s.nativeCNYUpdated, "cny_error": s.nativeCNYError,
@@ -237,6 +320,9 @@ func (s *PricingService) loadControls(ctx context.Context) error {
 			}
 			calendarErr = err
 			controls.DeepSeekHolidays = calendarByYear(defaultDeepseekCalendar)
+		}
+		if err := controls.DeepSeekPeak.validate(); err != nil {
+			return err
 		}
 		if controls.DeepSeekHolidays != nil {
 			if err := validateDeepSeekHolidays(controls.DeepSeekHolidays); err != nil {
@@ -339,6 +425,9 @@ func (s *PricingService) UpdateControls(ctx context.Context, controls PricingCon
 }
 
 func (s *PricingService) updateControls(ctx context.Context, controls PricingControls, calendarOnly bool) error {
+	if err := controls.DeepSeekPeak.validate(); err != nil {
+		return err
+	}
 	if err := validateDeepSeekHolidays(controls.DeepSeekHolidays); err != nil {
 		return err
 	}
@@ -348,27 +437,32 @@ func (s *PricingService) updateControls(ctx context.Context, controls PricingCon
 	if controls.DeepSeekHolidays != nil {
 		controls.DeepSeekHolidays = cloneDeepSeekHolidays(controls.DeepSeekHolidays)
 	}
+	controls.DeepSeekPeak = controls.DeepSeekPeak.clone()
 	s.calendarWriteMu.Lock()
 	defer s.calendarWriteMu.Unlock()
 	s.controlsMu.Lock()
+	current := s.controlsLocked()
 	if calendarOnly {
-		current := s.controlsLocked()
 		current.DeepSeekHolidays = controls.DeepSeekHolidays
 		controls = current
+	}
+	// Resolve omissions against the latest committed controls while writes are serialized.
+	if controls.DeepSeekPeak == nil {
+		controls.DeepSeekPeak = current.DeepSeekPeak
 	}
 	calendarChanged := controls.DeepSeekHolidays != nil
 	// nil means the caller omitted the calendar. Preserve the latest version
 	// inside the same serialized write that persists switches and publishes memory.
 	// A non-nil empty map is an explicit clear. Never merge a handler snapshot.
 	if controls.DeepSeekHolidays == nil {
-		controls.DeepSeekHolidays = s.controlsLocked().DeepSeekHolidays
+		controls.DeepSeekHolidays = current.DeepSeekHolidays
 	}
 	// 0 means the caller omitted the interval; preserve the stored override so a
 	// switch-only update cannot silently drop the administrator's period.
 	if controls.UpdateIntervalHours == 0 {
-		controls.UpdateIntervalHours = s.controlsLocked().UpdateIntervalHours
+		controls.UpdateIntervalHours = current.UpdateIntervalHours
 	}
-	intervalChanged := s.controlsLocked().UpdateIntervalHours != controls.UpdateIntervalHours
+	intervalChanged := current.UpdateIntervalHours != controls.UpdateIntervalHours
 	s.controlsMu.Unlock()
 	if s.settingsRepo != nil {
 		body, err := json.Marshal(controls)

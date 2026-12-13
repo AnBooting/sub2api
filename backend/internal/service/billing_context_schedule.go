@@ -108,6 +108,9 @@ func (s *BillingService) ResolveContextPricingSchedule(ctx context.Context, reso
 	if resolved == nil {
 		return nil, ErrModelPricingUnavailable
 	}
+	if resolved.pricingError != nil {
+		return nil, resolved.pricingError
+	}
 	if resolved.Mode != "" && resolved.Mode != BillingModeToken {
 		return nil, nil
 	}
@@ -125,7 +128,7 @@ func (s *BillingService) ResolveContextPricingSchedule(ctx context.Context, reso
 			}
 		}
 		sort.Ints(bounds)
-		out := &ContextPricingSchedule{Basis: ContextPricingBasisWholeRequest}
+		out := &ContextPricingSchedule{Basis: ContextPricingBasisWholeRequest, TimePricing: resolvedTimePricingSchedule(resolved)}
 		for _, seg := range buildContextSegments(bounds) {
 			rates := card.ratesAt(seg.min+1, at)
 			out.Tiers = append(out.Tiers, ContextPricingTier{MinTokens: seg.min, MaxTokens: seg.max, Input: nativePerToken(rates.Input), Output: nativePerToken(rates.Output), CacheRead: nativePerToken(rates.CacheRead), CacheWrite: nativePerToken(rates.CacheWrite)})
@@ -274,8 +277,7 @@ func (s *BillingService) contextPricingBreakpoints(resolver *ModelPricingResolve
 	if pricing == nil {
 		return plan
 	}
-	// 此处 pricing 仅取 LongContextInputThreshold 等时间无关字段，
-	// DeepSeek pro→Flash 切换不影响断点结果；时点仍与探针保持一致。
+	// 此处仅取与时间无关的上下文阶梯断点。
 	pricing = s.applyModelSpecificPricingPolicyEx(model, pricing, true, at)
 	if pricing.LongContextInputThreshold <= 0 {
 		return plan

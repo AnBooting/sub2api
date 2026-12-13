@@ -41,10 +41,14 @@ func (h *ChannelHandler) UpdateDeepseekHolidays(c *gin.Context) {
 	response.Success(c, h.pricingService.GetPricingControlStatus())
 }
 
+// UpdatePricingControls preserves deepseek_peak when omitted. The default (official)
+// leaves manual prices (including explicit zero) and custom time schedules alone.
+// Only all or a matching selected channel replaces custom schedules with official periods.
 func (h *ChannelHandler) UpdatePricingControls(c *gin.Context) {
 	var req struct {
 		RemoteEnabled    *bool           `json:"remote_enabled" binding:"required"`
 		NativeCNYEnabled *bool           `json:"native_cny_enabled" binding:"required"`
+		DeepSeekPeak     json.RawMessage `json:"deepseek_peak"`
 		DeepSeekHolidays json.RawMessage `json:"deepseek_holidays"`
 		// PRD-01/K-6: the admin page may change the pricing sync period. Omitted
 		// (nil) preserves the stored override; 0 is rejected because "use the config
@@ -56,6 +60,12 @@ func (h *ChannelHandler) UpdatePricingControls(c *gin.Context) {
 		return
 	}
 	controls := service.PricingControls{RemoteEnabled: *req.RemoteEnabled, NativeCNYEnabled: *req.NativeCNYEnabled}
+	if len(req.DeepSeekPeak) > 0 {
+		if err := json.Unmarshal(req.DeepSeekPeak, &controls.DeepSeekPeak); err != nil || controls.DeepSeekPeak == nil {
+			response.BadRequest(c, service.ErrInvalidDeepSeekPeak.Error())
+			return
+		}
+	}
 	if req.UpdateIntervalHours != nil {
 		if *req.UpdateIntervalHours == 0 {
 			response.BadRequest(c, "update_interval_hours must be positive; omit it to keep the current value")
@@ -73,12 +83,11 @@ func (h *ChannelHandler) UpdatePricingControls(c *gin.Context) {
 			return
 		}
 	}
-	// This snapshot only decides whether to schedule a refresh. Calendar omission
-	// is resolved atomically by UpdateControls, not against this earlier read.
+	// UpdateControls resolves omitted fields atomically. This snapshot is for refresh and audit.
 	before := h.pricingService.GetControls()
 	beforeDates := h.pricingService.DeepseekHolidayDates()
 	if err := h.pricingService.UpdateControls(c.Request.Context(), controls); err != nil {
-		if errors.Is(err, service.ErrInvalidDeepSeekHolidays) {
+		if errors.Is(err, service.ErrInvalidDeepSeekHolidays) || errors.Is(err, service.ErrInvalidDeepSeekPeak) {
 			response.BadRequest(c, err.Error())
 			return
 		}

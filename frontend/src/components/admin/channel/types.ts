@@ -1,4 +1,4 @@
-import type { BillingMode, ChannelTimePricing, PricingInterval } from '@/api/admin/channels'
+import type { BillingMode, ChannelTimePricing, ModelDefaultPricing, PricingInterval } from '@/api/admin/channels'
 import { REASONING_EFFORT_LEVELS } from '@/constants/channel'
 
 type TranslateFn = (key: string, params?: Record<string, unknown>) => string
@@ -22,6 +22,7 @@ export interface IntervalFormEntry {
 }
 
 export interface PricingFormEntry {
+  nativePreview?: ModelDefaultPricing
   currency?: 'USD' | 'CNY'
   models: string[]
   billing_mode: BillingMode
