@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/Wei-Shaw/sub2api/migrations"
 	"github.com/lib/pq"
 	"github.com/stretchr/testify/require"
@@ -124,6 +125,7 @@ func TestGroupUsageRollupTriggerSerializesLateHistoricalInsertWithPublish(t *tes
 }
 
 func TestGroupUsageRollupTriggerSerializesInsertTransactionAcrossMidnight(t *testing.T) {
+	useGroupUsageRepositoryTestTimezone(t, "Asia/Shanghai")
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 
@@ -202,6 +204,7 @@ func TestGroupUsageRollupTriggerSerializesInsertTransactionAcrossMidnight(t *tes
 }
 
 func TestGroupUsageRollupTriggerKeepsWatermarkForTodayInsert(t *testing.T) {
+	useGroupUsageRepositoryTestTimezone(t, "Asia/Shanghai")
 	ctx := context.Background()
 	schema := createGroupUsageRollupTriggerTestSchema(t, ctx, false)
 
@@ -229,14 +232,15 @@ func TestGroupUsageRollupTriggerKeepsWatermarkForTodayInsert(t *testing.T) {
 	require.True(t, unchanged)
 }
 
-func TestGroupUsageRollupTriggerUsesSessionTimezoneAcrossDST(t *testing.T) {
+func TestGroupUsageRollupTriggerUsesControlTimezoneAcrossDST(t *testing.T) {
+	useGroupUsageRepositoryTestTimezone(t, "America/New_York")
 	ctx := context.Background()
 	schema := createGroupUsageRollupTriggerTestSchema(t, ctx, false)
 
 	tx := beginGroupUsageRollupTriggerTestTx(t, ctx, schema)
 	defer func() { _ = tx.Rollback() }()
 	_, err := tx.ExecContext(ctx, `
-		SET LOCAL TIME ZONE 'America/New_York';
+		SET LOCAL TIME ZONE 'UTC';
 		INSERT INTO groups (id) VALUES (10);
 		INSERT INTO users (id) VALUES (1);
 		UPDATE usage_group_rollup_state
@@ -256,6 +260,30 @@ func TestGroupUsageRollupTriggerUsesSessionTimezoneAcrossDST(t *testing.T) {
 	`).Scan(&closedBefore)
 	require.NoError(t, err)
 	require.Equal(t, "2026-03-07", closedBefore)
+}
+
+func TestGroupUsageRollupInvalidationRequiresStateAndControl(t *testing.T) {
+	ctx := context.Background()
+	useGroupUsageRepositoryTestTimezone(t, "Asia/Shanghai")
+	schema := createGroupUsageRollupTriggerTestSchema(t, ctx, false)
+	for _, tc := range []struct {
+		name, statement, message string
+	}{
+		{"missing_state", `DELETE FROM usage_group_rollup_state;
+			INSERT INTO usage_logs VALUES (1, 1, 10, 1, NOW())`, "missing group rollup state"},
+		{"missing_control", `DELETE FROM usage_stats_repair_control;
+			SELECT invalidate_group_usage_rollups_at(NOW(), 'Asia/Shanghai')`, "missing usage statistics repair control"},
+		{"timezone_mismatch", `SELECT invalidate_group_usage_rollups_at(NOW(), 'UTC')`, "timezones differ"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tx := beginGroupUsageRollupTriggerTestTx(t, ctx, schema)
+			defer func() { _ = tx.Rollback() }()
+			_, err := tx.ExecContext(ctx, `INSERT INTO groups VALUES (10); INSERT INTO users VALUES (1)`)
+			require.NoError(t, err)
+			_, err = tx.ExecContext(ctx, tc.statement)
+			require.ErrorContains(t, err, tc.message)
+		})
+	}
 }
 
 func TestGroupUsageSummaryIncludesYesterdayAcrossWatermark(t *testing.T) {
@@ -448,17 +476,30 @@ func createGroupUsageRollupTriggerTestSchema(t *testing.T, ctx context.Context, 
 	`+usageLogsDDL)
 	require.NoError(t, err)
 
+	// Fresh databases apply 251 first. The review29 fixture covers the reverse order.
 	for _, migrationName := range []string{
 		"222_group_usage_daily_rollups.sql",
 		"223_group_usage_rollup_timezone.sql",
+		"251_group_usage_rollup_nonblocking_build.sql",
+		"260_usage_stats_repair.sql",
+		"261_merge_group_usage_rollup_invalidation.sql",
 	} {
 		migrationSQL, readErr := migrations.FS.ReadFile(migrationName)
 		require.NoError(t, readErr)
-		for range 2 {
+		repeats := 2
+		if migrationName == "260_usage_stats_repair.sql" {
+			repeats = 1 // 260 creates the repair tables and triggers once.
+		}
+		for range repeats {
 			_, err = tx.ExecContext(ctx, string(migrationSQL))
-			require.NoError(t, err)
+			require.NoError(t, err, "execute production migration %s", migrationName)
 		}
 	}
+	// This isolated schema contains the complete raw history, including the epoch day.
+	_, err = tx.ExecContext(ctx, `UPDATE usage_stats_repair_control
+		SET raw_safe_from = TIMESTAMPTZ '1969-12-30 00:00:00+00', timezone_name = $1 WHERE id = 1`,
+		service.GroupUsageTimezoneName())
+	require.NoError(t, err)
 	require.NoError(t, tx.Commit())
 
 	return schema

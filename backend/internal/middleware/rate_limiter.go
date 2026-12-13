@@ -12,6 +12,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"net/netip"
 	"strconv"
 	"strings"
 	"time"
@@ -61,6 +62,8 @@ type RateLimitOptions struct {
 	// 链路本地）的请求不参与 IP 维度计数。用于公开接口避免把整条反代链路合并
 	// 进同一个桶；账号维度不受此开关影响。
 	SkipPrivateClientIP bool
+	// IPv6PrefixBits 按网段（如 64）合并 IPv6 客户端计数，避免轮换同一分配内的地址绕过限流；0 表示按单个地址计数。
+	IPv6PrefixBits int
 }
 
 var rateLimitScript = redis.NewScript(`
@@ -531,6 +534,22 @@ func clientIPForRateLimit(c *gin.Context) string {
 	return c.ClientIP()
 }
 
+// rateLimitClientKey 把 IPv6 地址归并到指定前缀的网段；IPv4 与无法解析的值保持原样。
+func rateLimitClientKey(ip string, ipv6PrefixBits int) string {
+	if ipv6PrefixBits <= 0 || ipv6PrefixBits >= 128 {
+		return ip
+	}
+	addr, err := netip.ParseAddr(ip)
+	if err != nil || !addr.Is6() || addr.Is4In6() {
+		return ip
+	}
+	prefix, err := addr.WithZone("").Prefix(ipv6PrefixBits)
+	if err != nil {
+		return ip
+	}
+	return prefix.String()
+}
+
 // Limit 返回速率限制中间件
 // key: 限制类型标识
 // limit: 时间窗口内最大请求数
@@ -634,7 +653,7 @@ func rateLimitDimensions(c *gin.Context, key string, limit int, opts RateLimitOp
 		// IP 维度：宁可让同一出口共用一个桶，也绝不允许某条请求完全不计数。
 		return dimensions
 	}
-	return append(dimensions, rateLimitDimension{key: key + ":" + clientIP, limit: limit})
+	return append(dimensions, rateLimitDimension{key: key + ":" + rateLimitClientKey(clientIP, opts.IPv6PrefixBits), limit: limit})
 }
 
 // isPubliclyRoutableIP 判断地址是否为可作为限流依据的全局单播地址。

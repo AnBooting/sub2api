@@ -23,6 +23,7 @@ import {
   PROVIDER_DEEPSEEK,
   PROVIDER_MINIMAX,
   PROVIDER_OPENCODE_GO,
+  PROVIDER_OLLAMA_CLOUD,
   PROVIDERS,
   STATUS_OPERATIONAL,
   STATUS_DEGRADED,
@@ -107,7 +108,7 @@ export function useChannelMonitorFormat() {
       case PROVIDER_GROK:
         return 'bg-gray-100 text-gray-700 dark:bg-dark-500/15 dark:text-ink-soft'
       // 配色与 utils/platformColors.ts 的平台色对齐：antigravity=purple /
-      // kimi=pink / zhipu=indigo / deepseek=teal。
+      // kimi=pink / zhipu=indigo / deepseek=teal / ollama_cloud=stone。
       case PROVIDER_ANTIGRAVITY:
         return 'bg-primary-100 text-primary-700 dark:bg-primary-500/15 dark:text-primary-300'
       case PROVIDER_KIMI:
@@ -120,6 +121,8 @@ export function useChannelMonitorFormat() {
         return 'bg-danger-100 text-danger-700 dark:bg-danger-500/15 dark:text-danger-300'
       case PROVIDER_OPENCODE_GO:
         return 'bg-warning-100 text-warning-800 dark:bg-warning-500/15 dark:text-warning-300'
+      case PROVIDER_OLLAMA_CLOUD:
+        return 'bg-stone-100 text-stone-700 dark:bg-stone-500/15 dark:text-stone-300'
       default:
         return NEUTRAL_BADGE
     }
@@ -188,6 +191,10 @@ export function useChannelMonitorFormat() {
         return active
           ? 'border-warning-500 bg-warning-50 text-warning-800 dark:bg-warning-500/15 dark:text-warning-300 dark:border-warning-400'
           : 'border-gray-200 bg-white text-gray-600 hover:border-warning-300 hover:text-warning-700 dark:border-dark-700 dark:bg-dark-800 dark:text-ink-soft dark:hover:border-warning-500/50'
+      case PROVIDER_OLLAMA_CLOUD:
+        return active
+          ? 'border-stone-500 bg-stone-50 text-stone-700 dark:bg-stone-500/15 dark:text-stone-300 dark:border-stone-400'
+          : 'border-gray-200 bg-white text-gray-600 hover:border-stone-300 hover:text-stone-700 dark:border-dark-700 dark:bg-dark-800 dark:text-ink-soft dark:hover:border-stone-500/50'
       default:
         return active
           ? 'border-gray-400 bg-gray-50 text-gray-700 dark:border-dark-500 dark:bg-dark-700 dark:text-ink'
@@ -276,6 +283,8 @@ export function providerGradient(provider: string): string {
       return 'from-danger-50 to-danger-100 dark:from-danger-500/10 dark:to-danger-500/20'
     case PROVIDER_OPENCODE_GO:
       return 'from-warning-50 to-warning-100 dark:from-warning-500/10 dark:to-warning-500/20'
+    case PROVIDER_OLLAMA_CLOUD:
+      return 'from-stone-50 to-stone-200 dark:from-stone-500/10 dark:to-stone-500/20'
     default:
       return 'from-gray-100 to-gray-200 dark:from-dark-700 dark:to-dark-600'
   }

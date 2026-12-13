@@ -284,6 +284,7 @@ func (e *OpenAIWSClientCloseError) Reason() string {
 type OpenAIWSIngressHooks struct {
 	// LogicalTurnOffset maps local turn 1 to a resumed logical turn. Zero preserves existing callbacks.
 	LogicalTurnOffset int
+	BridgeHistory     *ResponsesWSBridgeHistory
 	// ClientLifecycleContext is the request context before an ingress lease
 	// adds its independent cancellation signal. Downstream writes bind to it
 	// so shutdown and disconnect cancellation remain direct during lease loss.

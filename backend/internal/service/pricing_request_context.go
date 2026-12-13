@@ -199,6 +199,10 @@ func (p *LockedRequestPricing) calculate(input CostInput, overrideRate bool, rat
 	}
 	if cost != nil {
 		cost.PricingSnapshot = cloneRequestModelPricing(cost.PricingSnapshot)
+		// Only default token fees carry the upstream regional premium. Storage is added below.
+		if input.UpstreamPriceMultiplier > 0 && p.Mode() == BillingModeToken && !lockedPricingIsChannelPriced(p) {
+			applyCostBreakdownMultiplier(cost, input.UpstreamPriceMultiplier)
+		}
 	}
 	// 纯存储量请求不算一次模型请求（live 路径 isCacheStorageOnlyResult 同口径）：
 	// 只保留显式缓存存储费，不收这一次模型请求的费用（token/按次/图片）。

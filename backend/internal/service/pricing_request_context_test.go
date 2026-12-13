@@ -344,3 +344,19 @@ func TestRequestBillingContextOwnsCompleteUSDCatalogAndReturnedMaps(t *testing.T
 	_, err = request.ScopeFor(1, "", "late-model")
 	require.ErrorIs(t, err, ErrModelPricingUnavailable)
 }
+
+func TestFrozenCacheWriteAndUltrafastOverrides(t *testing.T) {
+	price, multiplier := 0.002, 3.5
+	g := &Group{ModelPricing: []ChannelModelPricing{{
+		CacheWrite12hPrice: &price, UltrafastMultiplier: &multiplier,
+		Intervals: []PricingInterval{{CacheWrite12hPrice: &price}},
+	}}}
+	group := cloneAPIKeyGroup(g)
+	pricing := cloneRequestModelPricing(&ModelPricing{CacheCreation12hPricePerToken: &price, UltrafastMultiplierOverride: &multiplier})
+	price, multiplier = 99, 99
+	require.Equal(t, 0.002, *group.ModelPricing[0].CacheWrite12hPrice)
+	require.Equal(t, 0.002, *group.ModelPricing[0].Intervals[0].CacheWrite12hPrice)
+	require.Equal(t, 3.5, *group.ModelPricing[0].UltrafastMultiplier)
+	require.Equal(t, 0.002, *pricing.CacheCreation12hPricePerToken)
+	require.Equal(t, 3.5, *pricing.UltrafastMultiplierOverride)
+}

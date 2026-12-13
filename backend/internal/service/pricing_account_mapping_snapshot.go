@@ -13,9 +13,9 @@ type requestAccountMapping struct {
 
 // Only account ids and resolved model strings cross this boundary. Account
 // credentials remain in the existing scheduler snapshot, never in billing.
-func requestAccountMappingsFromSnapshot(list inflightSnapshotLister, platformFor func(context.Context, *APIKey, string) (string, bool, bool), actualModelResolver ...func(context.Context, *Account, string) string) func(context.Context, *APIKey, string) (map[int64]requestAccountMapping, error) {
+func requestAccountMappingsFromSnapshot(list inflightSnapshotLister, platformFor func(context.Context, *APIKey, string) (context.Context, string, bool, bool), actualModelResolver ...func(context.Context, *Account, string) string) func(context.Context, *APIKey, string) (map[int64]requestAccountMapping, error) {
 	return func(ctx context.Context, key *APIKey, model string) (map[int64]requestAccountMapping, error) {
-		platform, forced, ok := platformFor(ctx, key, model)
+		ctx, platform, forced, ok := platformFor(ctx, key, model)
 		if !ok || platform == "" {
 			return nil, fmt.Errorf("%w: account mapping platform unavailable", ErrModelPricingUnavailable)
 		}

@@ -41,7 +41,7 @@ func TestUserUsageStatsUnavailableMatchesAdminContract(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	repo := &userUsageStatsUnavailableRepo{}
 	usageSvc := service.NewUsageService(repo, nil, nil, nil)
-	handler := NewUsageHandler(usageSvc, nil, nil, nil)
+	handler := NewUsageHandler(usageSvc, nil, nil, nil, nil)
 
 	router := gin.New()
 	router.Use(func(c *gin.Context) {

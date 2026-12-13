@@ -112,10 +112,11 @@ func (s *GatewayService) calculateLockedSharedGatewayUsageCost(
 		ImageOutputTokens:     result.Usage.ImageOutputTokens,
 	}
 	costInput := CostInput{
-		SelectedAccountID: account.ID,
-		Tokens:            tokens,
-		ServiceTier:       optionalStringValue(result.ServiceTier),
-		ReasoningEffort:   optionalStringValue(result.ReasoningEffort),
+		SelectedAccountID:       account.ID,
+		Tokens:                  tokens,
+		ServiceTier:             optionalStringValue(result.ServiceTier),
+		ReasoningEffort:         optionalStringValue(result.ReasoningEffort),
+		UpstreamPriceMultiplier: result.upstreamPriceFactor(),
 		// 显式上下文缓存的存储量：随请求冻结的价卡计价（上游 0.2.17 维度），
 		// 缺存储单价时由冻结 quote fail-closed。
 		CacheStorageTokenHours: result.CacheStorageTokenHours,

@@ -52,6 +52,18 @@ func TestModelOnlyChannelRulePreservesNativeCNYAndMissingPrice(t *testing.T) {
 	require.Nil(t, unavailable.BasePricing)
 }
 
+func TestDefaultPricingSnapshotPreservesCacheWrite12hPrice(t *testing.T) {
+	p := &ModelPricing{Currency: "USD", InputPricePerToken: 1e-6, OutputPricePerToken: 2e-6}
+	require.Nil(t, p.DefaultPricingSnapshot().CacheWrite12hPrice)
+	for _, price := range []float64{0, 1.625e-6} {
+		p.CacheCreation12hPricePerToken = &price
+		snapshot := p.DefaultPricingSnapshot()
+		require.True(t, snapshot.SnapshotReady)
+		require.NotNil(t, snapshot.CacheWrite12hPrice)
+		require.Equal(t, price, *snapshot.CacheWrite12hPrice)
+	}
+}
+
 func TestDefaultPricingSnapshotWithoutTokenRatesIsNotReady(t *testing.T) {
 	p := &ModelPricing{Currency: "USD"}
 	require.False(t, p.DefaultPricingSnapshot().SnapshotReady)

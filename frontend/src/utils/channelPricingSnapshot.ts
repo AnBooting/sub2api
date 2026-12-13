@@ -17,8 +17,10 @@ export function pricingModelNames(models: string[], mapping: Record<string, stri
 export function emptyModelPricing(model: string): PricingFormEntry {
   return {
     models: [model], billing_mode: 'token',
-    input_price: null, output_price: null, cache_write_price: null, cache_write_1h_price: null,
-    cache_read_price: null, image_input_price: null, image_output_price: null, per_request_price: null,
+    input_price: null, output_price: null, cache_write_price: null,
+    cache_write_1h_price: null, cache_write_12h_price: null, cache_read_price: null,
+    fast_multiplier: null, flex_multiplier: null, ultrafast_multiplier: null, reasoning_effort_multipliers: null,
+    image_input_price: null, image_output_price: null, per_request_price: null,
     intervals: [], time_pricing: createDefaultTimePricingForm()
   }
 }
@@ -26,8 +28,8 @@ export function emptyModelPricing(model: string): PricingFormEntry {
 export function hasManualPricing(entry: PricingFormEntry): boolean {
   return entry.billing_mode !== 'token' || [
     entry.input_price, entry.output_price, entry.cache_write_price, entry.cache_write_1h_price,
-    entry.cache_read_price, entry.image_input_price, entry.image_output_price, entry.per_request_price,
-    entry.fast_multiplier, entry.flex_multiplier
+    entry.cache_write_12h_price, entry.cache_read_price, entry.image_input_price, entry.image_output_price,
+    entry.per_request_price, entry.fast_multiplier, entry.flex_multiplier, entry.ultrafast_multiplier
   ].some(value => value != null && value !== '') || entry.intervals.length > 0 ||
     entry.time_pricing.periods.length > 0 || Object.keys(entry.reasoning_effort_multipliers || {}).length > 0
 }
@@ -43,7 +45,7 @@ export function usablePriceSnapshot(price: ModelDefaultPricing | undefined): pri
   if (price.input_price == null || price.output_price == null) return false
   if (price.currency === 'CNY' && (price.cache_write_price == null || price.cache_read_price == null)) return false
   return [price.input_price, price.output_price, price.cache_write_price, price.cache_write_1h_price,
-    price.cache_read_price, price.image_input_price, price.image_output_price]
+    price.cache_write_12h_price, price.cache_read_price, price.image_input_price, price.image_output_price]
     .every(value => value == null || (Number.isFinite(value) && value >= 0))
 }
 
@@ -67,6 +69,7 @@ export function fillPricingSnapshots(entries: PricingFormEntry[], snapshots: Map
         output_price: perTokenToMTok(price.output_price ?? null),
         cache_write_price: perTokenToMTok(price.cache_write_price ?? null),
         cache_write_1h_price: perTokenToMTok(price.cache_write_1h_price ?? null),
+        cache_write_12h_price: perTokenToMTok(price.cache_write_12h_price ?? null),
         cache_read_price: perTokenToMTok(price.cache_read_price ?? null),
         image_input_price: perTokenToMTok(price.image_input_price ?? null),
         image_output_price: perTokenToMTok(price.image_output_price ?? null),
