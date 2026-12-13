@@ -10,8 +10,8 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 )
 
-// PlazaOfficialPricing 模型广场展示用的官方参考价（USD per token），与计费同源：
-// LiteLLM → 内置兜底价卡 → 模型策略。字段为 nil 表示该项缺失（0 视为未配置）。
+// PlazaOfficialPricing 模型广场展示用的官方参考价，按原币种、每 token 表示。
+// nil 表示该项缺失，明确声明的零价保留。
 type PlazaOfficialPricing struct {
 	Currency          string
 	InputPrice        *float64
@@ -167,6 +167,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 	}
 	// modelIdx[groupID][platform+modelName] = index into byGroup[groupID].Models
 	modelIdx := make(map[int64]map[modelKey]int, len(groups))
+	pricingAt := s.now()
 	for i := range channels {
 		ch := &channels[i]
 		if ch.Status != StatusActive {
@@ -174,7 +175,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		}
 		ch.normalizeBillingModelSource()
 		supported := ch.SupportedModels()
-		fillGlobalPricingFallback(s.pricingService, supported)
+		fillGlobalPricingFallback(s.pricingService, supported, ch.ID, pricingAt)
 
 		for _, gid := range ch.GroupIDs {
 			pg, ok := byGroup[gid]
@@ -228,8 +229,8 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		})
 		g := groupEnt[gid]
 		for j := range pg.Models {
-			s.fillDisplayPricing(ctx, &pg.Models[j], g)
-			pg.Models[j].OfficialPricing = s.lookupOfficialPricing(ctx, pg.Models[j].Name, officialMemo)
+			s.fillDisplayPricingAt(ctx, &pg.Models[j], g, pricingAt)
+			pg.Models[j].OfficialPricing = s.lookupOfficialPricing(ctx, pg.Models[j].Name, officialMemo, pricingAt)
 		}
 		out = append(out, *pg)
 	}
@@ -247,6 +248,10 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 // token 模型取计费阶梯表（单价与档位均由真实计费函数得出），
 // 图片/按次模型（或阶梯表不可用时）沿用渠道定价与分组图片档位价。
 func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaModel, g *Group) {
+	s.fillDisplayPricingAt(ctx, m, g, s.now())
+}
+
+func (s *ModelPlazaService) fillDisplayPricingAt(ctx context.Context, m *PlazaModel, g *Group, at time.Time) {
 	if groupPricing := matchGroupModelPricing(g, m.Name); groupPricing != nil {
 		m.Pricing = groupPricing
 	}
@@ -255,7 +260,7 @@ func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaMode
 			Model:     m.Name,
 			Group:     g,
 			Platform:  m.Platform,
-			PricingAt: s.now(),
+			PricingAt: at,
 		})
 		if err == nil && sched != nil && len(sched.Tiers) > 0 {
 			m.Pricing = plazaPricingFromSchedule(m.Pricing, sched)
@@ -278,7 +283,12 @@ func plazaPricingFromSchedule(raw *ChannelModelPricing, sched *ContextPricingSch
 		out.ImageInputPrice = raw.ImageInputPrice
 		out.ImageOutputPrice = raw.ImageOutputPrice
 		out.PerRequestPrice = raw.PerRequestPrice
+		out.FastMultiplier = raw.FastMultiplier
+		out.FlexMultiplier = raw.FlexMultiplier
 		out.ReasoningEffortMultipliers = reasoningEffortMultipliersFromPricing(raw)
+	}
+	if sched.Currency != "" {
+		out.Currency = sched.Currency
 	}
 	first := sched.Tiers[0]
 	out.InputPrice = first.Input
@@ -360,7 +370,7 @@ func plazaImageDisplayPricing(p *ChannelModelPricing, g *Group) *ChannelModelPri
 // lookupOfficialPricing 查询模型的官方参考价（与计费同源：LiteLLM → 内置兜底 → 模型策略），
 // 带 memo 避免同名模型重复解析。官方阶梯按无分组、无渠道的口径查阶梯表。
 // billingService 为 nil（测试场景）或查不到时返回 nil。
-func (s *ModelPlazaService) lookupOfficialPricing(ctx context.Context, modelName string, memo map[string]*PlazaOfficialPricing) *PlazaOfficialPricing {
+func (s *ModelPlazaService) lookupOfficialPricing(ctx context.Context, modelName string, memo map[string]*PlazaOfficialPricing, at time.Time) *PlazaOfficialPricing {
 	if s.billingService == nil {
 		return nil
 	}
@@ -368,13 +378,13 @@ func (s *ModelPlazaService) lookupOfficialPricing(ctx context.Context, modelName
 		return cached
 	}
 	var result *PlazaOfficialPricing
-	if mp, err := s.billingService.GetModelPricing(modelName); err == nil && mp != nil {
+	if mp, err := s.billingService.getModelPricingAt(modelName, at); err == nil && mp != nil {
 		result = &PlazaOfficialPricing{
 			Currency:        mp.Currency,
-			InputPrice:      nonZeroPtr(mp.InputPricePerToken),
-			OutputPrice:     nonZeroPtr(mp.OutputPricePerToken),
-			CacheWritePrice: nonZeroPtr(mp.CacheCreationPricePerToken),
-			CacheReadPrice:  nonZeroPtr(mp.CacheReadPricePerToken),
+			InputPrice:      displayTokenRate(mp.InputPricePerToken, mp.TokenPricePresence.Input),
+			OutputPrice:     displayTokenRate(mp.OutputPricePerToken, mp.TokenPricePresence.Output),
+			CacheWritePrice: displayTokenRate(mp.CacheCreationPricePerToken, mp.TokenPricePresence.CacheWrite),
+			CacheReadPrice:  displayTokenRate(mp.CacheReadPricePerToken, mp.TokenPricePresence.CacheRead),
 		}
 		if mp.NativeCard != nil {
 			rates := mp.NativeCard.ratesAt(0, mp.NativePricingAt)
@@ -388,7 +398,7 @@ func (s *ModelPlazaService) lookupOfficialPricing(ctx context.Context, modelName
 			result.CacheWrite1hPrice = nonZeroPtr(mp.CacheCreation1hPrice)
 		}
 		if s.resolver != nil {
-			sched, schedErr := s.billingService.ResolveContextPricingSchedule(ctx, s.resolver, ContextPricingScheduleInput{Model: modelName, PricingAt: s.now()})
+			sched, schedErr := s.billingService.ResolveContextPricingSchedule(ctx, s.resolver, ContextPricingScheduleInput{Model: modelName, PricingAt: at})
 			if schedErr == nil && sched != nil && len(sched.Tiers) > 1 {
 				result.Intervals = plazaIntervalsFromTiers(sched.Tiers)
 			}

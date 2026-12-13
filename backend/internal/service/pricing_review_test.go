@@ -67,13 +67,9 @@ func TestManualUSDUsesRequestTimeForInheritedDeepseekRates(t *testing.T) {
 	price := 1e-6
 	card := ChannelModelPricing{Models: []string{"deepseek-v4-pro"}, InputPrice: &price}
 	group := &Group{ID: 1, ModelPricing: []ChannelModelPricing{card}}
-	for _, before := range []bool{true, false} {
-		at := deepseekProRoutesToFlashAt.Add(time.Minute)
-		want := deepseekFlashOffPeakOutputPrice
-		if before {
-			at = deepseekProRoutesToFlashAt.Add(-time.Minute)
-			want = deepseekProOffPeakOutputPrice
-		}
+	boundary := time.Date(2026, 9, 14, 4, 0, 0, 0, time.UTC)
+	for _, at := range []time.Time{boundary.Add(-time.Minute), boundary.Add(time.Minute)} {
+		want := deepseekProOffPeakOutputPrice
 		p, err := bs.getModelPricingWithChannelAt("deepseek-v4-pro", &card, at)
 		require.NoError(t, err)
 		require.Equal(t, want, p.OutputPricePerToken)
@@ -87,7 +83,7 @@ func TestManualUSDUsesRequestTimeForInheritedDeepseekRates(t *testing.T) {
 func TestPricingResolverUsesFrozenRequestContext(t *testing.T) {
 	bs := newTestBillingService()
 	r := NewModelPricingResolver(nil, bs)
-	at := deepseekProRoutesToFlashAt.Add(-time.Hour)
+	at := time.Date(2026, 9, 14, 3, 0, 0, 0, time.UTC)
 	ctx := context.WithValue(context.Background(), gatewayTokenRequestPricingAtCtxKey{}, at)
 	cost, err := bs.CalculateCostUnified(CostInput{Ctx: ctx, Model: "deepseek-v4-pro", Resolver: r,
 		Tokens: UsageTokens{OutputTokens: 100}, RateMultiplier: 1})
