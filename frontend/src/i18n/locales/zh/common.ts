@@ -162,8 +162,24 @@ export default {
     }
   },
 
+  portal: {
+    usageOverview: '用量概览',
+    usageSummary: '查看请求、Token、消费与最近使用记录。',
+    platformOverview: '平台概览',
+    platformSummary: '查看用户、账号、请求与消费趋势。',
+    loadFailed: '仪表盘加载失败，请重试。',
+    chartsFailed: '图表数据加载失败，请重试。',
+    recentFailed: '最近使用记录加载失败，请重试。',
+    quotaFailed: '平台配额暂时不可用。'
+  },
+
   // Navigation
   nav: {
+    quickAccess: '常用服务',
+    allServices: '所有服务',
+    searchServices: '搜索服务',
+    noServices: '未找到匹配的服务',
+    management: '平台管理',
     navigation: '主导航',
     more: '更多',
     dashboard: '仪表盘',

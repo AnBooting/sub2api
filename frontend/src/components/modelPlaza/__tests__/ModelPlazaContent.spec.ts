@@ -1,5 +1,7 @@
-import { describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { enableAutoUnmount, mount } from '@vue/test-utils'
+import { nextTick } from 'vue'
+import type { ModelPlazaResponse, PlazaModel } from '@/api/modelPlaza'
 import ModelPlazaContent from '../ModelPlazaContent.vue'
 
 vi.mock('vue-i18n', async () => {
@@ -11,7 +13,18 @@ vi.mock('@/stores/auth', () => ({
   useAuthStore: () => ({ isAuthenticated: true }),
 }))
 
-const response = {
+vi.mock('@/stores/app', () => ({
+  useAppStore: () => ({ cachedPublicSettings: null })
+}))
+
+const copy = vi.hoisted(() => vi.fn())
+vi.mock('@/composables/useClipboard', () => ({
+  useClipboard: () => ({ copied: false, copyToClipboard: copy })
+}))
+
+enableAutoUnmount(afterEach)
+
+const response: ModelPlazaResponse = {
   description: '',
   groups: [
     {
@@ -36,13 +49,12 @@ const response = {
   ],
 }
 
-function mountContent() {
+function mountContent(data = response, embedded = false) {
   return mount(ModelPlazaContent, {
-    props: { response, loading: false, error: false },
+    props: { response: data, loading: false, error: false, embedded },
     global: {
       stubs: {
-        PlazaFilterBar: true,
-        PlazaGroupSection: true,
+        teleport: true,
         Icon: true,
       },
     },
@@ -56,6 +68,233 @@ describe('ModelPlazaContent source price note', () => {
     expect(wrapper.get('[data-testid="model-plaza-source-price-note"]').text()).toBe(
       'modelPlaza.sourcePriceNote',
     )
-    wrapper.unmount()
+  })
+})
+
+describe('ModelPlazaContent model cards', () => {
+  const group = response.groups[0]
+  const model: PlazaModel = {
+    name: 'shared-model', platform: 'openai', official_pricing: null,
+    pricing: {
+      billing_mode: 'token', input_price: 0.000003, output_price: 0.000015,
+      cache_write_price: null, cache_read_price: null, image_input_price: null,
+      image_output_price: null, per_request_price: null, intervals: [],
+    },
+  }
+
+  const standard = { ...group, models: [{ ...model, pricing: { ...model.pricing!, input_price: 1e-6 } }] }
+  const personal = {
+    ...group, id: 2, name: 'Personal', rate_multiplier: 2, user_rate_multiplier: 0.4, is_exclusive: true,
+    models: [model]
+  }
+  const composite = {
+    ...group, id: 3, name: 'Mixed', platform: 'composite',
+    models: [model, { ...model, platform: 'gemini' }, { ...model, name: 'unrelated' }]
+  }
+  const catalogue = { description: '', groups: [standard, composite, personal] }
+
+  it('merges platform/name pairs, keeps a single quote and scopes live details to the current response', async () => {
+    const wrapper = mountContent(catalogue)
+    const cards = wrapper.findAll('article')
+    expect(cards).toHaveLength(3)
+    const card = cards.find(item => item.text().includes('Personal'))!
+    // Standard 的输入单价更低，但预览的所有字段必须来自同一首选分组。
+    expect(card.text()).toContain('$1.20')
+    expect(card.text()).toContain('$6.00')
+    expect(card.text()).not.toContain('$1.00')
+    await card.get('button[aria-haspopup="dialog"]').trigger('click')
+    const dialog = wrapper.get('[role="dialog"]')
+    expect(dialog.findAll('section')).toHaveLength(3)
+    expect(dialog.findAll('section')[0].text()).toContain('Personal')
+    expect(dialog.findAll('section').map(section => section.attributes('aria-label'))).toEqual(['Personal', 'Mixed', 'Standard'])
+    expect(dialog.text()).toContain('$1.00')
+    expect(dialog.text()).not.toContain('unrelated')
+    expect(dialog.text()).not.toContain('Gemini')
+    await wrapper.setProps({ response: { ...catalogue, groups: [standard] } })
+    expect(wrapper.text()).not.toContain('Personal')
+    await wrapper.setProps({ response: { ...catalogue, groups: [] } })
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('modelPlaza.empty')
+  })
+
+  it.each([true, false])('filters concrete platforms inside composite groups and keeps state across views (embedded=%s)', async (embedded) => {
+    const wrapper = mountContent(catalogue, embedded)
+    expect(wrapper.get('h1').text()).toBe('modelPlaza.title')
+    expect(wrapper.get('h1').classes().includes('sr-only')).toBe(embedded)
+    const search = wrapper.get('input[type="search"]')
+    const chips = (index: number) => wrapper.findAll('fieldset')[index].findAll('button')
+    await search.setValue('  ShArEd ')
+    await chips(0).find(b => b.text() === 'Gemini')!.trigger('click')
+    expect(wrapper.findAll('article')).toHaveLength(1)
+    expect(wrapper.get('article').text()).toContain('Mixed')
+    expect(chips(1).find(b => b.text().includes('Personal'))!.attributes('disabled')).toBeDefined()
+    await chips(1).find(b => b.text().includes('Mixed'))!.trigger('click')
+    await chips(2).find(b => b.text() === '1×')!.trigger('click')
+    await wrapper.get('button[aria-label="modelPlaza.list"]').trigger('click')
+    expect(wrapper.findAll('tbody tr')).toHaveLength(1)
+    expect(wrapper.get('tbody tr').text()).toContain('Gemini')
+    await wrapper.get('button[aria-label="modelPlaza.cards"]').trigger('click')
+    expect(wrapper.findAll('article')).toHaveLength(1)
+    expect((search.element as HTMLInputElement).value).toBe('  ShArEd ')
+    await search.setValue('does-not-exist')
+    expect(wrapper.text()).toContain('modelPlaza.noSearchResult')
+    await wrapper.get('aside button').trigger('click')
+    expect(wrapper.findAll('article')).toHaveLength(3)
+    await chips(2).find(b => b.text() === '0.4×')!.trigger('click')
+    expect(wrapper.findAll('article')).toHaveLength(1)
+    expect(wrapper.get('article').text()).toContain('Personal')
+  })
+
+  it('exposes filter visibility and sorts merged entries by number of matching groups', async () => {
+    const first = { ...standard, models: [...standard.models, { ...model, name: 'alpha' }] }
+    const wrapper = mountContent({ ...catalogue, groups: [first, personal] })
+    const toggle = wrapper.get('button[aria-controls]')
+    expect(toggle.attributes('aria-controls')).toBe(wrapper.get('aside').attributes('id'))
+    expect(toggle.attributes('aria-expanded')).toBe('false')
+    await toggle.trigger('click')
+    expect(toggle.attributes('aria-expanded')).toBe('true')
+    expect(wrapper.get('article h3').text()).toBe('alpha')
+    await wrapper.get('select').setValue('groups')
+    expect(wrapper.get('article h3').text()).toBe('shared-model')
+  })
+
+  it('keeps keyboard focus inside the teleported details dialog and restores the trigger on Escape', async () => {
+    const wrapper = mount(ModelPlazaContent, {
+      attachTo: document.body,
+      props: { response: catalogue, loading: false }
+    })
+    const opener = wrapper.get<HTMLButtonElement>('button[aria-haspopup="dialog"]')
+    opener.element.focus()
+    await opener.trigger('click')
+    await nextTick()
+    const close = document.querySelector('[role="dialog"] button')
+    expect(close).not.toBeNull()
+    expect(document.activeElement).toBe(close)
+    for (const shiftKey of [false, true]) {
+      const tab = new KeyboardEvent('keydown', { key: 'Tab', shiftKey, cancelable: true })
+      document.dispatchEvent(tab)
+      expect(tab.defaultPrevented).toBe(true)
+      expect(document.activeElement).toBe(close)
+    }
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(document.activeElement).toBe(opener.element)
+  })
+
+  it('keeps explicit zero-priced image tiers distinct from missing prices and the group rate', async () => {
+    const image: PlazaModel = {
+      ...model,
+      pricing: {
+        ...model.pricing!, billing_mode: 'image', per_request_price: null, image_output_price: 9e-6,
+        intervals: [0, 0.04].map((per_request_price, index) => ({
+          min_tokens: 0, max_tokens: null, tier_label: `${index + 1}K`, per_request_price,
+          input_price: null, output_price: null, cache_read_price: null, cache_write_price: null
+        }))
+      }
+    }
+    const wrapper = mountContent({ ...catalogue, groups: [{
+      ...personal, models: [image], image_rate_independent: true, image_rate_multiplier: 0.5
+    }] })
+    const card = wrapper.get('article')
+    expect(card.text()).toContain('$0.00')
+    expect(card.text()).toContain('modelPlaza.table.perUnitImage')
+    expect(card.text()).not.toContain('modelPlaza.detail.noPricing')
+    await card.get('button[aria-haspopup="dialog"]').trigger('click')
+    expect(wrapper.get('[role="dialog"]').text()).toContain('$0.02')
+  })
+
+  it('searches by group and platform, and copies the name without opening details', async () => {
+    const wrapper = mountContent(catalogue)
+    const search = wrapper.get('input[type="search"]')
+    await search.setValue(' StAndArd ')
+    expect(wrapper.findAll('article')).toHaveLength(1)
+    expect(wrapper.get('article').text()).toContain('$1.00')
+    await search.setValue('GEMINI')
+    expect(wrapper.findAll('article')).toHaveLength(1)
+    await wrapper.get('button[aria-label="modelPlaza.copy"]').trigger('click')
+    expect(copy).toHaveBeenCalledWith('shared-model')
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+  })
+
+  it('uses the first resolved tier at the standard time, with separate official and timed prices in details', async () => {
+    const tier = { input_price: null, output_price: null, cache_write_price: null, cache_read_price: null, per_request_price: null }
+    const priced: PlazaModel = {
+      ...model,
+      time_pricing: { timezone: 'Asia/Shanghai', periods: [{ start_time: '01:00', end_time: '08:00', multiplier: 0.5 }] },
+      official_pricing: { ...tier, input_price: 9e-6 },
+      pricing: {
+        ...model.pricing!, currency: 'CNY', intervals: [
+          { ...tier, min_tokens: 200000, max_tokens: null, input_multiplier: 3 },
+          { ...tier, min_tokens: 0, max_tokens: 200000, input_multiplier: 2 }
+        ]
+      }
+    }
+    const wrapper = mountContent({ ...catalogue, groups: [{ ...personal, models: [priced] }] })
+    const card = wrapper.get('article')
+    expect(card.text()).toContain('≤200K')
+    expect(card.text()).toContain('¥2.40')
+    expect(card.text()).toContain('modelPlaza.standard')
+    await card.get('button[aria-haspopup="dialog"]').trigger('click')
+    const rows = wrapper.findAll('tbody tr')
+    expect(rows).toHaveLength(2)
+    expect(rows[0].text()).toContain('¥3.60')
+    expect(rows[1].text()).toContain('01:00–08:00')
+    expect(rows[1].text()).toContain('¥1.20')
+    expect(rows[1].text()).toContain('¥1.80')
+    expect(rows[1].text()).toContain('$9.00')
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+    await nextTick()
+    expect(wrapper.find('[role="dialog"]').exists()).toBe(false)
+  })
+
+  it('does not display a missing price as free', () => {
+    const wrapper = mountContent({ description: '', groups: [{ ...group, models: [{ ...model, pricing: null }] }] })
+    const card = wrapper.get('article')
+    expect(card.text()).toContain('modelPlaza.detail.noPricing')
+    expect(card.text()).not.toContain('$0')
+  })
+
+  it('shows a cache-write-only quote as a configured price', () => {
+    const pricing = { ...model.pricing!, input_price: null, output_price: null, cache_write_price: 0.000002 }
+    const wrapper = mountContent({ description: '', groups: [{ ...group, models: [{ ...model, pricing }] }] })
+    const card = wrapper.get('article')
+    expect(card.text()).toContain('modelPlaza.cacheWrite')
+    expect(card.text()).toContain('$2.00')
+  })
+
+  it.each([false, true])('shows a 12h-only quote on the card and in the dialog (tiers=%s)', async (tiers) => {
+    const pricing = {
+      ...model.pricing!, input_price: null, output_price: null,
+      cache_write_12h_price: tiers ? null : 8e-6,
+      intervals: tiers ? [{
+        min_tokens: 0, max_tokens: null, input_price: null, output_price: null, cache_write_price: null,
+        cache_read_price: null, cache_write_12h_price: 8e-6, per_request_price: null
+      }] : []
+    }
+    const wrapper = mountContent({ description: '', groups: [{ ...personal, models: [{ ...model, pricing }] }] })
+    const card = wrapper.get('article')
+    expect(card.text()).toContain('availableChannels.pricing.cacheWrite12hPrice')
+    expect(card.text()).toContain('$3.20')
+    expect(card.text()).not.toContain('modelPlaza.detail.noPricing')
+    await card.get('button[aria-haspopup="dialog"]').trigger('click')
+    expect(wrapper.get('[role="dialog"]').text()).toContain('(12h $3.20)')
+  })
+
+  it('identifies the 30m short price on an OpenAI card with a separate 12h quote', () => {
+    const pricing = { ...model.pricing!, cache_write_price: 2e-6, cache_write_12h_price: 6e-6 }
+    const wrapper = mountContent({ description: '', groups: [{ ...group, models: [{ ...model, pricing }] }] })
+    expect(wrapper.get('article').text()).toContain('modelPlaza.cacheWrite30m')
+    expect(wrapper.get('article').text()).toContain('$2.00')
+  })
+
+  it('uses the independent video rate instead of the user rate and quotes seconds', () => {
+    const wrapper = mountContent({ description: '', groups: [{
+      ...group, user_rate_multiplier: 0.4, video_rate_independent: true, video_rate_multiplier: 0.25,
+      models: [{ ...model, pricing: { ...model.pricing!, billing_mode: 'video', per_request_price: 0.24 } }],
+    }] })
+    const card = wrapper.get('article')
+    expect(card.text()).toContain('$0.06')
+    expect(card.text()).toContain('availableChannels.pricing.unitPerSecond')
+    expect(card.text()).toContain('0.25×')
   })
 })

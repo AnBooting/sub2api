@@ -1,37 +1,34 @@
 <template>
-  <div class="space-y-3">
-    <!-- 一级:平台 -->
-    <div class="flex items-start gap-2">
-      <span class="w-10 shrink-0 pt-2 font-read text-[11px] leading-4 text-ink-faint">
-        {{ t('modelPlaza.filters.platformLabel') }}
-      </span>
-      <div class="flex flex-wrap items-center gap-2">
+  <aside class="rounded-xl border border-rule bg-surface p-3.5" :aria-label="t('modelPlaza.filters.title')">
+    <div class="flex items-center justify-between gap-2">
+      <h2 class="flex items-center gap-2 font-sans text-sm font-semibold tracking-normal">
+        <Icon name="filter" size="sm" aria-hidden="true" />{{ t('modelPlaza.filters.title') }}
+      </h2>
+      <button type="button" class="flex min-h-8 items-center gap-1 text-xs text-signal disabled:text-ink-faint" :disabled="!active" @click="$emit('reset')">
+        <Icon name="refresh" size="xs" />{{ t('modelPlaza.filters.reset') }}
+      </button>
+    </div>
+    <fieldset>
+      <legend>{{ t('modelPlaza.filters.platformLabel') }}</legend>
+      <div class="options">
         <button
           v-for="p in ['all', ...platforms]"
           :key="`platform-${p}`"
           type="button"
-          class="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 disabled:grayscale"
-          :class="p === 'all' ? chipClass(platform === 'all') : platform === p ? 'chip-tinted-active' : 'chip-tinted'"
-          :style="p === 'all' ? undefined : { '--chip-accent': platformAccentColor(p) }"
-          :disabled="p !== 'all' && !platformEnabled(p)"
+          :aria-pressed="platform === p" :disabled="p !== 'all' && !platformEnabled(p)"
           @click="$emit('update:platform', p)"
         >
-          <PlatformIcon v-if="p !== 'all'" :platform="p as GroupPlatform" size="xs" />
-          {{ p === 'all' ? t('modelPlaza.filters.all') : p }}
+          <PlatformIcon v-if="p !== 'all'" :platform="p as GroupPlatform" size="sm" />
+          {{ p === 'all' ? t('modelPlaza.filters.all') : platformLabel(p) }}
         </button>
       </div>
-    </div>
-
-    <!-- 二级:分组(按所属平台着色,当前组合下无结果的置灰) -->
-    <div class="flex items-start gap-2">
-      <span class="w-10 shrink-0 pt-2 font-read text-[11px] leading-4 text-ink-faint">
-        {{ t('modelPlaza.filters.groupLabel') }}
-      </span>
-      <div class="flex flex-wrap items-center gap-2">
+    </fieldset>
+    <fieldset>
+      <legend>{{ t('modelPlaza.filters.groupLabel') }}</legend>
+      <div class="options">
         <button
           type="button"
-          class="rounded-lg px-3 py-1.5 text-sm font-medium transition"
-          :class="chipClass(groupId === 'all')"
+          :aria-pressed="groupId === 'all'"
           @click="$emit('update:groupId', 'all')"
         >
           {{ t('modelPlaza.filters.all') }}
@@ -40,27 +37,20 @@
           v-for="g in groups"
           :key="`group-${g.id}`"
           type="button"
-          class="rounded-lg px-3 py-1.5 text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 disabled:grayscale"
-          :class="groupId === g.id ? 'chip-tinted-active' : 'chip-tinted'"
-          :style="{ '--chip-accent': platformAccentColor(g.platform) }"
+          :aria-pressed="groupId === g.id"
           :disabled="!groupEnabled(g)"
           @click="$emit('update:groupId', g.id)"
         >
-          {{ g.name }}
+          <span>{{ g.name }}</span><span class="tabular-nums opacity-80">{{ g.rate }}×</span>
         </button>
       </div>
-    </div>
-
-    <!-- 三级:倍率(当前组合下不存在的置灰) -->
-    <div class="flex items-start gap-2">
-      <span class="w-10 shrink-0 pt-2 font-read text-[11px] leading-4 text-ink-faint">
-        {{ t('modelPlaza.filters.rateLabel') }}
-      </span>
-      <div class="flex flex-wrap items-center gap-2">
+    </fieldset>
+    <fieldset>
+      <legend>{{ t('modelPlaza.filters.rateLabel') }}</legend>
+      <div class="options">
         <button
           type="button"
-          class="rounded-lg px-3 py-1.5 text-sm font-medium transition"
-          :class="chipClass(rate === 'all')"
+          :aria-pressed="rate === 'all'"
           @click="$emit('update:rate', 'all')"
         >
           {{ t('modelPlaza.filters.all') }}
@@ -69,73 +59,40 @@
           v-for="r in rates"
           :key="`rate-${r}`"
           type="button"
-          class="rounded-lg px-3 py-1.5 font-mono text-sm font-medium transition disabled:cursor-not-allowed disabled:opacity-40 disabled:grayscale"
-          :class="chipClass(rate === r)"
+          :aria-pressed="rate === r"
           :disabled="!rateEnabled(r)"
           @click="$emit('update:rate', r)"
-        >
-          {{ r }}x
-        </button>
+        >{{ r }}×</button>
       </div>
-    </div>
-
-    <!-- 四级:模型名搜索(纯前端过滤) -->
-    <div class="flex flex-wrap items-start gap-2">
-      <span class="w-10 shrink-0 pt-2 font-read text-[11px] leading-4 text-ink-faint">
-        {{ t('modelPlaza.filters.modelLabel') }}
-      </span>
-      <div class="relative w-full sm:w-72">
-        <Icon
-          name="search"
-          size="sm"
-          class="absolute left-3 top-1/2 -translate-y-1/2 text-gray-400 dark:text-dark-500"
-        />
-        <input
-          :value="search"
-          type="text"
-          :placeholder="t('modelPlaza.filters.searchPlaceholder')"
-          class="input rounded-lg py-1.5 pl-9 pr-9"
-          @input="$emit('update:search', ($event.target as HTMLInputElement).value)"
-        />
-        <button
-          v-if="search"
-          type="button"
-          class="absolute right-2.5 top-1/2 -translate-y-1/2 text-gray-400 transition-colors hover:text-gray-600 dark:text-dark-500 dark:hover:text-ink-soft"
-          @click="$emit('update:search', '')"
-        >
-          <Icon name="x" size="xs" class="h-3.5 w-3.5" />
-        </button>
-      </div>
-    </div>
-  </div>
+    </fieldset>
+  </aside>
 </template>
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import PlatformIcon from '@/components/common/PlatformIcon.vue'
-import { platformAccentColor } from '@/utils/platformColors'
+import { platformLabel } from '@/utils/platformColors'
 import type { GroupPlatform } from '@/types'
 
 const props = defineProps<{
   /** 数据中出现的平台(去重排序后)。 */
   platforms: string[]
   /** 全量分组(含平台与生效倍率),三个维度的置灰联动由此推导。 */
-  groups: Array<{ id: number; name: string; platform: string; rate: number }>
+  groups: Array<{ id: number; name: string; platforms: string[]; rate: number }>
   /** 全量生效倍率去重升序。 */
   rates: number[]
   platform: string
   groupId: number | 'all'
   rate: number | 'all'
-  /** 模型名搜索词(纯前端过滤)。 */
-  search: string
+  active: boolean
 }>()
 
 defineEmits<{
   'update:platform': [value: string]
   'update:groupId': [value: number | 'all']
   'update:rate': [value: number | 'all']
-  'update:search': [value: string]
+  reset: []
 }>()
 
 const { t } = useI18n()
@@ -147,15 +104,15 @@ const { t } = useI18n()
 function platformEnabled(p: string): boolean {
   return props.groups.some(
     (g) =>
-      g.platform === p &&
+      g.platforms.includes(p) &&
       (props.groupId === 'all' || g.id === props.groupId) &&
       (props.rate === 'all' || g.rate === props.rate)
   )
 }
 
-function groupEnabled(g: { platform: string; rate: number }): boolean {
+function groupEnabled(g: { platforms: string[]; rate: number }): boolean {
   return (
-    (props.platform === 'all' || g.platform === props.platform) &&
+    (props.platform === 'all' || g.platforms.includes(props.platform)) &&
     (props.rate === 'all' || g.rate === props.rate)
   )
 }
@@ -164,58 +121,23 @@ function rateEnabled(r: number): boolean {
   return props.groups.some(
     (g) =>
       g.rate === r &&
-      (props.platform === 'all' || g.platform === props.platform) &&
+      (props.platform === 'all' || g.platforms.includes(props.platform)) &&
       (props.groupId === 'all' || g.id === props.groupId)
   )
-}
-
-function chipClass(active: boolean): string {
-  return active
-    ? 'bg-signal text-on-signal dark:text-dark-950'
-    : 'bg-surface text-ink-soft ring-1 ring-inset ring-rule enabled:hover:bg-paper-inset enabled:hover:text-ink enabled:hover:ring-rule-strong dark:bg-dark-800/60 dark:text-dark-300 dark:ring-dark-700 dark:enabled:hover:bg-dark-800 dark:enabled:hover:text-on-signal'
 }
 </script>
 
 <style scoped>
-/* 平台/分组 chip 的配色统一从 --chip-accent(平台主色)派生,新增平台无需扩展样式。
-   激活态与非激活态在模板上互斥挂载,避免选择器优先级互相覆盖。 */
-.chip-tinted {
-  color: var(--chip-accent);
-  color: color-mix(in srgb, var(--chip-accent) 78%, black);
-  background-color: color-mix(in srgb, var(--chip-accent) 9%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--chip-accent) 25%, transparent);
+fieldset { @apply mt-3.5 min-w-0 border-t border-rule; }
+legend { @apply float-left mb-2 mt-3.5 text-xs font-semibold text-ink-soft; }
+.options { @apply clear-both flex flex-wrap gap-1.5; }
+.options button {
+  @apply inline-flex min-h-8 max-w-full items-center gap-1.5 rounded-lg border border-rule px-2.5 py-1 text-left text-xs font-medium text-ink-soft;
+  @apply enabled:hover:border-signal disabled:cursor-not-allowed disabled:opacity-40;
+  overflow-wrap: anywhere;
 }
-
-.chip-tinted:not(:disabled):hover {
-  background-color: color-mix(in srgb, var(--chip-accent) 16%, transparent);
-}
-
-.dark .chip-tinted {
-  color: color-mix(in srgb, var(--chip-accent) 72%, white);
-  background-color: color-mix(in srgb, var(--chip-accent) 12%, transparent);
-  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--chip-accent) 30%, transparent);
-}
-
-.dark .chip-tinted:not(:disabled):hover {
-  background-color: color-mix(in srgb, var(--chip-accent) 18%, transparent);
-}
-
-.chip-tinted-active {
-  color: #fff;
-  background-color: var(--chip-accent);
-  background-color: color-mix(in srgb, var(--chip-accent) 85%, black);
-  box-shadow: 0 1px 2px 0 color-mix(in srgb, var(--chip-accent) 35%, transparent);
-}
-
-.chip-tinted-active:not(:disabled):hover {
-  background-color: color-mix(in srgb, var(--chip-accent) 75%, black);
-}
-
-.dark .chip-tinted-active {
-  background-color: color-mix(in srgb, var(--chip-accent) 80%, transparent);
-}
-
-.dark .chip-tinted-active:not(:disabled):hover {
-  background-color: var(--chip-accent);
+.options button[aria-pressed='true'] { @apply border-signal/40 bg-signal/10 text-signal; }
+@media (pointer: coarse) {
+  .options button { min-height: 2.75rem; }
 }
 </style>

@@ -3,6 +3,7 @@ import common from './common'
 import dashboard from './dashboard'
 import channelMonitorV2 from './channelMonitorV2'
 import batchImage from './batchImage'
+import mediaCanvas from './mediaCanvas'
 import admin from './admin'
 import misc from './misc'
 import shop from './shop'
@@ -14,6 +15,7 @@ export default {
   ...dashboard,
   ...channelMonitorV2,
   ...batchImage,
+  mediaCanvas,
   admin,
   ...misc,
   ...shop,

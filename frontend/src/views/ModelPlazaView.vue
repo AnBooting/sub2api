@@ -5,16 +5,17 @@
   </AppLayout>
 
   <!-- 独立形态:自带导航条(logo/站名 + 登录/回后台) -->
-  <div v-else class="min-h-screen bg-gray-50 dark:bg-dark-950">
+  <div v-else class="min-h-screen bg-[#f5f6f8] dark:bg-paper">
     <PlazaNavBar />
-    <main class="mx-auto max-w-7xl px-4 py-6 sm:px-6 lg:px-8 lg:py-8">
+    <main class="mx-auto max-w-[1480px] px-4 py-6 sm:px-6 lg:px-10">
       <ModelPlazaContent :response="data" :loading="loading" :error="loadFailed" />
     </main>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import PlazaNavBar from '@/components/modelPlaza/PlazaNavBar.vue'
@@ -24,6 +25,7 @@ import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 
 const route = useRoute()
+const { locale } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 
@@ -34,15 +36,26 @@ const data = ref<ModelPlazaResponse | null>(null)
 const loading = ref(true)
 const loadFailed = ref(false)
 
-onMounted(async () => {
+onMounted(() => {
   // 独立形态导航条需要站点名/Logo;有 __APP_CONFIG__ 注入时同步命中缓存。
   void appStore.fetchPublicSettings()
-  try {
-    data.value = await getModelPlaza()
-  } catch {
-    loadFailed.value = true
-  } finally {
-    loading.value = false
-  }
 })
+
+// 接口按当前用户裁剪可见分组、按 Accept-Language 本地化；只接收当前请求的结果。
+const viewer = computed(() => authStore.isAuthenticated ? authStore.user?.id : null)
+watch([viewer, locale], async (_, __, onCleanup) => {
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  data.value = null
+  loading.value = true
+  loadFailed.value = false
+  try {
+    const response = await getModelPlaza({ signal: controller.signal })
+    if (!controller.signal.aborted) data.value = response
+  } catch {
+    if (!controller.signal.aborted) loadFailed.value = true
+  } finally {
+    if (!controller.signal.aborted) loading.value = false
+  }
+}, { immediate: true })
 </script>

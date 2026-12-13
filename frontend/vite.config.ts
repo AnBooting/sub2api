@@ -114,6 +114,10 @@ export default defineConfig(({ mode }) => {
          */
         manualChunks(id: string) {
           if (id.includes('node_modules')) {
+            // @xyflow/vue is a lazy UI library, not the Vue runtime. Matching its
+            // /vue/ segment below would create a vendor-vue → vendor-ui → vendor-vue cycle.
+            if (id.includes('/@xyflow/')) return 'vendor-canvas'
+
             // Vue 核心库
             if (
               id.includes('/vue/') ||

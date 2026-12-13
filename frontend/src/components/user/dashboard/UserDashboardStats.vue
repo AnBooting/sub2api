@@ -1,154 +1,94 @@
 <template>
-  <!-- Row 1: Core Stats -->
-  <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
-   <!-- Balance -->
-   <div v-if="!isSimple" class="card p-4">
-   <div class="flex items-center gap-3">
-   <div class="rounded-lg bg-success-100 p-2 dark:bg-success-900/30">
-   <svg class="h-5 w-5 text-success-600 dark:text-success-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z" />
-   </svg>
-   </div>
-   <div>
-   <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.balance') }}</p>
-   <p class="text-xl font-bold text-success-600 dark:text-success-400">{{ formatCustomerCredit(formatBalance(balance)) }}</p>
-   <p class="text-xs text-ink-soft">{{ t('common.available') }}</p>
-   </div>
-   </div>
-   </div>
+  <!-- Core Stats -->
+  <div class="portal-metrics grid grid-cols-2 gap-px overflow-hidden rounded-md border border-rule bg-rule tabular-nums xl:grid-cols-4">
+    <!-- Balance -->
+    <div v-if="!isSimple">
+      <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.balance') }}</p>
+      <p class="text-xl font-bold text-success-700 dark:text-success-400">{{ formatCustomerCredit(balance, 2) }}</p>
+      <p class="text-xs text-ink-soft">{{ t('common.available') }}</p>
+    </div>
 
-   <!-- API Keys -->
-   <div class="card p-4">
-   <div class="flex items-center gap-3">
-   <div class="rounded-lg bg-primary-100 p-2 dark:bg-primary-900/30">
-   <Icon name="key" size="md" class="text-primary-600 dark:text-primary-400" :stroke-width="2" />
-   </div>
-   <div>
-   <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.apiKeys') }}</p>
-   <p class="text-xl font-bold text-ink">{{ stats?.total_api_keys || 0 }}</p>
-   <p class="text-xs text-success-600 dark:text-success-400">{{ stats?.active_api_keys || 0 }} {{ t('common.active') }}</p>
-   </div>
-   </div>
-   </div>
+    <!-- API Keys -->
+    <div :class="{ 'col-span-2': isSimple }">
+      <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.apiKeys') }}</p>
+      <p class="text-xl font-bold text-ink">{{ stats?.total_api_keys || 0 }}</p>
+      <p class="text-xs text-success-700 dark:text-success-400">{{ stats?.active_api_keys || 0 }} {{ t('common.active') }}</p>
+    </div>
 
-   <!-- Today Requests -->
-   <div class="card p-4">
-   <div class="flex items-center gap-3">
-   <div class="rounded-lg bg-success-100 p-2 dark:bg-success-900/30">
-   <Icon name="chart" size="md" class="text-success-600 dark:text-success-400" :stroke-width="2" />
-   </div>
-   <div>
-   <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.todayRequests') }}</p>
-   <p class="text-xl font-bold text-ink">{{ stats?.today_requests || 0 }}</p>
-   <p class="text-xs text-ink-soft">{{ t('common.total') }}: {{ formatNumber(stats?.total_requests || 0) }}</p>
-   </div>
-   </div>
-   </div>
+    <!-- Today Requests -->
+    <div>
+      <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.todayRequests') }}</p>
+      <p class="text-xl font-bold text-ink">{{ stats?.today_requests || 0 }}</p>
+      <p class="text-xs text-ink-soft">{{ t('common.total') }}: {{ formatNumber(stats?.total_requests || 0) }}</p>
+    </div>
 
-   <!-- Today Cost -->
-   <div class="card p-4">
-   <div class="flex items-center gap-3">
-   <div class="rounded-lg bg-primary-100 p-2 dark:bg-primary-900/30">
-   <Icon name="dollar" size="md" class="text-primary-600 dark:text-primary-400" :stroke-width="2" />
-   </div>
-   <div>
-   <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.todayCost') }}</p>
-   <p class="text-xl font-bold text-ink">
-   <span class="text-primary-600 dark:text-primary-400" :title="t('dashboard.actual')">{{ formatCustomerCredit(formatCost(stats?.today_actual_cost || 0)) }}</span>
-   <span class="text-sm font-normal text-ink-faint" :title="t('dashboard.standard')"> / {{ formatCustomerCredit(formatCost(stats?.today_cost || 0)) }}</span>
-   </p>
-   <p class="text-xs">
-   <span class="text-ink-soft">{{ t('common.total') }}: </span>
-   <span class="text-primary-600 dark:text-primary-400" :title="t('dashboard.actual')">{{ formatCustomerCredit(formatCost(stats?.total_actual_cost || 0)) }}</span>
-   <span class="text-ink-faint" :title="t('dashboard.standard')"> / {{ formatCustomerCredit(formatCost(stats?.total_cost || 0)) }}</span>
-   </p>
-   </div>
-   </div>
-   </div>
+    <!-- Today Cost -->
+    <div>
+      <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.todayCost') }}</p>
+      <p class="text-xl font-bold text-ink">
+        <span class="text-primary-600 dark:text-primary-400" :title="t('dashboard.actual')">{{ formatCustomerCredit(formatCost(stats?.today_actual_cost || 0)) }}</span>
+        <span class="text-sm font-normal text-ink-faint" :title="t('dashboard.standard')"> / {{ formatCustomerCredit(formatCost(stats?.today_cost || 0)) }}</span>
+      </p>
+      <p class="text-xs">
+        <span class="text-ink-soft">{{ t('common.total') }}: </span>
+        <span class="text-primary-600 dark:text-primary-400" :title="t('dashboard.actual')">{{ formatCustomerCredit(formatCost(stats?.total_actual_cost || 0)) }}</span>
+        <span class="text-ink-faint" :title="t('dashboard.standard')"> / {{ formatCustomerCredit(formatCost(stats?.total_cost || 0)) }}</span>
+      </p>
+    </div>
+
+    <!-- Token Stats -->
+    <!-- Today Tokens -->
+    <div>
+      <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.todayTokens') }}</p>
+      <p class="text-xl font-bold text-ink">{{ formatTokens(stats?.today_tokens || 0) }}</p>
+      <p class="text-xs text-ink-soft">{{ t('dashboard.input') }}: {{ formatTokens(stats?.today_input_tokens || 0) }} / {{ t('dashboard.output') }}: {{ formatTokens(stats?.today_output_tokens || 0) }} / {{ t('dashboard.cache') }}: {{ formatTokens((stats?.today_cache_creation_tokens || 0) + (stats?.today_cache_read_tokens || 0)) }}</p>
+    </div>
+
+    <!-- Total Tokens -->
+    <div>
+      <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.totalTokens') }}</p>
+      <p class="text-xl font-bold text-ink">{{ formatTokens(stats?.total_tokens || 0) }}</p>
+      <p class="text-xs text-ink-soft">{{ t('dashboard.input') }}: {{ formatTokens(stats?.total_input_tokens || 0) }} / {{ t('dashboard.output') }}: {{ formatTokens(stats?.total_output_tokens || 0) }} / {{ t('dashboard.cache') }}: {{ formatTokens((stats?.total_cache_creation_tokens || 0) + (stats?.total_cache_read_tokens || 0)) }}</p>
+    </div>
+
+    <!-- Performance (RPM/TPM) -->
+    <div>
+      <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.performance') }}</p>
+      <div class="flex flex-wrap items-baseline gap-2">
+        <p class="text-xl font-bold text-ink">{{ formatTokens(stats?.rpm || 0) }}</p>
+        <span class="text-xs text-ink-soft">RPM</span>
+      </div>
+      <div class="flex flex-wrap items-baseline gap-2">
+        <p class="text-sm font-semibold text-primary-600 dark:text-primary-400">{{ formatTokens(stats?.tpm || 0) }}</p>
+        <span class="text-xs text-ink-soft">TPM</span>
+      </div>
+    </div>
+
+    <!-- Avg Response Time -->
+    <div>
+      <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.avgResponse') }}</p>
+      <p class="text-xl font-bold text-ink">{{ formatDuration(stats?.average_duration_ms || 0) }}</p>
+      <p class="text-xs text-ink-soft">{{ t('dashboard.averageTime') }}</p>
+    </div>
   </div>
 
-  <!-- Row 2: Token Stats -->
-  <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
-   <!-- Today Tokens -->
-   <div class="card p-4">
-   <div class="flex items-center gap-3">
-   <div class="rounded-lg bg-warning-100 p-2 dark:bg-warning-900/30">
-   <Icon name="cube" size="md" class="text-warning-600 dark:text-warning-400" :stroke-width="2" />
-   </div>
-   <div>
-   <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.todayTokens') }}</p>
-   <p class="text-xl font-bold text-ink">{{ formatTokens(stats?.today_tokens || 0) }}</p>
-   <p class="text-xs text-ink-soft">{{ t('dashboard.input') }}: {{ formatTokens(stats?.today_input_tokens || 0) }} / {{ t('dashboard.output') }}: {{ formatTokens(stats?.today_output_tokens || 0) }} / {{ t('dashboard.cache') }}: {{ formatTokens((stats?.today_cache_creation_tokens || 0) + (stats?.today_cache_read_tokens || 0)) }}</p>
-   </div>
-   </div>
-   </div>
-
-   <!-- Total Tokens -->
-   <div class="card p-4">
-   <div class="flex items-center gap-3">
-   <div class="rounded-lg bg-primary-100 p-2 dark:bg-primary-900/30">
-   <Icon name="database" size="md" class="text-primary-600 dark:text-primary-400" :stroke-width="2" />
-   </div>
-   <div>
-   <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.totalTokens') }}</p>
-   <p class="text-xl font-bold text-ink">{{ formatTokens(stats?.total_tokens || 0) }}</p>
-   <p class="text-xs text-ink-soft">{{ t('dashboard.input') }}: {{ formatTokens(stats?.total_input_tokens || 0) }} / {{ t('dashboard.output') }}: {{ formatTokens(stats?.total_output_tokens || 0) }} / {{ t('dashboard.cache') }}: {{ formatTokens((stats?.total_cache_creation_tokens || 0) + (stats?.total_cache_read_tokens || 0)) }}</p>
-   </div>
-   </div>
-   </div>
-
-   <!-- Performance (RPM/TPM) -->
-   <div class="card p-4">
-   <div class="flex items-center gap-3">
-   <div class="rounded-lg bg-primary-100 p-2 dark:bg-primary-900/30">
-   <Icon name="bolt" size="md" class="text-primary-600 dark:text-primary-400" :stroke-width="2" />
-   </div>
-   <div class="flex-1">
-   <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.performance') }}</p>
-   <div class="flex items-baseline gap-2">
-   <p class="text-xl font-bold text-ink">{{ formatTokens(stats?.rpm || 0) }}</p>
-   <span class="text-xs text-ink-soft">RPM</span>
-   </div>
-   <div class="flex items-baseline gap-2">
-   <p class="text-sm font-semibold text-primary-600 dark:text-primary-400">{{ formatTokens(stats?.tpm || 0) }}</p>
-   <span class="text-xs text-ink-soft">TPM</span>
-   </div>
-   </div>
-   </div>
-   </div>
-
-   <!-- Avg Response Time -->
-   <div class="card p-4">
-   <div class="flex items-center gap-3">
-   <div class="rounded-lg bg-danger-100 p-2 dark:bg-danger-900/30">
-   <Icon name="clock" size="md" class="text-danger-600 dark:text-danger-400" :stroke-width="2" />
-   </div>
-   <div>
-   <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.avgResponse') }}</p>
-   <p class="text-xl font-bold text-ink">{{ formatDuration(stats?.average_duration_ms || 0) }}</p>
-   <p class="text-xs text-ink-soft">{{ t('dashboard.averageTime') }}</p>
-   </div>
-   </div>
-   </div>
-  </div>
-
-  <!-- Row 3: Per-platform breakdown -->
+  <!-- Per-platform usage and quotas -->
   <div v-if="!isSimple && platformCards.length > 0" class="card p-4">
-   <div class="mb-3 flex items-center justify-between">
-   <h3 class="text-sm font-semibold text-ink">{{ t('dashboard.platformBreakdown') }}</h3>
+   <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+   <h2 class="text-sm font-semibold text-ink">{{ t('dashboard.platformBreakdown') }}</h2>
    <span class="text-xs text-ink-soft">
    {{ t('dashboard.platformCount', { count: platformCount }) }}
    </span>
    </div>
-   <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+   <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3">
    <div
    v-for="item in platformCards"
    :key="item.platform"
    data-testid="platform-card"
    :data-platform="item.platform"
-   :class="[ 'rounded-lg border p-3', item.isOther ? 'border-dashed border-rule-strong bg-paper-inset dark:border-dark-500 ' : 'border-rule dark:border-dark-600' ]"
+   :class="[ 'min-w-0 rounded-md border p-3 [overflow-wrap:anywhere]', item.isOther ? 'border-dashed border-rule-strong bg-paper-inset dark:border-dark-500 ' : 'border-rule dark:border-dark-600' ]"
    >
-   <div class="flex items-center justify-between">
+   <div class="flex flex-wrap items-center justify-between gap-1">
    <span class="text-sm font-semibold text-ink">
    {{ item.isOther ? t('dashboard.platformOther') : platformLabel(item.platform) }}
    </span>
@@ -223,7 +163,6 @@
 import { formatCustomerCredit } from '@/utils/billingCredits'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Icon from '@/components/icons/Icon.vue'
 import type { PlatformDashboardStats, UserDashboardStats as UserStatsType } from '@/api/usage'
 import type { PlatformQuotaItem } from '@/types'
 
@@ -262,7 +201,7 @@ const platformLabel = (p: string) => PLATFORM_LABELS[p] ?? p
 
 // 处理"各平台之和 < 总值"的差值：后端按平台聚合时过滤了无法归属平台的行
 // （group 与 account 都缺 platform）。这里把差值作为"其他"卡片显式展示，
-// 避免 Row 1 总值与 Row 3 平台拆分加总对不上、用户困惑。
+// 避免总值与平台拆分加总对不上。
 const OTHER_THRESHOLD = 0.0001
 const platformCards = computed<FusedPlatformCard[]>(() => {
   // 建立 by_platform Map
@@ -357,8 +296,6 @@ function quotaBarClass(p: number): string {
   return 'bg-success-500'
 }
 
-// 与 formatBalance 一致使用 Intl.NumberFormat 做半偶舍入，避免 toFixed 在不同 JS 引擎
-// 下偶发截断而非四舍五入（与后端展示精度不一致）。
 const usdFormatter = new Intl.NumberFormat('en-US', {
   minimumFractionDigits: 2,
   maximumFractionDigits: 2,
@@ -381,12 +318,6 @@ function formatResetTime(iso: string | null | undefined): string {
   })
 }
 
-const formatBalance = (b: number) =>
-  new Intl.NumberFormat('en-US', {
-   minimumFractionDigits: 2,
-   maximumFractionDigits: 2
-  }).format(b)
-
 const formatNumber = (n: number) => n.toLocaleString()
 const formatCost = (c: number) => c.toFixed(4)
 const formatTokens = (t: number) => {
@@ -396,3 +327,10 @@ const formatTokens = (t: number) => {
 }
 const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${ms.toFixed(0)}ms`
 </script>
+
+<style scoped>
+.portal-metrics > div {
+  @apply min-w-0 bg-surface p-3 sm:p-4;
+  overflow-wrap: anywhere;
+}
+</style>
