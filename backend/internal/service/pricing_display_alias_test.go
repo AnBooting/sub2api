@@ -55,6 +55,39 @@ func TestPricingDisplayAliasUSDAndDefault(t *testing.T) {
 	require.Equal(t, 7e-6, ps.pricingData["rolling-pro"].InputCostPerToken)
 }
 
+func TestPricingDisplayAliasOfficialSingleTier(t *testing.T) {
+	b, peak := displayAliasPricing(t, false)
+	ctx := context.Background()
+	require.NoError(t, b.pricingService.UpdateControls(ctx, PricingControls{DeepSeekPeak: &DeepSeekPeakPolicy{Mode: "official"}}))
+	plaza := &ModelPlazaService{billingService: b, resolver: NewModelPricingResolver(nil, b)}
+	for _, model := range []string{"rolling-pro", "deepseek-v4-pro"} {
+		for _, at := range []time.Time{peak, peak.Add(2 * time.Hour)} {
+			t.Run(model+"/"+at.Format("15:04"), func(t *testing.T) {
+				ref := plaza.lookupOfficialPricing(ctx, model, map[string]*PlazaOfficialPricing{}, at)
+				require.NotNil(t, ref)
+				require.Empty(t, ref.Intervals)
+				require.Nil(t, ref.CacheWrite1hPrice)
+				for _, tc := range []struct {
+					tokens UsageTokens
+					rate   *float64
+				}{
+					{UsageTokens{InputTokens: 1_000_000}, ref.InputPrice},
+					{UsageTokens{OutputTokens: 1_000_000}, ref.OutputPrice},
+					{UsageTokens{CacheReadTokens: 1_000_000}, ref.CacheReadPrice},
+					{UsageTokens{CacheCreationTokens: 1_000_000}, ref.CacheWritePrice},
+				} {
+					require.NotNil(t, tc.rate)
+					quote, err := b.CalculateTokenCostForRequest(TokenCostRequest{
+						Ctx: ctx, Model: model, PricingAt: at, RateMultiplier: 1, Tokens: tc.tokens,
+					})
+					require.NoError(t, err)
+					require.InDelta(t, quote.ActualCost, *tc.rate*1e6, 1e-10, "%+v", tc.tokens)
+				}
+			})
+		}
+	}
+}
+
 func TestPricingDisplayAliasOverride(t *testing.T) {
 	ps := newPricingServiceWithOverride(t, `{"deepseek-flash":{"input_cost_per_token":3e-6,"cache_read_input_token_cost":0}}`)
 	data, err := ps.parsePricingData([]byte(`{

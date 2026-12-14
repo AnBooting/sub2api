@@ -3,6 +3,7 @@
 package service
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"testing"
@@ -95,6 +96,47 @@ func TestPricingExplicitAliasIndependentPrice(t *testing.T) {
 	require.Zero(t, data["zero"].InputCostPerToken)
 	require.False(t, data["zero"].TokenPricePresence.Output)
 	require.True(t, data["image"].TokenPricingAbsent)
+}
+
+func TestPricingExplicitAliasCacheOnlyRejectsPreflight(t *testing.T) {
+	ps := newPricingServiceWithOverride(t, `{
+		"latest":{"cache_read_input_token_cost":0},
+		"writer":{"cache_creation_input_token_cost":2e-6}
+	}`)
+	data, _, err := ps.buildPricingData([]byte(`{
+		"target":{"input_cost_per_token":1e-6,"output_cost_per_token":4e-6,"cache_creation_input_token_cost":0,"cache_read_input_token_cost":3e-6},
+		"latest":{"alias_of":"target"},
+		"writer":{"alias_of":"target"},
+		"one-hour":{"alias_of":"target","cache_creation_input_token_cost_above_1hr":0},
+		"chain":{"alias_of":"latest"},
+		"pure":{"alias_of":"target"}
+	}`))
+	require.NoError(t, err)
+	ps.pricingData = data
+	b := &BillingService{pricingService: ps}
+	deps := inflightEstimateDeps{billing: b, resolver: NewModelPricingResolver(nil, b)}
+	for _, model := range []string{"latest", "writer", "one-hour", "chain", "pure"} {
+		t.Run(model, func(t *testing.T) {
+			price, err := b.GetModelPricing(model)
+			require.NoError(t, err)
+			_, req, err := deps.prepareRequestBilling(context.Background(), &APIKey{}, InflightEstimateRequest{Model: model, Kind: InflightEstimateToken})
+			require.NoError(t, err)
+			_, err = req.ScopeFor(0, "", "")
+			if model == "pure" {
+				require.NoError(t, err)
+				require.True(t, price.DefaultPricingSnapshot().SnapshotReady)
+				require.Equal(t, 3e-6, price.CacheReadPricePerToken)
+				return
+			}
+			require.ErrorIs(t, err, ErrModelPricingUnavailable)
+			require.False(t, price.DefaultPricingSnapshot().SnapshotReady)
+		})
+	}
+	require.Empty(t, data["latest"].AliasOf)
+	require.True(t, data["latest"].TokenPricePresence.CacheRead)
+	require.Zero(t, data["latest"].CacheReadInputTokenCost)
+	require.Equal(t, 2e-6, data["writer"].CacheCreationInputTokenCost)
+	require.Equal(t, "latest", data["chain"].AliasOf)
 }
 
 func TestPricingExplicitAliasRejectsInvalidChain(t *testing.T) {

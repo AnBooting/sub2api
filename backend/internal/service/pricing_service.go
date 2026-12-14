@@ -245,9 +245,8 @@ type LiteLLMModelPricing struct {
 	// 配置后优先于内置价（见 BillingService.CacheStoragePricePerTokenHour）。
 	CacheStorageCostPerTokenPerHour float64 `json:"cache_storage_cost_per_token_per_hour"`
 
-	// TokenPricingAbsent 表示源数据中 input/output token 价格均缺失（仅有图片价）。
-	// 此类条目只可用于图片计费，token 计费必须回退到 fallback 或 fail-closed，
-	// 否则 token 流量会被按 $0 计费。零值（false）表示条目具备 token 价格。
+	// TokenPricingAbsent 表示只有图片或存储价，不可用于 token 计费。
+	// 仅有缓存单价也是独立的 token 报价，缺失维度由预检拒绝，不得改用别名目标价。
 	TokenPricingAbsent bool `json:"-"`
 }
 
@@ -958,7 +957,14 @@ func (s *PricingService) parsePricingLayer(body []byte) (map[string]*LiteLLMMode
 		}
 
 		// 覆盖文件已经合入。独立价格（包括显式 0、单项价和图片价）不得从别名补齐。
-		if entry.InputCostPerToken == nil && entry.OutputCostPerToken == nil && entry.OutputCostPerImage == nil && entry.OutputCostPerImageToken == nil && entry.InputCostPerImageToken == nil {
+		hasTokenPrice := entry.InputCostPerToken != nil || entry.OutputCostPerToken != nil ||
+			entry.InputCostPerTokenPriority != nil || entry.OutputCostPerTokenPriority != nil ||
+			entry.CacheReadInputTokenCost != nil || entry.CacheCreationInputTokenCost != nil ||
+			entry.CacheReadInputTokenCostPriority != nil || entry.CacheCreationInputTokenCostPriority != nil ||
+			entry.CacheCreationInputTokenCostAbove1hr != nil
+		hasImagePrice := entry.OutputCostPerImage != nil || entry.OutputCostPerImageToken != nil ||
+			entry.InputCostPerImageToken != nil || entry.CacheReadInputImageTokenCost != nil
+		if !hasTokenPrice && !hasImagePrice && entry.CacheStorageCostPerTokenPerHour == nil {
 			if entry.AliasOf != nil {
 				result[modelName] = &LiteLLMModelPricing{AliasOf: pricingCatalogKey(*entry.AliasOf)}
 				if result[modelName].AliasOf == "" {
@@ -975,7 +981,7 @@ func (s *PricingService) parsePricingLayer(body []byte) (map[string]*LiteLLMMode
 			Mode:                  entry.Mode,
 			SupportsPromptCaching: entry.SupportsPromptCaching,
 			SupportsServiceTier:   entry.SupportsServiceTier,
-			TokenPricingAbsent:    entry.InputCostPerToken == nil && entry.OutputCostPerToken == nil,
+			TokenPricingAbsent:    !hasTokenPrice,
 		}
 
 		if presence := entry.TokenPricePresence; presence != nil && presence.Known {

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"sort"
@@ -399,8 +400,19 @@ func (s *ModelPlazaService) lookupOfficialPricing(ctx context.Context, modelName
 		}
 		if s.resolver != nil {
 			sched, schedErr := s.billingService.ResolveContextPricingSchedule(ctx, s.resolver, ContextPricingScheduleInput{Model: modelName, PricingAt: at})
-			if schedErr == nil && sched != nil && len(sched.Tiers) > 1 {
-				result.Intervals = plazaIntervalsFromTiers(sched.Tiers)
+			if schedErr == nil && sched != nil && len(sched.Tiers) > 0 {
+				// 首档已按请求时点计入峰谷。探针可能省略零价，保留价卡明确声明的 0。
+				first := sched.Tiers[0]
+				result.InputPrice = cmp.Or(first.Input, result.InputPrice)
+				result.OutputPrice = cmp.Or(first.Output, result.OutputPrice)
+				result.CacheWritePrice = cmp.Or(first.CacheWrite, result.CacheWritePrice)
+				result.CacheReadPrice = cmp.Or(first.CacheRead, result.CacheReadPrice)
+				if mp.SupportsCacheBreakdown {
+					result.CacheWrite1hPrice = cmp.Or(first.CacheWrite1h, result.CacheWrite1hPrice)
+				}
+				if len(sched.Tiers) > 1 {
+					result.Intervals = plazaIntervalsFromTiers(sched.Tiers)
+				}
 			}
 		}
 		if result.InputPrice == nil && result.OutputPrice == nil && result.CacheWritePrice == nil &&
