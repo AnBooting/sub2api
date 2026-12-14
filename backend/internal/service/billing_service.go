@@ -387,6 +387,15 @@ func isDeepSeekModel(model string) bool {
 	return strings.HasPrefix(key, "deepseek-")
 }
 
+func isDeepSeekFlashModel(model string) bool {
+	switch strings.ToLower(lastSegment(strings.TrimSpace(model))) {
+	case "deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp",
+		"deepseek-v4.1-flash", "deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1214":
+		return true
+	}
+	return false
+}
+
 // Official Pro-to-Flash routing takes effect at Beijing 2026-09-14 12:00.
 // Source: https://api-docs.deepseek.com/news/news260910
 var deepseekProRoutesToFlashAt = time.Date(2026, 9, 14, 4, 0, 0, 0, time.UTC)
@@ -1495,9 +1504,14 @@ func (s *BillingService) getUSDModelPricingAt(model string, pricingAt time.Time)
 			price5m := litellmPricing.CacheCreationInputTokenCost
 			price1h := litellmPricing.CacheCreationInputTokenCostAbove1hr
 			enableBreakdown := price1h > 0 && price1h > price5m
+			presence := litellmPricing.TokenPricePresence
+			if litellmPricing.LiteLLMProvider == "deepseek" && isDeepSeekFlashModel(model) {
+				// Official Flash input covers cache misses with no separate write fee.
+				presence.CacheWrite = true
+			}
 			return s.applyModelSpecificPricingPolicyEx(model, &ModelPricing{
 				Currency:                           "USD",
-				TokenPricePresence:                 litellmPricing.TokenPricePresence,
+				TokenPricePresence:                 presence,
 				PricingSource:                      "catalog",
 				InputPricePerToken:                 litellmPricing.InputCostPerToken,
 				InputPricePerTokenPriority:         litellmPricing.InputCostPerTokenPriority,

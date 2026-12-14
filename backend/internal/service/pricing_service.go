@@ -1532,6 +1532,10 @@ func (s *PricingService) buildModelLookupCandidates(modelLower string) []string 
 		candidates = append([]string{normalized}, candidates...)
 	}
 
+	if isDeepSeekFlashModel(modelLower) {
+		candidates = append(candidates, "deepseek-flash")
+	}
+
 	seen := make(map[string]struct{}, len(candidates))
 	out := make([]string, 0, len(candidates))
 	for _, c := range candidates {

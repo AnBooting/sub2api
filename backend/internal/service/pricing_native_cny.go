@@ -93,14 +93,22 @@ func isNativeCNModel(name string) bool {
 	return false
 }
 
+// Keep explicit version prices ahead of the public Flash model ID.
+func (s *PricingService) nativeCardForModel(model string) *NativeCNYCard {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	card := s.nativeCNYCards[nativeModelKey(model)]
+	if card == nil && isDeepSeekFlashModel(model) {
+		card = s.nativeCNYCards["deepseekflash"]
+	}
+	return card
+}
+
 func (s *PricingService) RequiresNativeCNY(model string) bool {
 	if s == nil || !s.GetControls().NativeCNYEnabled {
 		return false
 	}
-	s.mu.RLock()
-	card := s.nativeCNYCards[nativeModelKey(model)]
-	s.mu.RUnlock()
-	return card != nil || isNativeCNModel(model)
+	return isNativeCNModel(model) || s.nativeCardForModel(model) != nil
 }
 
 func validNativeRates(r NativeRates, complete bool) bool {
@@ -491,9 +499,7 @@ func (s *PricingService) syncNativeCNY(force bool) (resultErr error) {
 }
 
 func (s *PricingService) nativePricingAt(model string, at time.Time) (*ModelPricing, error) {
-	s.mu.RLock()
-	card := s.nativeCNYCards[nativeModelKey(model)]
-	s.mu.RUnlock()
+	card := s.nativeCardForModel(model)
 	if !validNativeCard(card) {
 		return nil, fmt.Errorf("%w: no valid original CNY price for %s", ErrModelPricingUnavailable, model)
 	}

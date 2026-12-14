@@ -393,6 +393,23 @@ func TestDeepseekPricingFileMatchesOfficialRates(t *testing.T) {
 	pricingData, err := pricingSvc.parsePricingData(data)
 	require.NoError(t, err)
 
+	pricingSvc.pricingData = pricingData
+	billing := NewBillingService(&config.Config{}, pricingSvc)
+	peak := time.Date(2026, 12, 14, 10, 0, 0, 0, deepSeekLocation)
+	for _, model := range []string{"deepseek-flash", "deepseek-v4.1-flash", "deepseek-v4.1-flash-1214"} {
+		t.Run(model+"/autofill", func(t *testing.T) {
+			resolver := NewModelPricingResolver(nil, billing)
+			resolved := resolver.Resolve(context.Background(), PricingInput{Model: model, PricingAt: peak})
+			require.NoError(t, requestResolvedPricingAvailability(billing, model, resolved))
+			require.Equal(t, "catalog", resolved.BasePricing.PricingSource)
+			snapshot := billing.ModelDefaultPricingAt(model, peak)
+			require.True(t, snapshot.SnapshotReady)
+			require.Equal(t, 3e-7, snapshot.InputPrice)
+			require.Equal(t, 1.2e-6, snapshot.OutputPrice)
+			require.Equal(t, 6e-9, *snapshot.CacheReadPrice)
+		})
+	}
+
 	_, ok := pricingData["deepseek-v3-2-251201"]
 	require.False(t, ok, "deepseek-v3-2-251201（$0 占位条目）必须从价格表中移除")
 	for _, discontinued := range []string{"deepseek-chat", "deepseek-reasoner"} {

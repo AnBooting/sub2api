@@ -22,6 +22,28 @@ type ModelDefaultPricing struct {
 	ReasoningEffortMultipliers map[string]float64 `json:"reasoning_effort_multipliers"`
 }
 
+// ModelDefaultPricingAt captures the current rate for a manual channel card.
+// Native prices already include their window. USD rates normally scale at settlement.
+func (s *BillingService) ModelDefaultPricingAt(model string, at time.Time) ModelDefaultPricing {
+	p, err := s.getModelPricingAt(model, at)
+	if err != nil {
+		return ModelDefaultPricing{}
+	}
+	if isDeepSeekFlashModel(model) {
+		if p.Currency == "USD" {
+			if tokenPriceCompletenessError(p) != nil {
+				return ModelDefaultPricing{Found: true}
+			}
+			p = scaleDeepSeekTokenPricing(p, s.deepSeekPricingPeriodAt(at).multiplier())
+		} else if card := p.NativeCard; card != nil && card.Provider == "deepseek" && card.CacheWrite == nil {
+			// Flash bills cache misses as input. Only the editable card needs
+			// an explicit zero write surcharge. nativePricingAt returns a private copy.
+			card.CacheWrite = new(float64)
+		}
+	}
+	return p.DefaultPricingSnapshot()
+}
+
 func (p *ModelPricing) DefaultPricingSnapshot() ModelDefaultPricing {
 	if p == nil {
 		return ModelDefaultPricing{}

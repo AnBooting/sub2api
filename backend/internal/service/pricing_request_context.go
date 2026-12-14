@@ -423,8 +423,7 @@ func (r *RequestBillingContext) strictModelIdentified(candidate *requestBillingC
 	}
 	if pricing := r.billing.pricingService; pricing != nil {
 		if pricing.RequiresNativeCNY(model) {
-			_, ok := pricing.nativeCNYCards[nativeModelKey(model)]
-			return ok
+			return pricing.nativeCardForModel(model) != nil
 		}
 	}
 	return r.billing.HasIdentifiedTokenPricing(model)
