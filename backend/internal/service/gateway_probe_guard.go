@@ -32,9 +32,11 @@ func IsGatewayProbe(cfg *config.Config, protocol string, body []byte) bool {
 	if text == "" {
 		return false
 	}
-	for _, key := range []string{"tools", "functions", "tool_choice", "previous_response_id", "conversation", "prompt", "context_management", "cachedContent", "cached_content", "systemInstruction", "system_instruction", "attachments", "response_format", "text.format", "generationConfig.responseSchema", "generationConfig.responseModalities"} {
-		v := root.Get(key)
-		if v.Type != gjson.Null && !(v.IsArray() && !v.Get("0").Exists()) && !(v.Type == gjson.String && v.Str == "") {
+	if protocol == ContentModerationProtocolGemini && (geminiRequestAsksForImageOutput(body) || geminiHasOutputFormat(root)) {
+		return false
+	}
+	for _, key := range []string{"tools", "functions", "tool_choice", "previous_response_id", "conversation", "prompt", "context_management", "cachedContent", "cached_content", "systemInstruction", "system_instruction", "attachments", "response_format", "text.format", "output_config.format", "output_format"} {
+		if probeOptionSet(root.Get(key)) {
 			return false
 		}
 	}
@@ -63,6 +65,32 @@ func IsGatewayProbe(cfg *config.Config, protocol string, body []byte) bool {
 	for _, keyword := range guard.Keywords {
 		if strings.EqualFold(text, normalizeProbeText(keyword)) {
 			return true
+		}
+	}
+	return false
+}
+
+func probeOptionSet(v gjson.Result) bool {
+	return v.Type != gjson.Null && !(v.IsArray() && !v.Get("0").Exists()) && !(v.Type == gjson.String && v.Str == "")
+}
+
+// Gemini accepts either spelling at each level. A MIME type alone can request
+// JSON or an enum without a schema. Keep other explicit modalities out of text probes.
+func geminiHasOutputFormat(root gjson.Result) bool {
+	for _, key := range []string{"generationConfig", "generation_config"} {
+		cfg := root.Get(key)
+		if !cfg.IsObject() {
+			continue
+		}
+		for _, field := range []string{"responseSchema", "response_schema", "responseJsonSchema", "response_json_schema", "responseModalities", "response_modalities"} {
+			if probeOptionSet(cfg.Get(field)) {
+				return true
+			}
+		}
+		for _, field := range []string{"responseMimeType", "response_mime_type"} {
+			if mime := strings.TrimSpace(cfg.Get(field).Str); mime != "" && !strings.EqualFold(mime, "text/plain") {
+				return true
+			}
 		}
 	}
 	return false

@@ -484,6 +484,48 @@ func TestCalculateCostUnified_DeepseekProRetainsRatesAfterSeptember14(t *testing
 		"versioned pro names must retain Pro rates on September 14")
 }
 
+func TestDeepseekProLatestPricing(t *testing.T) {
+	const model = "deepseek-pro-latest"
+	peak := time.Date(2026, 10, 12, 2, 0, 0, 0, time.UTC) // 上海周一 10:00
+	for _, tc := range []struct {
+		name string
+		at   time.Time
+		want float64
+	}{
+		{"off-peak", peak.Add(2 * time.Hour), 0.99},
+		{"peak", peak, 1.98},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ps := newStubPricingServiceFromJSON(t, `{"deepseek-pro-latest":{
+				"input_cost_per_token":1e-6,"output_cost_per_token":2e-6,
+				"cache_read_input_token_cost":0,"cache_creation_input_token_cost":0}}`)
+			b := NewBillingService(&config.Config{}, ps)
+			deps := inflightEstimateDeps{billing: b, resolver: NewModelPricingResolver(nil, b)}
+			group := &Group{ID: 7, RateMultiplier: 1.5}
+			_, req, err := deps.prepareRequestBilling(context.Background(), &APIKey{GroupID: &group.ID, Group: group},
+				InflightEstimateRequest{Model: model, PricingAt: tc.at, Kind: InflightEstimateToken})
+			require.NoError(t, err)
+			scope, err := req.ScopeFor(group.ID, "", "")
+			require.NoError(t, err)
+			quote, err := req.PricingFor(scope)
+			require.NoError(t, err)
+			cost, err := quote.Calculate(CostInput{Tokens: UsageTokens{InputTokens: 1_000_000}})
+			require.NoError(t, err)
+			require.InDelta(t, tc.want, cost.ActualCost, 1e-10)
+		})
+	}
+	b := newTestBillingService()
+	for _, name := range []string{model, "vendor/DEEPSEEK-PRO-LATEST", "deepseek-v4-pro-0813"} {
+		price, err := b.GetModelPricing(name)
+		require.NoError(t, err)
+		require.InDelta(t, 0.66, price.InputPricePerToken*1e6, 1e-10)
+		require.InDelta(t, 1.98, price.OutputPricePerToken*1e6, 1e-10)
+		require.InDelta(t, 0.022, price.CacheReadPricePerToken*1e6, 1e-10)
+	}
+	require.False(t, isDeepSeekProModel("deepseek-pro-latest-preview"))
+	require.False(t, isDeepSeekProModel("deepseek-v4-pro/deepseek-flash"))
+}
+
 // Explicit override-file token prices are final operator rates, including zero.
 // Fields absent from that patch still use the official default and peak policy.
 func TestDeepseekOverrideFileTokenPrices(t *testing.T) {

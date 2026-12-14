@@ -48,6 +48,38 @@ func TestGatewayProbeGuardTemplates(t *testing.T) {
 	require.False(t, IsGatewayProbe(cfg, responses, []byte(`{"input":"hi"}`)))
 }
 
+func TestGatewayProbeGuardOutputFormats(t *testing.T) {
+	cfg := &config.Config{}
+	cfg.Gateway.ProbeGuard = config.DefaultProbeGuardConfig()
+	for _, tc := range []struct {
+		name, options string
+		probe         bool
+	}{
+		{"image", `"generationConfig":{"responseModalities":["IMAGE"]}`, false},
+		{"snake image", `"generation_config":{"response_modalities":["IMAGE"]}`, false},
+		{"mixed image enum", `"generationConfig":{"response_modalities":[2]}`, false},
+		{"json schema", `"generationConfig":{"responseJsonSchema":{"type":"object"}}`, false},
+		{"snake json schema", `"generation_config":{"response_json_schema":{"type":"object"}}`, false},
+		{"mixed schema", `"generation_config":{"responseSchema":{"type":"object"}}`, false},
+		{"snake schema", `"generationConfig":{"response_schema":{"type":"object"}}`, false},
+		{"json MIME", `"generation_config":{"response_mime_type":"application/json"}`, false},
+		{"enum MIME", `"generationConfig":{"responseMimeType":"text/x.enum"}`, false},
+		{"empty options", `"generationConfig":{"responseSchema":null,"responseModalities":[]}`, true},
+		{"plain text", `"generation_config":{"response_mime_type":"text/plain"}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			body := `{"contents":[{"parts":[{"text":"hi"}]}],` + tc.options + `}`
+			require.True(t, json.Valid([]byte(body)))
+			require.Equal(t, tc.probe, IsGatewayProbe(cfg, ContentModerationProtocolGemini, []byte(body)))
+		})
+	}
+	for _, format := range []string{`"output_config":{"format":{"type":"json_schema","schema":{"type":"object"}}}`, `"output_format":{"type":"json_schema"}`} {
+		body := `{"messages":[{"role":"user","content":"hi"}],` + format + `}`
+		require.True(t, json.Valid([]byte(body)))
+		require.False(t, IsGatewayProbe(cfg, ContentModerationProtocolAnthropicMessages, []byte(body)))
+	}
+}
+
 func TestGatewayProbeGuardGeneratedChecks(t *testing.T) {
 	cfg := &config.Config{}
 	cfg.Gateway.ProbeGuard = config.DefaultProbeGuardConfig()

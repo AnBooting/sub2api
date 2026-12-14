@@ -395,10 +395,10 @@ func isDeepSeekModel(model string) bool {
 	return strings.HasPrefix(key, "deepseek-")
 }
 
-// isDeepSeekProModel 判断模型名是否归入 deepseek-v4-pro 档（含版本化名称，
-// 如 deepseek-v4-pro-0813）。
+// isDeepSeekProModel 仅按模型名判断 Pro 档，保留版本化名称（如 deepseek-v4-pro-0813）。
 func isDeepSeekProModel(model string) bool {
-	return strings.Contains(strings.ToLower(strings.TrimSpace(model)), "deepseek-v4-pro")
+	name := lastSegment(strings.ToLower(strings.TrimSpace(model)))
+	return name == "deepseek-pro-latest" || strings.Contains(name, "deepseek-v4-pro")
 }
 
 // BillingService 计费服务
@@ -1411,7 +1411,7 @@ func (s *BillingService) getFallbackPricing(model string) *ModelPricing {
 	if strings.Contains(modelLower, "deepseek-v4-flash") {
 		return s.fallbackPrices["deepseek-v4-flash"]
 	}
-	if strings.Contains(modelLower, "deepseek-v4-pro") {
+	if isDeepSeekProModel(modelLower) {
 		return s.fallbackPrices["deepseek-v4-pro"]
 	}
 	if strings.HasPrefix(modelLower, "deepseek-") {
@@ -2581,7 +2581,7 @@ func (s *BillingService) applyModelSpecificPricingPolicyEx(model string, pricing
 	// （Flash 三档为 2026-09-10 官方降价后口径）。这是覆盖远端旧价的关键——远端
 	// 仓库不可改，生产会先拉到旧价，必须在此兜底修正；克隆后再覆盖，避免污染
 	// 共享 fallbackPrices 指针。
-	// 档位判定：含 "deepseek-v4-pro" 的版本化名称（如 deepseek-v4-pro-0813）归 pro 档，
+	// 档位判定：deepseek-pro-latest 和 deepseek-v4-pro（含版本化名称）归 Pro 档，
 	// 其余 deepseek-*（含已停服的 chat/reasoner 与未知型号）统一归 flash 档。
 	// 官方后续保留了 Pro 服务及其计费方式，Pro 不按日期切换成 Flash 价。
 	// 高峰时段倍率不在本函数处理，由 calculateTokenCost 按 deepseekPeakMultiplierWithCalendar
