@@ -196,6 +196,8 @@ type UsageLog struct {
 	// 与上游没有该头的路径为 nil。
 	UpstreamRequestID *string
 
+	IsProbe bool
+
 	// Cache TTL Override 标记（管理员强制替换了缓存 TTL 计费）
 	CacheTTLOverridden bool
 

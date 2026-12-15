@@ -41,6 +41,9 @@ export interface UserDashboardStats {
   total_tokens: number
   total_cost: number // 标准计费
   total_actual_cost: number // 实际扣除
+  wallet_cost_24h: number
+  wallet_cost_7d: number
+  wallet_cost_30d: number
   today_requests: number
   today_input_tokens: number
   today_output_tokens: number

@@ -53,6 +53,19 @@ describe('PricingEntryCard default price auto-fill', () => {
     getModelDefaultPricing.mockResolvedValue({ found: true, input_price: 3e-6, output_price: 15e-6 })
   })
 
+  it('shows native CNY without freezing a manual price', async () => {
+    getModelDefaultPricing.mockResolvedValue({ found: true, native_cny: true, currency: 'CNY', snapshot_ready: false,
+      input_price: 1e-6, output_price: 4e-6, cache_read_price: 2e-8, cache_write_price: null })
+    const wrapper = addModels(createEntry(), ['deepseek-flash-latest'])
+    await flushPromises()
+    const entry = emittedEntries(wrapper).at(-1)!
+    expect(entry).toMatchObject({ input_price: null, cache_write_price: null, nativePreview: { currency: 'CNY' } })
+    await wrapper.setProps({ entry })
+    expect(wrapper.text()).toContain('¥1')
+    expect(wrapper.text()).toContain('¥4')
+    expect(wrapper.text()).toContain('¥0.02')
+  })
+
   it('auto-fills the default price when a model is added to an empty entry', async () => {
     const wrapper = addModels(createEntry(), ['claude-opus-4-8'])
     await flushPromises()

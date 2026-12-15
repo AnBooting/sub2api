@@ -1352,7 +1352,14 @@ func (a *metricAccumulator) metric(minutes float64, admin bool) service.ChannelM
 		m.ErrorRate = float64(a.errors) / float64(requests)
 		m.SuccessRate = float64(a.success) / float64(requests)
 	}
+	// Output speed is weighted by request duration (including first token latency),
+	// not by wall time like fleet TPM. Incomplete timings would inflate the rate.
+	if a.output > 0 && a.durationSum > 0 && a.durationCount == a.success {
+		speed := float64(a.output) * 1000 / float64(a.durationSum)
+		m.OutputTPS = &speed
+	}
 	if denom > 0 {
+		m.CacheRateAvailable = true
 		m.CacheRate = float64(a.cacheRead) / float64(denom)
 	}
 	if admin {

@@ -211,6 +211,7 @@ var (
 // LiteLLMModelPricing LiteLLM价格数据结构
 // 只保留我们需要的字段，使用指针来处理可能缺失的值
 type LiteLLMModelPricing struct {
+	AliasOf                             string             `json:"alias_of,omitempty"`
 	TokenPricePresence                  TokenPricePresence `json:"token_price_presence"`
 	CacheCreationInputTokenCostExplicit bool               `json:"-"`
 	InputCostPerToken                   float64            `json:"input_cost_per_token"`
@@ -251,6 +252,7 @@ type PricingRemoteClient interface {
 
 // LiteLLMRawEntry 用于解析原始JSON数据
 type LiteLLMRawEntry struct {
+	AliasOf                             string              `json:"alias_of"`
 	TokenPricePresence                  *TokenPricePresence `json:"token_price_presence"`
 	InputCostPerToken                   *float64            `json:"input_cost_per_token"`
 	InputCostPerTokenPriority           *float64            `json:"input_cost_per_token_priority"`
@@ -867,6 +869,7 @@ func (s *PricingService) parsePricingData(body []byte) (map[string]*LiteLLMModel
 	rawData = s.applyPricingOverrides(rawData)
 
 	result := make(map[string]*LiteLLMModelPricing)
+	aliases := make(map[string]string)
 	skipped := 0
 	var orphanCacheTiers, lopsidedLadders []string
 
@@ -883,8 +886,11 @@ func (s *PricingService) parsePricingData(body []byte) (map[string]*LiteLLMModel
 			continue
 		}
 
-		// 只保留有有效价格的条目
+		// 仅展开没有独立价格的别名，保留 override_file 显式指定的价格。
 		if entry.InputCostPerToken == nil && entry.OutputCostPerToken == nil && entry.OutputCostPerImage == nil && entry.OutputCostPerImageToken == nil && entry.InputCostPerImageToken == nil {
+			if entry.AliasOf != "" {
+				aliases[modelName] = entry.AliasOf
+			}
 			continue
 		}
 
@@ -971,6 +977,29 @@ func (s *PricingService) parsePricingData(body []byte) (map[string]*LiteLLMModel
 		}
 
 		result[modelName] = pricing
+	}
+
+	// Resolve only explicit catalog links. Reject a broken update rather than
+	// allowing a dangling alias to pick up an unrelated family price.
+	for alias := range aliases {
+		target := alias
+		var path []string
+		for result[target] == nil {
+			next, ok := aliases[target]
+			if !ok {
+				return nil, fmt.Errorf("invalid pricing alias %q: missing or cyclic target %q", alias, target)
+			}
+			path = append(path, target)
+			delete(aliases, target)
+			target = next
+		}
+		price := *result[target]
+		if price.AliasOf == "" {
+			price.AliasOf = target
+		}
+		for _, name := range path {
+			result[name] = &price
+		}
 	}
 
 	if skipped > 0 {
@@ -1473,6 +1502,11 @@ func (s *PricingService) lookupIdentifiedModelPricingLocked(lookupCandidates []s
 		}
 	}
 
+	for _, key := range deepSeekPriceKeys(lookupCandidates[0]) {
+		if price := s.pricingData[key]; price != nil {
+			return price
+		}
+	}
 	// 2. 处理常见的模型名称变体
 	// claude-opus-4-5-20251101 -> claude-opus-4.5-20251101
 	for _, candidate := range lookupCandidates {

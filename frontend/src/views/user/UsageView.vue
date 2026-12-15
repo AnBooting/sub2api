@@ -69,7 +69,7 @@
             :end-date="endDate"
           />
           <UsageStatsIncompleteNotice v-if="trendIncomplete" />
-          <TokenUsageTrend v-else :trend-data="trendData" :loading="chartsLoading" />
+          <TokenUsageTrend exclude-probes v-else :trend-data="trendData" :loading="chartsLoading" />
         </div>
       </div>
 
@@ -238,6 +238,7 @@ import Pagination from '@/components/common/Pagination.vue'
 import Select, { type SelectOption } from '@/components/common/Select.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageStatsCards from '@/components/admin/usage/UsageStatsCards.vue'
+import { formatCacheHitRate, formatDeliveryRate, formatUsageOutputRate } from '@/utils/latencyHealth'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
 import GroupDistributionChart from '@/components/charts/GroupDistributionChart.vue'
@@ -696,6 +697,7 @@ const exportToCSV = async () => {
       'Output Tokens',
       'Cache Read Tokens',
       'Cache Creation Tokens',
+      'Cache Hit Rate', 'Probe',
       'Rate Multiplier',
       customerCreditHeader('Billed Cost'),
       customerCreditHeader('Original Cost'),
@@ -703,6 +705,7 @@ const exportToCSV = async () => {
       'Locked Price Version', 'Locked Group Multiplier', customerCreditHeader('Locked Total'),
       'First Token (ms)',
       'Duration (ms)',
+      'End-to-end Delivery Rate (tok/s)', 'Output TPS',
     ]
     const rows = allLogs.map((log) => [
       log.created_at,
@@ -717,6 +720,7 @@ const exportToCSV = async () => {
       log.output_tokens,
       log.cache_read_tokens,
       log.cache_creation_tokens,
+      formatCacheHitRate(log), log.is_probe ? 'Yes' : 'No',
       log.rate_multiplier,
       log.actual_cost.toFixed(8),
       log.total_cost.toFixed(8),
@@ -726,6 +730,7 @@ const exportToCSV = async () => {
       storedCreditSnapshot(log)?.total_credit ?? '',
       log.first_token_ms ?? '',
       log.duration_ms ?? '',
+      formatDeliveryRate(log), formatUsageOutputRate(log),
     ].map(escapeCSVValue))
     const csvContent = [
       headers.map(escapeCSVValue).join(','),
@@ -762,6 +767,7 @@ const allColumns = computed<Column[]>(() => [
   { key: 'stream', label: t('usage.type'), sortable: false },
   { key: 'billing_mode', label: t('admin.usage.billingMode'), sortable: false },
   { key: 'tokens', label: t('usage.tokens'), sortable: false },
+  { key: 'cache_hit_rate', label: t('usage.cacheHitRate'), sortable: false },
   { key: 'cost', label: t('usage.cost'), sortable: false },
   { key: 'latency', label: t('usage.latency'), sortable: false },
   { key: 'created_at', label: t('usage.time'), sortable: true },

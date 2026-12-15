@@ -1,27 +1,32 @@
 <template>
-  <!-- 窄屏：每个筛选独占一行（或两列），值不再被压缩截断；
-       sm 起恢复单行流式排布。 -->
-  <div class="grid w-full grid-cols-2 gap-3 sm:flex sm:w-auto sm:flex-wrap sm:items-center">
+  <div class="flex w-full flex-wrap items-center gap-2 sm:w-auto sm:gap-3">
     <SearchInput
       :model-value="searchQuery"
       :placeholder="t('admin.accounts.searchAccounts')"
-      class="col-span-2 sm:w-52"
+      class="min-w-0 flex-1 sm:w-52 sm:flex-none"
       @update:model-value="$emit('update:searchQuery', $event)"
       @search="$emit('change')"
     />
-    <Select :model-value="filters.platform" class="col-span-2 min-w-0 sm:col-span-1 sm:w-40" :options="pOpts" @update:model-value="updatePlatform" @change="$emit('change')" />
-    <Select :model-value="filters.type" class="min-w-0 sm:w-40" :options="tOpts" @update:model-value="updateType" @change="$emit('change')" />
-    <Select :model-value="filters.status" class="min-w-0 sm:w-40" :options="sOpts" @update:model-value="updateStatus" @change="$emit('change')" />
-    <Select :model-value="filters.privacy_mode" class="col-span-2 min-w-0 sm:col-span-1 sm:w-48" :options="privacyOpts" @update:model-value="updatePrivacyMode" @change="$emit('change')" />
-    <Select :model-value="filters.group" class="col-span-2 min-w-0 sm:w-40" :options="gOpts" @update:model-value="updateGroup" @change="$emit('change')" />
+    <button type="button" class="btn btn-secondary sm:hidden" :aria-expanded="expanded" aria-controls="account-filters" @click="expanded = !expanded">
+      {{ t('common.filter') }}<span v-if="activeCount"> ({{ activeCount }})</span>
+    </button>
+    <div id="account-filters" class="w-full grid-cols-2 gap-2 sm:contents" :class="expanded ? 'grid' : 'hidden'">
+      <Select :aria-label="t('admin.accounts.columns.platform')" :model-value="filters.platform" class="col-span-2 min-w-0 sm:col-span-1 sm:w-40" :options="pOpts" @update:model-value="updatePlatform" @change="$emit('change')" />
+      <Select :aria-label="t('admin.accounts.columns.type')" :model-value="filters.type" class="min-w-0 sm:w-40" :options="tOpts" @update:model-value="updateType" @change="$emit('change')" />
+      <Select :aria-label="t('admin.accounts.columns.status')" :model-value="filters.status" class="min-w-0 sm:w-40" :options="sOpts" @update:model-value="updateStatus" @change="$emit('change')" />
+      <Select :aria-label="t('admin.accounts.allPrivacyModes')" :model-value="filters.privacy_mode" class="col-span-2 min-w-0 sm:col-span-1 sm:w-48" :options="privacyOpts" @update:model-value="updatePrivacyMode" @change="$emit('change')" />
+      <Select :aria-label="t('admin.accounts.columns.groups')" :model-value="filters.group" class="col-span-2 min-w-0 sm:w-40" :options="gOpts" @update:model-value="updateGroup" @change="$emit('change')" />
+    </div>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed } from 'vue'; import { useI18n } from 'vue-i18n'; import Select from '@/components/common/Select.vue'; import SearchInput from '@/components/common/SearchInput.vue'
+import { computed, ref } from 'vue'; import { useI18n } from 'vue-i18n'; import Select from '@/components/common/Select.vue'; import SearchInput from '@/components/common/SearchInput.vue'
 import type { AdminGroup } from '@/types'
 import { CONCRETE_PLATFORM_OPTIONS } from '@/constants/platforms'
 const props = defineProps<{ searchQuery: string; filters: Record<string, any>; groups?: AdminGroup[] }>()
+const expanded = ref(false)
+const activeCount = computed(() => ['platform', 'type', 'status', 'privacy_mode', 'group'].filter(key => props.filters[key]).length)
 const emit = defineEmits(['update:searchQuery', 'update:filters', 'change']); const { t } = useI18n()
 const updatePlatform = (value: string | number | boolean | null) => { emit('update:filters', { ...props.filters, platform: value }) }
 const updateType = (value: string | number | boolean | null) => { emit('update:filters', { ...props.filters, type: value }) }

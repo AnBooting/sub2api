@@ -64,8 +64,9 @@ func deepseekOfficialNextSwitchAt(now time.Time, calendar *deepseekHolidayCalend
 //
 // 可用渠道/模型广场只持有分组概要（不是完整 Group），但峰谷判定只需要这几个字段，
 // 因此拼一个最小 Group 复用同一份判定，不另写一套口径。
-func peakWindowGroup(platform, subscriptionType string, peakEnabled bool, peakStart, peakEnd string, peakMultiplier float64) *Group {
+func peakWindowGroup(id int64, platform, subscriptionType string, peakEnabled bool, peakStart, peakEnd string, peakMultiplier float64) *Group {
 	return &Group{
+		ID:                 id,
 		Platform:           platform,
 		SubscriptionType:   subscriptionType,
 		PeakRateEnabled:    peakEnabled,
@@ -77,12 +78,12 @@ func peakWindowGroup(platform, subscriptionType string, peakEnabled bool, peakSt
 
 // DeepSeekPricingStateAt 返回分组概要引用的峰谷状态（与 Group.DeepSeekPricingStateAt 同一口径）。
 func (r AvailableGroupRef) DeepSeekPricingStateAt(now time.Time) *DeepSeekPricingState {
-	return peakWindowGroup(r.Platform, r.SubscriptionType, r.PeakRateEnabled, r.PeakStart, r.PeakEnd, r.PeakRateMultiplier).DeepSeekPricingStateAt(now)
+	return peakWindowGroup(r.ID, r.Platform, r.SubscriptionType, r.PeakRateEnabled, r.PeakStart, r.PeakEnd, r.PeakRateMultiplier).DeepSeekPricingStateAt(now)
 }
 
 // DeepSeekPricingStateAt 返回广场分组概要引用的峰谷状态（与 Group.DeepSeekPricingStateAt 同一口径）。
 func (g PlazaGroup) DeepSeekPricingStateAt(now time.Time) *DeepSeekPricingState {
-	return peakWindowGroup(g.Platform, g.SubscriptionType, g.PeakRateEnabled, g.PeakStart, g.PeakEnd, g.PeakRateMultiplier).DeepSeekPricingStateAt(now)
+	return peakWindowGroup(g.ID, g.Platform, g.SubscriptionType, g.PeakRateEnabled, g.PeakStart, g.PeakEnd, g.PeakRateMultiplier).DeepSeekPricingStateAt(now)
 }
 
 // customPeakWindowNextSwitchAt 返回自定义峰谷窗口的下一次切换时刻。

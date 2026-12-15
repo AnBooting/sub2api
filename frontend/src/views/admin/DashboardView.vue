@@ -1,20 +1,9 @@
 <template>
-  <AppLayout>
-    <div class="space-y-5">
-      <!-- 图签 -->
-      <header class="title-block">
-        <div class="min-w-0">
-          <h1 class="title-block-title">{{ t('admin.dashboard.title') }}</h1>
-          <p class="lead mt-1 hidden sm:block">{{ t('admin.dashboard.description') }}</p>
-        </div>
-        <div class="title-block-meta">
-          <span v-if="stats">
-            {{ formatNumber(stats.today_requests) }} {{ t('admin.dashboard.todayRequests') }}
-          </span>
-          <span v-if="stats">
-            {{ formatNumber(stats.active_users ?? 0) }} {{ t('admin.dashboard.activeUsers') }}
-          </span>
-        </div>
+  <AppLayout portal>
+    <div class="gateway-dashboard space-y-4">
+      <header>
+        <h1>{{ t('dashboard.platformOverview') }}</h1>
+        <p class="mt-1 text-sm text-ink-soft">{{ t('dashboard.platformSummary') }}</p>
       </header>
 
       <div v-if="loading" class="flex items-center justify-center py-12">
@@ -29,17 +18,17 @@
 
         <!-- 读数册：核心计数 -->
         <section class="panel">
-          <div class="panel-header">
-            <h2 class="text-sm font-semibold text-ink">{{ t('admin.dashboard.quickActions') === '' ? '' : '' }}{{ t('admin.dashboard.apiKeys') }} · {{ t('admin.dashboard.accounts') }}</h2>
+          <div class="panel-header flex-wrap gap-2">
+            <h2 class="text-sm font-semibold text-ink">{{ t('admin.dashboard.apiKeys') }} · {{ t('admin.dashboard.accounts') }}</h2>
             <span class="font-read text-[0.6875rem] text-ink-faint">{{ t('common.total') }}</span>
           </div>
           <div class="grid grid-cols-2 divide-rule border-t-0 sm:grid-cols-4 sm:divide-x">
-            <div class="border-b border-rule p-3 sm:border-b-0">
+            <div class="border-b border-rule p-4 sm:border-b-0">
               <p class="stat-label">{{ t('admin.dashboard.apiKeys') }}</p>
               <p class="stat-value mt-1">{{ stats.total_api_keys }}</p>
               <p class="stat-trend stat-trend-up">{{ stats.active_api_keys }} {{ t('common.active') }}</p>
             </div>
-            <div class="border-b border-rule p-3 sm:border-b-0">
+            <div class="border-b border-rule p-4 sm:border-b-0">
               <p class="stat-label">{{ t('admin.dashboard.accounts') }}</p>
               <p class="stat-value mt-1">{{ stats.total_accounts }}</p>
               <p class="stat-trend">
@@ -49,12 +38,12 @@
                 </span>
               </p>
             </div>
-            <div class="border-b border-rule p-3 sm:border-b-0">
+            <div class="border-b border-rule p-4 sm:border-b-0">
               <p class="stat-label">{{ t('admin.dashboard.todayRequests') }}</p>
-              <p class="readout-display mt-1">{{ formatNumber(stats.today_requests) }}</p>
+              <p class="stat-value mt-1">{{ formatNumber(stats.today_requests) }}</p>
               <p class="stat-trend">{{ t('common.total') }} {{ formatNumber(stats.total_requests) }}</p>
             </div>
-            <div class="p-3">
+            <div class="p-4">
               <p class="stat-label">{{ t('admin.dashboard.users') }}</p>
               <p class="stat-value mt-1">+{{ stats.today_new_users }}</p>
               <p class="stat-trend">{{ t('common.total') }} {{ formatNumber(stats.total_users) }}</p>
@@ -64,14 +53,14 @@
 
         <!-- 读数册：用量与性能 -->
         <section class="panel">
-          <div class="panel-header">
+          <div class="panel-header flex-wrap gap-2">
             <h2 class="text-sm font-semibold text-ink">{{ t('admin.dashboard.todayTokens') }} · {{ t('admin.dashboard.performance') }}</h2>
             <span class="font-read text-[0.6875rem] text-ink-faint">
               {{ startDate }} → {{ endDate }}
             </span>
           </div>
           <div class="grid grid-cols-1 divide-rule sm:grid-cols-2 sm:divide-x lg:grid-cols-4">
-            <div class="border-b border-rule p-3 lg:border-b-0">
+            <div class="border-b border-rule p-4 lg:border-b-0">
               <p class="stat-label">{{ t('admin.dashboard.todayTokens') }}</p>
               <p class="stat-value mt-1">{{ formatTokens(stats.today_tokens) }}</p>
               <p v-if="usageAvailable('today')" class="stat-trend">
@@ -89,7 +78,7 @@
               </p>
               <p v-else class="stat-trend text-warning-700 dark:text-warning-300">{{ t('admin.dashboard.unavailable') }}</p>
             </div>
-            <div class="border-b border-rule p-3 lg:border-b-0">
+            <div class="border-b border-rule p-4 lg:border-b-0">
               <p class="stat-label">{{ t('admin.dashboard.totalTokens') }}</p>
               <p data-testid="total-tokens" class="stat-value mt-1">{{ formatTokens(stats.total_tokens) }}</p>
               <p v-if="usageAvailable('total')" class="stat-trend">
@@ -107,7 +96,7 @@
               </p>
               <p v-else class="stat-trend text-warning-700 dark:text-warning-300">{{ t('admin.dashboard.unavailable') }}</p>
             </div>
-            <div class="border-b border-rule p-3 lg:border-b-0">
+            <div class="border-b border-rule p-4 lg:border-b-0">
               <p class="stat-label">
                 {{ t('admin.dashboard.performance') }}
                 <span class="font-normal">· {{ t('admin.dashboard.performanceWindow') }}</span>
@@ -115,7 +104,7 @@
               <p class="stat-value mt-1">{{ formatTokens(stats.rpm) }}<span class="ml-1 font-read text-[11px] text-ink-faint">RPM</span></p>
               <p class="stat-trend">{{ formatTokens(stats.tpm) }} TPM</p>
             </div>
-            <div class="p-3">
+            <div class="p-4">
               <p class="stat-label">{{ t('admin.dashboard.avgResponse') }}</p>
               <p class="stat-value mt-1">{{ formatDuration(stats.average_duration_ms) }}</p>
               <p class="stat-trend">
@@ -125,38 +114,27 @@
           </div>
         </section>
 
-        <!-- 快捷入口：文字按钮，不是彩色卡片 -->
+        <!-- 图表 -->
         <section class="panel">
-          <div class="panel-header">
-            <h2 class="text-sm font-semibold text-ink">{{ t('admin.dashboard.quickActions') }}</h2>
-          </div>
-          <div class="flex flex-wrap gap-2 px-4 py-3 sm:px-5">
-            <button v-if="canUseBatchImage" type="button" class="btn btn-secondary" @click="router.push('/batch-image')">
-              <Icon name="sparkles" size="sm" />
-              {{ t('admin.dashboard.batchImage') }}
-            </button>
-            <button type="button" class="btn btn-secondary" @click="router.push('/admin/groups')">
-              <Icon name="grid" size="sm" />
-              {{ t('admin.dashboard.groupPricing') }}
-            </button>
-          </div>
-        </section>
-
-        <!-- 图表：外框 1px 痕量线，无投影 -->
-        <section class="panel">
-          <div class="panel-header">
+          <div class="panel-header flex-wrap gap-2">
             <h2 class="text-sm font-semibold text-ink">{{ t('admin.dashboard.timeRange') }}</h2>
-            <div class="flex flex-wrap items-center gap-2">
+            <div class="dashboard-filters flex flex-wrap items-stretch gap-2">
               <DateRangePicker
                 v-model:start-date="startDate"
                 v-model:end-date="endDate"
                 @change="onDateRangeChange"
               />
-              <button @click="loadDashboardStats" :disabled="chartsLoading" class="btn btn-secondary btn-sm">
-                {{ t('common.refresh') }}
-              </button>
-              <div class="w-28">
-                <Select v-model="granularity" :options="granularityOptions" @change="loadChartData" />
+              <div class="flex gap-2">
+                <Select
+                  v-model="granularity"
+                  class="w-28"
+                  :aria-label="t('admin.dashboard.granularity')"
+                  :options="granularityOptions"
+                  @change="loadChartData"
+                />
+                <button @click="loadDashboardStats" :disabled="chartsLoading" class="btn btn-secondary">
+                  {{ t('common.refresh') }}
+                </button>
               </div>
             </div>
           </div>
@@ -165,7 +143,7 @@
             class="px-4 py-3 text-sm text-warning-700 dark:text-warning-300">
             {{ t('admin.dashboard.chartsUnavailable') }}
           </div>
-          <div v-else class="grid grid-cols-1 gap-4 border-t border-rule p-4 sm:p-5 lg:grid-cols-2">
+          <div v-else class="grid grid-cols-1 gap-4 border-t border-rule p-4 sm:p-5 xl:grid-cols-2">
             <ModelDistributionChart
               :model-stats="modelStats"
               :enable-ranking-view="true"
@@ -186,7 +164,7 @@
 
         <!-- 用户用量趋势 -->
         <section class="panel">
-          <div class="panel-header">
+          <div class="panel-header flex-wrap gap-2">
             <h2 class="text-sm font-semibold text-ink">
               {{ t('admin.dashboard.recentUsage') }}<span class="ml-1 font-read text-[11px] text-ink-faint">Top 12</span>
             </h2>
@@ -213,6 +191,10 @@
           </div>
         </section>
       </template>
+      <div v-else role="alert" class="panel flex flex-wrap items-center justify-between gap-3 p-5">
+        {{ t('admin.dashboard.failedToLoad') }}
+        <button type="button" class="btn btn-secondary" @click="loadDashboardStats">{{ t('common.refresh') }}</button>
+      </div>
     </div>
   </AppLayout>
 </template>
@@ -236,12 +218,10 @@ import type {
 } from '@/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
-import Icon from '@/components/icons/Icon.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import Select from '@/components/common/Select.vue'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
-import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 import { withAlpha } from '@/styles/chartPalette'
 import { useChartTheme } from '@/features/chart-theme/useChartTheme'
 
@@ -270,9 +250,8 @@ ChartJS.register(
 
 const appStore = useAppStore()
 const router = useRouter()
-const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
 const stats = ref<DashboardStats | null>(null)
-const loading = ref(false)
+const loading = ref(true)
 const chartsLoading = ref(false)
 const chartsUnavailable = ref(false)
 const hasPartialUsage = computed(() => chartsUnavailable.value || Object.values(stats.value?.usage_availability ?? {}).some(available => !available))
@@ -546,7 +525,7 @@ const loadDashboardSnapshot = async (includeStats: boolean) => {
   } catch (error) {
     if (currentSeq !== chartLoadSeq) return
     chartsUnavailable.value = true
-    appStore.showError(t('admin.dashboard.failedToLoad'))
+    if (stats.value) appStore.showError(t('admin.dashboard.failedToLoad'))
     console.error('Error loading dashboard snapshot:', error)
   } finally {
     if (currentSeq === chartLoadSeq) {
@@ -630,10 +609,13 @@ const loadChartData = async () => {
 }
 
 onMounted(() => {
-  void refreshBatchImageAccess()
   loadDashboardStats()
 })
 </script>
 
 <style scoped>
+.dashboard-filters :deep(.date-picker-trigger),
+.dashboard-filters :deep(.select-trigger) {
+  @apply h-11 md:h-10;
+}
 </style>

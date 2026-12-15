@@ -5,6 +5,9 @@ export default {
   },
   // Home Page
   home: {
+    productFeatures: '产品功能',
+    viewModels: '查看支持的模型',
+    onPage: '本页导航',
     viewOnGithub: '在 GitHub 上查看',
     viewDocs: '查看文档',
     docs: '文档',
@@ -15,8 +18,8 @@ export default {
     getStarted: '立即开始',
     goToDashboard: '进入控制台',
     // 新增：面向用户的价值主张
-    heroSubtitle: '一个密钥，畅用多个 AI 模型',
-    heroDescription: '无需管理多个订阅账号，一站式接入 Claude、GPT、Gemini 等主流 AI 服务',
+    heroSubtitle: '一个密钥，\n畅用多个 AI 模型',
+    heroDescription: '通过统一的 API 接入 Claude、GPT 和 Gemini，集中管理密钥、调用记录与费用。',
     tags: {
       subscriptionToApi: '订阅转 API',
       stickySession: '会话保持',
@@ -50,12 +53,12 @@ export default {
       subtitle: '简单三步，开始省心使用 AI'
     },
     features: {
-      unifiedGateway: '一键接入',
-      unifiedGatewayDesc: '获取一个 API 密钥，即可调用所有已接入的 AI 模型，无需分别申请。',
-      multiAccount: '稳定可靠',
-      multiAccountDesc: '智能调度多个上游账号，自动切换和负载均衡，告别频繁报错。',
-      balanceQuota: '用多少付多少',
-      balanceQuotaDesc: '按实际使用量计费，支持设置配额上限，团队用量一目了然。'
+      unifiedGateway: '统一接入',
+      unifiedGatewayDesc: '使用同一套 API 调用分组内可用的模型。',
+      multiAccount: '账号调度',
+      multiAccountDesc: '按分组和可用额度分配请求，在多个上游账号之间分担负载。',
+      balanceQuota: '用量与费用',
+      balanceQuotaDesc: '按模型查看调用明细与费用，为密钥设置用量上限。'
     },
     // 优势对比
     comparison: {
@@ -94,8 +97,8 @@ export default {
       }
     },
     providers: {
-      title: '上游端口',
-      description: '已接上线的四个方向',
+      title: '支持的模型',
+      description: '可用范围以账号分组为准',
       supported: '已接入',
       soon: '未接入',
       claude: 'Claude',
@@ -106,28 +109,28 @@ export default {
     },
     // 配线图 hero：把一次请求在图上的走向画出来
     patch: {
-      title: '一次请求在图上的走向',
+      title: '请求流程',
       baseUrl: '接口地址',
       version: '版本',
-      upstreamHint: '四路上游账号池，任一可用即接通',
+      upstreamHint: '可用平台取决于您的账号分组。',
       gate: '判定',
-      gateHint: '读密钥与分组，按模型定价决定放不放行；缺价直接拒绝，不按零价兜底',
+      gateHint: '验证 API 密钥、分组权限和模型定价。',
       route: '转发',
-      routeHint: '选一条可用线路发出；失败换下一条，会话保持不打断上下文',
+      routeHint: '根据模型、可用额度和负载选择上游账号。',
       ledger: '落账',
-      ledgerHint: '按实际用量结算，写进余额与用量明细，每次调用都能对账',
+      ledgerHint: '按实际用量结算，记录每次调用的费用。',
       failover: '断线换路',
-      failoverHint: '主线路失败时自动接通备用账号，请求不中断',
+      failoverHint: '线路异常时，按调度策略尝试其他可用账号。',
       noRpmCap: '未设上限',
-      statusLive: '线路通电',
-      statusSignedOut: '未接线',
+      statusLive: '已登录',
+      statusSignedOut: '未登录',
       statusDisabled: '账号已停用',
       statusNoBalance: '余额为零',
-      footnote: '图上每个节点的读数取你自己账户的实时值；未登录时画一道横线，不编造数字。'
+      footnote: '登录后可查看并发上限、请求速率限制与余额。'
     },
     // 环节说明：读数册
     spec: {
-      title: '这张图纸承担的三件事',
+      title: '探索平台功能',
       meta: '按调用顺序排列',
       columnIndex: '序号',
       columnStage: '环节',
@@ -136,8 +139,8 @@ export default {
     // CTA 区块
     cta: {
       title: '准备好开始了吗？',
-      description: '注册即可获得免费试用额度，体验一站式 AI 服务',
-      button: '免费注册'
+      description: '创建账号，开始使用 API。',
+      button: '注册账号'
     },
     footer: {
       allRightsReserved: '保留所有权利。'

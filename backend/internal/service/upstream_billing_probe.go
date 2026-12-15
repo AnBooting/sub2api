@@ -882,6 +882,49 @@ func parseUpstreamBillingProbeResponse(body []byte) (map[string]any, error) {
 	return data, nil
 }
 
+func freshUpstreamBillingData(account *Account, now time.Time) map[string]any {
+	if !isUpstreamBillingProbeAccount(account) {
+		return nil
+	}
+	snapshot := decodeUpstreamBillingProbeSnapshot(account.Extra)
+	if snapshot == nil || (snapshot.Status != UpstreamBillingProbeStatusOK && snapshot.Status != UpstreamBillingProbeStatusFailed) ||
+		snapshot.ReceivedAt == nil || snapshot.ReceivedAt.IsZero() {
+		return nil
+	}
+	receivedAt := *snapshot.ReceivedAt
+	freshUntil := snapshot.FreshUntil
+	if freshUntil == nil && snapshot.Status == UpstreamBillingProbeStatusOK {
+		interval := snapshot.NextProbeAt.Sub(receivedAt)
+		if interval > 0 {
+			freshUntil = probeTimePtr(receivedAt.Add(2 * interval))
+		}
+	}
+	if freshUntil == nil || !freshUntil.After(receivedAt) || now.Before(receivedAt) || now.After(*freshUntil) {
+		return nil
+	}
+	return snapshot.Data
+}
+
+// Token 采购倍率按请求时刻冻结。手动账号、独立媒体计价和过期报价使用账号基准。
+func (a *Account) purchaseRateAt(mode string, at time.Time) float64 {
+	base := a.BillingRateMultiplier()
+	if mode != string(BillingModeToken) || !upstreamBillingRateSyncEnabled(a) {
+		return base
+	}
+	data := freshUpstreamBillingData(a, at)
+	if _, ok := upstreamBillingProbeSyncRate(data); !ok {
+		return base
+	}
+	effective, ok := upstreamBillingRateAt(data, at)
+	if !ok {
+		return base
+	}
+	if rate, valid := normalizedUpstreamRate(effective); valid {
+		return rate
+	}
+	return base
+}
+
 func upstreamBillingRateAt(data map[string]any, now time.Time) (float64, bool) {
 	if scope, _ := data["billing_scope"].(string); scope != "token" {
 		return 0, false
@@ -922,7 +965,14 @@ func upstreamBillingRateAt(data map[string]any, now time.Time) (float64, bool) {
 // still records an OK snapshot carrying the raw declaration for display.
 func upstreamBillingProbeSyncRate(data map[string]any) (float64, bool) {
 	value, ok := resolveAccountExtraNumber(data, "resolved_rate_multiplier")
-	if !ok || math.IsNaN(value) || math.IsInf(value, 0) {
+	if !ok {
+		return 0, false
+	}
+	return normalizedUpstreamRate(value)
+}
+
+func normalizedUpstreamRate(value float64) (float64, bool) {
+	if math.IsNaN(value) || math.IsInf(value, 0) {
 		return 0, false
 	}
 	rounded := math.Round(value*upstreamBillingProbeAccountRateScale) / upstreamBillingProbeAccountRateScale

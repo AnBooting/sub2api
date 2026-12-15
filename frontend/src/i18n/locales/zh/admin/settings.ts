@@ -2,6 +2,18 @@ export default {
     settings: {
 	  pricing: {
 	    calendarYears: '日历覆盖年份',
+      peakScope: {
+        title: 'DeepSeek 官方峰谷计费',
+        range: '生效范围',
+        official: '仅默认价卡（原规则）',
+        off: '关闭',
+        all: '所有分组中的 DeepSeek 模型',
+        selected: '指定渠道（可多选）',
+        loading: '正在加载渠道…',
+        empty: '暂无可选渠道',
+        hint: '所有分组（含混合分组）或指定渠道启用后，DeepSeek 的渠道和分组手填单价作为谷价，高峰按 2 倍计费，不叠加渠道自定义分时。关闭或未选中时，保留渠道自定义分时。',
+        save: '保存峰谷设置'
+      },
       deepseekPeriod: {
         title: 'DeepSeek 官方峰谷',
         current: '当前档位',
@@ -122,10 +134,10 @@ export default {
         },
         riskControl: {
           title: '风控中心',
-          description: '启用内容审计菜单和全端点请求审核入口。默认关闭。',
+          description: '控制网关是否执行内容审计，默认关闭。',
           configureLink: '前往 风控中心 配置内容审计',
           enabled: '启用风控中心',
-          enabledHint: '关闭后管理员侧边栏入口隐藏，网关内容审计不会执行。',
+          enabledHint: '关闭后，管理员仍可在「安全审计」中查看记录和管理配置。',
           cyberSessionBlock: 'cyber 会话自动屏蔽',
           cyberSessionBlockHint: '开启后,被上游网络安全策略(cyber_policy)拦截的会话将在 TTL 内被本地屏蔽,不再发往上游。仅屏蔽该会话,不影响同 Key 其他会话。',
           riskControlUserAllowlist: '风控白名单',

@@ -7,9 +7,9 @@
 import { apiClient } from './client'
 import type { UserPricingInterval, UserSupportedModelPricing } from './channels'
 
-/** 官方参考价（USD per token，与计费目录同源；字段缺失 = 目录未覆盖）。 */
+/** 官方参考价（按原币种每 Token，与计费目录同源；字段缺失 = 目录未覆盖）。 */
 export interface PlazaOfficialPricing {
-	 currency?: 'USD' | 'CNY'
+  currency?: 'USD' | 'CNY'
   input_price: number | null
   output_price: number | null
   /** 5m 缓存写入（= LiteLLM cache_creation）。 */
@@ -45,6 +45,7 @@ export interface PlazaTimePricing {
 }
 
 export interface PlazaModel {
+  deepseek_pricing_state?: import('@/components/user/deepseekPricingState').DeepSeekPricingState
   name: string
   platform: string
   /** 实收口径的展示定价：档位可提供绝对单价或相对基础价倍率；均为标准时段价。 */
@@ -83,6 +84,7 @@ export interface ModelPlazaGroup {
 }
 
 export interface ModelPlazaResponse {
+  reference_models?: PlazaModel[]
   /** 管理员配置的全局价格说明（Markdown）。 */
   description: string
   groups: ModelPlazaGroup[]

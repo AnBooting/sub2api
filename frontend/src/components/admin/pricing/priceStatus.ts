@@ -104,7 +104,7 @@ export function ruleHasAnyPrice(rule: ChannelModelPricing): boolean {
 
 /** 该模型有没有官方内置价（价卡快照可用即视为有）。 */
 export function builtinPriceAvailable(snapshot?: ModelDefaultPricing): boolean {
-  return usablePriceSnapshot(snapshot)
+  return snapshot?.native_cny === true || usablePriceSnapshot(snapshot)
 }
 
 /**

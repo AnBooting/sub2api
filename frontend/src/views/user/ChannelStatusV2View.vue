@@ -1,18 +1,22 @@
 <template>
   <AppLayout>
-   <div class="space-y-6 pb-12">
+   <div class="space-y-4 pb-12">
    <!-- Ops-style elevated shell: title toolbar + filters (mirrors OpsDashboardHeader) -->
    <section
-   class="card sticky top-0 z-20 p-0"
+   class="card relative z-20 p-0"
    >
    <header class="page-header mb-0 flex flex-wrap items-start justify-between gap-4 border-b border-rule px-5 py-4 dark:border-rule sm:px-6">
    <div class="min-w-0">
    <h1 class="page-title flex items-center gap-2 text-ink">
-   <span class="inline-flex h-8 w-8 items-center justify-center bg-primary-50 text-primary-600 dark:bg-primary-900/30 dark:text-primary-400">
-   <Icon name="chart" size="sm" />
-   </span>
    {{ t('channelMonitorV2.title') }}
    </h1>
+   <div v-if="trendView === 'detail' && matrix" class="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm font-medium">
+     <span v-for="item in summary" :key="item.state" :class="item.color">
+       {{ item.count }} {{ t(`channelMonitorV2.detail.${item.state}`) }}
+     </span>
+   </div>
+   </div>
+   <div class="flex flex-wrap items-center gap-3">
    <div class="page-description mt-1.5 flex flex-wrap items-center gap-2 text-xs text-ink-soft dark:text-ink-faint">
    <span class="relative flex h-2 w-2 shrink-0">
    <span
@@ -42,7 +46,6 @@
    {{ t('channelMonitorV2.bootstrap.progress', { percent: bootstrapPercent }) }}
    </span>
    </div>
-   </div>
    <button
    class="btn btn-secondary btn-icon flex h-8 w-8 items-center justify-center rounded-lg bg-paper-inset text-ink-soft hover:bg-rule dark:bg-paper-inset dark:text-ink-faint dark:hover:bg-dark-600"
    type="button"
@@ -52,6 +55,7 @@
    >
    <Icon name="refresh" size="sm" :class="loading ? 'animate-spin' : ''" />
    </button>
+   </div>
    </header>
 
    <!-- First-upgrade silent backfill: show until 30d product window is covered -->
@@ -90,8 +94,9 @@
    </div>
 
    <!-- Single compact toolbar row: range · filters · view controls -->
-   <div class="monitor-toolbar flex flex-nowrap items-center gap-1.5 overflow-x-auto px-4 py-3 sm:gap-2 sm:px-5">
+   <div class="monitor-toolbar flex flex-wrap items-center gap-1.5 px-4 py-3 sm:gap-2 sm:px-5">
    <div
+   v-if="trendView !== 'detail'"
    class="tabs inline-flex shrink-0"
    role="group"
    :aria-label="t('channelMonitorV2.timeRange')"
@@ -108,8 +113,49 @@
    </button>
    </div>
 
-   <span class="mx-0.5 hidden h-5 w-px shrink-0 bg-rule dark:bg-paper-inset sm:block" aria-hidden="true"></span>
+   <span v-if="trendView !== 'detail'" class="mx-0.5 hidden h-5 w-px shrink-0 bg-rule dark:bg-paper-inset sm:block" aria-hidden="true"></span>
 
+   <div
+   class="tabs inline-flex shrink-0"
+   role="group"
+   :aria-label="t('channelMonitorV2.trendView.label')"
+   >
+   <button
+   v-for="view in views"
+   :key="view"
+   type="button"
+   class="tab !px-2 !py-1 text-xs"
+   :class="trendView === view ? 'tab-active' : ''"
+   :aria-pressed="trendView === view"
+   @click="trendView = view"
+   >
+   {{ t('channelMonitorV2.trendView.' + view) }}
+   </button>
+   </div>
+
+   <div
+   v-if="trendView === 'pulse'"
+   class="tabs inline-flex shrink-0"
+   role="group"
+   :aria-label="t('channelMonitorV2.healthMode.label')"
+   >
+   <button
+   v-for="option in healthModeOptions"
+   :key="option.value"
+   type="button"
+   class="tab !px-2 !py-1 text-xs"
+   :class="healthMode === option.value ? 'tab-active' : ''"
+   @click="healthMode = option.value"
+   >
+   {{ option.label }}
+   </button>
+   </div>
+   <button type="button" class="btn btn-ghost btn-sm ml-auto" :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
+     <Icon name="filter" size="sm" />{{ t('channelMonitorV2.detail.filters') }}
+     <span v-if="hasDimensionFilter" class="h-2 w-2 rounded-full bg-signal"></span>
+   </button>
+   </div>
+   <div v-if="filtersOpen" class="flex flex-wrap items-center gap-2 border-t border-rule px-4 py-3 sm:px-5">
    <FilterMultiSelect
    v-model="filter.platforms"
    compact
@@ -150,54 +196,14 @@
    class="monitor-toolbar-select w-[7.5rem] shrink-0 sm:w-[8.5rem]"
    />
 
-   <div
-   class="tabs inline-flex shrink-0"
-   role="group"
-   :aria-label="t('channelMonitorV2.trendView.label')"
-   >
-   <button
-   type="button"
-   class="tab !px-2 !py-1 text-xs"
-   :class="trendView === 'pulse' ? 'tab-active' : ''"
-   @click="trendView = 'pulse'"
-   >
-   {{ t('channelMonitorV2.trendView.pulse') }}
-   </button>
-   <button
-   type="button"
-   class="tab !px-2 !py-1 text-xs"
-   :class="trendView === 'line' ? 'tab-active' : ''"
-   @click="trendView = 'line'"
-   >
-   {{ t('channelMonitorV2.trendView.line') }}
-   </button>
-   </div>
-
-   <div
-   v-if="trendView === 'pulse'"
-   class="tabs inline-flex shrink-0"
-   role="group"
-   :aria-label="t('channelMonitorV2.healthMode.label')"
-   >
-   <button
-   v-for="option in healthModeOptions"
-   :key="option.value"
-   type="button"
-   class="tab !px-2 !py-1 text-xs"
-   :class="healthMode === option.value ? 'tab-active' : ''"
-   @click="healthMode = option.value"
-   >
-   {{ option.label }}
-   </button>
-   </div>
    </div>
    </section>
 
-   <!-- Overview KPI: success · TTFT · tokens/s(optional) · cache · (+ RPM when throughput visible) -->
+   <!-- Output speed uses request duration; fleet throughput is optional. -->
    <section
-   v-if="snapshot"
+   v-if="snapshot && trendView !== 'detail'"
    class="grid grid-cols-2 gap-3 sm:grid-cols-3"
-   :class="showThroughput ? 'xl:grid-cols-5' : 'xl:grid-cols-4'"
+   :class="showThroughput ? 'xl:grid-cols-6' : 'xl:grid-cols-4'"
    :aria-label="t('channelMonitorV2.summaryAria')"
    >
    <MetricCell
@@ -214,6 +220,11 @@
    :state="ttftCellState(snapshot.health.ttft, snapshot.metrics.ttft)"
    />
    <MetricCell
+   :label="t('channelMonitorV2.metrics.outputSpeed')"
+   :value="snapshot.metrics.output_tps == null ? '—' : formatOutputSpeed(snapshot.metrics.output_tps)"
+   :detail="t('channelMonitorV2.metrics.outputSpeedDetail')"
+   />
+   <MetricCell
    v-if="showThroughput"
    :label="t('channelMonitorV2.metrics.tps')"
    :value="formatTps(snapshot.metrics.tpm)"
@@ -222,7 +233,7 @@
    />
    <MetricCell
    :label="t('channelMonitorV2.metrics.cacheRate')"
-   :value="formatPercent(snapshot.metrics.cache_rate)"
+   :value="snapshot.metrics.cache_rate_available ? formatPercent(snapshot.metrics.cache_rate) : '—'"
    :detail="t('channelMonitorV2.metrics.cacheDetail')"
    :state="snapshot.health.cache || snapshot.health.overall"
    />
@@ -235,21 +246,26 @@
    />
    </section>
    <section
-   v-else-if="loading"
+   v-else-if="loading && trendView !== 'detail'"
    class="grid grid-cols-2 gap-3 sm:grid-cols-3"
-   :class="showThroughput ? 'xl:grid-cols-5' : 'xl:grid-cols-4'"
+   :class="showThroughput ? 'xl:grid-cols-6' : 'xl:grid-cols-4'"
    aria-hidden="true"
    >
    <div
-   v-for="i in (showThroughput ? 5 : 4)"
+   v-for="i in (showThroughput ? 6 : 4)"
    :key="i"
    class="h-24 animate-pulse rounded-md bg-paper-inset"
    />
    </section>
 
    <div class="relative min-h-[320px]">
+   <MonitorDetail v-if="trendView === 'detail' && matrix" :rows="matrixRows" :coverage="matrix.coverage" :group-by="matrix.group_by">
+     <select v-model="filter.range" :aria-label="t('channelMonitorV2.timeRange')" class="rounded-md border border-rule bg-surface px-3 py-1.5 text-sm font-medium text-ink">
+       <option v-for="option in ranges" :key="option.value" :value="option.value">{{ t('channelMonitorV2.detail.range.' + option.value) }}</option>
+     </select>
+   </MonitorDetail>
    <MonitorTrendChart
-   v-if="trendView === 'line'"
+   v-else-if="trendView === 'line'"
    :trend="snapshot?.trend || []"
    :coverage="snapshot?.coverage || null"
    :loading="loading && !snapshot"
@@ -326,7 +342,7 @@
    <small class="text-xs text-ink-faint">{{ latencyDetail(row.metrics.ttft) }}</small>
    </td>
    <td v-if="showThroughput" :title="exactTps(row.metrics.tpm)">{{ formatTps(row.metrics.tpm) }}</td>
-   <td>{{ formatPercent(row.metrics.cache_rate) }}</td>
+   <td>{{ row.metrics.cache_rate_available ? formatPercent(row.metrics.cache_rate) : '—' }}</td>
    <td v-if="showThroughput">{{ formatRate(row.metrics.rpm) }}</td>
    </tr>
    </tbody>
@@ -425,7 +441,7 @@
    <small class="text-xs text-ink-faint">{{ latencyDetail(row.metrics.ttft) }}</small>
    </td>
    <td v-if="showThroughput" :title="exactTps(row.metrics.tpm)">{{ formatTps(row.metrics.tpm) }}</td>
-   <td>{{ formatPercent(row.metrics.cache_rate) }}</td>
+   <td>{{ row.metrics.cache_rate_available ? formatPercent(row.metrics.cache_rate) : '—' }}</td>
    <td v-if="showThroughput">{{ formatRate(row.metrics.rpm) }}</td>
    </tr>
    </tbody>
@@ -466,6 +482,7 @@ import Select from '@/components/common/Select.vue'
 import FilterMultiSelect from '@/features/channel-monitor-v2/FilterMultiSelect.vue'
 import MetricCell from '@/features/channel-monitor-v2/MetricCell.vue'
 import MonitorRankBadge from '@/features/channel-monitor-v2/MonitorRankBadge.vue'
+import MonitorDetail from '@/features/channel-monitor-v2/MonitorDetail.vue'
 import MonitorTrendChart from '@/features/channel-monitor-v2/MonitorTrendChart.vue'
 import RelayPulseMatrix from '@/features/channel-monitor-v2/RelayPulseMatrix.vue'
 import { useAuthStore } from '@/stores/auth'
@@ -491,6 +508,7 @@ import {
   formatLatencyPrivacy,
   formatMonitorMs,
   formatMonitorPercent,
+  formatOutputSpeed,
   formatMonitorThroughput,
   formatMonitorTokensPerSecond,
   tokensPerSecondFromTpm,
@@ -501,7 +519,8 @@ import {
 
 type Tab = 'models' | 'errors' | 'users'
 type HealthMode = 'overall' | 'success' | 'ttft' | 'cache'
-type TrendView = 'pulse' | 'line'
+const views = ['detail', 'pulse', 'line'] as const
+type TrendView = typeof views[number]
 
 const route = useRoute()
 const router = useRouter()
@@ -567,6 +586,7 @@ let controller: AbortController | null = null
 let sequence = 0
 let autoRefreshTimer: number | null = null
 
+const filtersOpen = ref(false)
 const hasDimensionFilter = computed(
   () => filter.value.platforms.length + filter.value.groupIds.length + filter.value.models.length > 0
 )
@@ -659,11 +679,22 @@ const matrixRows = computed(() => {
   return items
 })
 
+const summary = computed(() => {
+  const counts = { healthy: 0, warning: 0, critical: 0, unknown: 0 }
+  for (const row of matrixRows.value) counts[row.health.overall]++
+  return [
+    { state: 'healthy', count: counts.healthy, color: 'text-success-700 dark:text-success-400' },
+    { state: 'warning', count: counts.warning, color: 'text-warning-700 dark:text-warning-400' },
+    { state: 'critical', count: counts.critical, color: 'text-danger-700 dark:text-danger-400' },
+    { state: 'unknown', count: counts.unknown, color: 'text-ink-soft' },
+  ].filter(item => item.count > 0)
+})
+
 function csv(value: unknown) {
   return typeof value === 'string' ? value.split(',').filter(Boolean) : []
 }
 function parseRange(value: unknown): MonitorRange {
-  return ['90m', '24h', '7d', '30d'].includes(String(value)) ? (value as MonitorRange) : '90m'
+  return ['90m', '24h', '7d', '30d'].includes(String(value)) ? (value as MonitorRange) : '24h'
 }
 function parseMatrixGroupBy(value: unknown): MonitorMatrixGroupBy {
   const allowed: MonitorMatrixGroupBy[] = [
@@ -685,7 +716,7 @@ function parseHealthMode(value: unknown): HealthMode {
   return allowed.includes(value as HealthMode) ? (value as HealthMode) : 'overall'
 }
 function parseTrendView(value: unknown): TrendView {
-  return value === 'line' ? 'line' : 'pulse'
+  return value === 'line' || value === 'pulse' ? value : 'detail'
 }
 function syncQuery() {
   void router.replace({
@@ -696,7 +727,7 @@ function syncQuery() {
    model: filter.value.models.join(',') || undefined,
    group_by: matrixGroupBy.value,
    health_mode: healthMode.value,
-   trend_view: trendView.value === 'line' ? 'line' : undefined,
+   trend_view: trendView.value === 'detail' ? undefined : trendView.value,
    tab: activeTab.value,
    },
   })

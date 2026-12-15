@@ -1096,7 +1096,7 @@ pricing:
   # 关闭后启动、定时、哈希校验和手动更新均不联网；已缓存价格继续计费。
   remote_enabled: true
   # 国模采用数据源的原始人民币价，¥1/$1 均扣 1 额度，不换汇。
-  native_cny_enabled: false
+  native_cny_enabled: true
   native_cny_url: "https://basellm.github.io/llm-metadata/api/all.json"
   native_cny_supplement_url: "https://raw.githubusercontent.com/szp2005/llm-prices-cn/main/prices.json"
   # URL to fetch model pricing data (default: model-price-repo main branch)

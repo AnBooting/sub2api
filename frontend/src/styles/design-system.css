@@ -87,17 +87,17 @@
   --c-graphite-950: 18 16 14;
 
   /* 信号 / signal：克莱因钴蓝偏冷，作为唯一「通电」色，压得住暖纸。 */
-  --c-cobalt-50: 240 243 252;
-  --c-cobalt-100: 224 230 249;
-  --c-cobalt-200: 196 208 243;
-  --c-cobalt-300: 158 177 233;
-  --c-cobalt-400: 115 140 219;
-  --c-cobalt-500: 74 100 195;
-  --c-cobalt-600: 56 78 168;
-  --c-cobalt-700: 44 61 135;
-  --c-cobalt-800: 36 49 106;
-  --c-cobalt-900: 28 38 78;
-  --c-cobalt-950: 17 23 49;
+  --c-cobalt-50: 239 246 252;
+  --c-cobalt-100: 222 236 249;
+  --c-cobalt-200: 184 219 249;
+  --c-cobalt-300: 124 192 247;
+  --c-cobalt-400: 52 151 223;
+  --c-cobalt-500: 0 114 198;
+  --c-cobalt-600: 0 98 173;
+  --c-cobalt-700: 0 83 149;
+  --c-cobalt-800: 0 65 120;
+  --c-cobalt-900: 0 48 88;
+  --c-cobalt-950: 7 33 57;
 
   /* 断线 / oxide：铁锈红，暖调，和纸同族。 */
   --c-oxide-50: 253 244 240;
@@ -232,19 +232,26 @@
   --c-azure-950: 19 30 40;
 
   /* 语义表面（随明暗模式切换） */
-  --paper: 251 249 246;
-  --paper-inset: 246 242 237;
-  --surface: 255 253 250;
-  --surface-raised: 255 254 252;
-  --ink: 22 20 18;
+  --gateway-navy: 2 35 64;
+  --gateway-ice: 185 226 250;
+  --gateway-white: 255 255 255;
+  --gateway-mist: 242 249 253;
+  --gateway-card: 1rem;
+  --gateway-button: 0.5rem;
+  --gateway-shadow: 0 2px 5px rgb(0 35 70 / 0.13), 0 0 1px rgb(0 35 70 / 0.22);
+  --paper: 245 246 248;
+  --paper-inset: 237 240 244;
+  --surface: 255 255 255;
+  --surface-raised: 255 255 255;
+  --ink: 32 35 39;
   /* 墨的深浅必须过 WCAG AA：浅墨压在暖纸上极易掉到 3:1（实测过 3.01）。
    * ink-soft 用于正文次级，ink-faint 用于标签/表头 —— 后者是 4.9:1 的下限位置。 */
-  --ink-soft: 92 85 77;
-  --ink-faint: 112 104 93;
-  --rule: 237 231 223;
-  --rule-strong: 224 216 205;
-  --signal: 74 100 195;
-  --signal-ink: 255 253 250;
+  --ink-soft: 71 79 89;
+  --ink-faint: 94 104 116;
+  --rule: 224 228 234;
+  --rule-strong: 194 201 211;
+  --signal: var(--c-cobalt-500);
+  --signal-ink: 255 255 255;
   /* 「压在强色上的字」：信号色、危险色、成功色的底色都用它。
    * 与 white 分开，是因为 bg-white 要跟随纸面（深色下是深纸），
    * 而 text-white 需要永远亮 —— 一个令牌不能同时服务这两个意图。 */
@@ -267,20 +274,17 @@
   --ease-settle: cubic-bezier(0.16, 0.84, 0.24, 1);
 
   /* 字族与字距 */
-  --font-ui: 'Archivo', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC',
+  --font-ui: 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', 'Noto Sans SC',
     system-ui, sans-serif;
-  /* 中文衬线回落：Newsreader 只有 latin 字形，中文必须显式给字体栈，
-   * 否则 Windows 会掉到 Georgia 与宋体的奇怪混排，甚至落成无衬线。
-   * 顺序：macOS 宋体 → 思源宋体 → 思源宋体(Noto) → Windows 宋体 → 通用衬线。
-   * 这些是系统字，刻意不自托管：中文字体动辄数 MB，收益远低于代价（见 01-token-contract §9）。 */
-  --font-display: 'Newsreader', 'Songti SC', 'STSong', 'Source Han Serif SC', 'Noto Serif SC', 'SimSun', Georgia, serif;
+  --font-display: var(--font-ui);
   --font-read: 'Archivo', ui-monospace, 'SFMono-Regular', Menlo, Consolas, monospace;
-  --track-title: -0.018em;
-  --track-label: 0.045em;
-  --track-display: -0.028em;
+  --track-title: 0;
+  --track-label: 0;
+  --track-display: 0;
 }
 
 .dark {
+  --gateway-mist: 13 28 44;
   --paper: 18 16 14;
   --paper-inset: 28 25 22;
   --surface: 28 25 22;

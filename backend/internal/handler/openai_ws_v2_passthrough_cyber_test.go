@@ -31,6 +31,11 @@ type openAIWSPassthroughHandlerHarness struct {
 
 func newOpenAIWSPassthroughHandlerHarness(t *testing.T, upstreamURL string, settings ...map[string]string) *openAIWSPassthroughHandlerHarness {
 	t.Helper()
+	return newCyberGatewayHarness(t, upstreamURL, &service.APIKeyService{}, settings...)
+}
+
+func newCyberGatewayHarness(t *testing.T, upstreamURL string, keys *service.APIKeyService, settings ...map[string]string) *openAIWSPassthroughHandlerHarness {
+	t.Helper()
 	gatewayCache := testutil.NewRedisGatewayCache(t)
 
 	settingRepo := &contentModerationHandlerSettingRepo{values: map[string]string{
@@ -97,7 +102,7 @@ func newOpenAIWSPassthroughHandlerHarness(t *testing.T, upstreamURL string, sett
 	h := &OpenAIGatewayHandler{
 		gatewayService:           gatewaySvc,
 		billingCacheService:      billingCacheSvc,
-		apiKeyService:            &service.APIKeyService{},
+		apiKeyService:            keys,
 		contentModerationService: moderationSvc,
 		concurrencyHelper:        NewConcurrencyHelper(service.NewConcurrencyService(concurrencyCache), SSEPingFormatNone, time.Second),
 	}

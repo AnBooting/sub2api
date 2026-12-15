@@ -2358,7 +2358,7 @@ func setDefaults() {
 	viper.SetDefault("pricing.hash_url", "https://raw.githubusercontent.com/Wei-Shaw/model-price-repo/main/model_prices_and_context_window.sha256")
 	viper.SetDefault("pricing.data_dir", "./data")
 	viper.SetDefault("pricing.remote_enabled", true)
-	viper.SetDefault("pricing.native_cny_enabled", false)
+	viper.SetDefault("pricing.native_cny_enabled", true)
 	viper.SetDefault("pricing.native_cny_url", "https://basellm.github.io/llm-metadata/api/all.json")
 	viper.SetDefault("pricing.native_cny_supplement_url", "https://raw.githubusercontent.com/szp2005/llm-prices-cn/main/prices.json")
 	viper.SetDefault("pricing.fallback_file", "./resources/model-pricing/model_prices_and_context_window.json")

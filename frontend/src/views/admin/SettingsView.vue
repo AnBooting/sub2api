@@ -7522,6 +7522,7 @@
               </div>
               <Toggle v-model="form.risk_control_enabled" />
             </div>
+            <CyberSettingsPanel />
 
             <div>
               <label class="input-label">
@@ -9109,6 +9110,7 @@ import {
   type RechargeBonusMode,
   type RechargeBonusTierDraft,
 } from "@/utils/rechargeBonus";
+import CyberSettingsPanel from "@/views/admin/settings/CyberSettingsPanel.vue";
 import OpenAIFastPolicyUserSelector from "@/views/admin/settings/OpenAIFastPolicyUserSelector.vue";
 import { useClipboard } from "@/composables/useClipboard";
 import {

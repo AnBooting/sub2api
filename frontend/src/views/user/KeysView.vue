@@ -305,7 +305,11 @@
    <span v-else class="text-sm text-ink-faint">{{ t('keys.noExpiration') }}</span>
    </template>
 
-   <template #cell-status="{ value }">
+   <template #cell-status="{ value, row }">
+   <details v-if="row.cyber_pause && Date.parse(row.cyber_pause.until) > now.getTime()" class="mb-1 max-w-64 whitespace-normal text-xs text-amber-700 dark:text-amber-300">
+     <summary class="cursor-pointer font-semibold">{{ t('keys.cyberPause', { minutes: Math.ceil((Date.parse(row.cyber_pause.until) - now.getTime()) / 60000) }) }}</summary>
+     {{ t('keys.cyberPauseDetail', { start: formatDateTime(row.cyber_pause.created_at), end: formatDateTime(row.cyber_pause.until), id: row.cyber_pause.id }) }}
+   </details>
    <span :class="[ 'badge', value === 'active' ? 'badge-success' : value === 'quota_exhausted' ? 'badge-warning' : value === 'expired' ? 'badge-danger' : 'badge-gray' ]">
    {{ t('keys.status.' + value) }}
    </span>

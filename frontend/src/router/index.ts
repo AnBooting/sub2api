@@ -520,6 +520,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/channels/upstream-audit',
+    name: 'AdminUpstreamAudit',
+    component: () => import('@/views/admin/UpstreamAuditView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Upstream Rate Audit',
+      titleKey: 'nav.upstreamAudit',
+      descriptionKey: 'admin.upstreamAudit.description'
+    }
+  },
+  {
     path: '/admin/channels/monitor',
     name: 'AdminChannelMonitor',
     component: () => import('@/views/admin/ChannelMonitorView.vue'),
@@ -648,6 +660,12 @@ const routes: RouteRecordRaw[] = [
     redirect: '/admin/risk-control'
   },
   {
+    path: '/admin/cyber-events',
+    name: 'AdminCyberEvents',
+    component: () => import('@/views/admin/CyberEventsView.vue'),
+    meta: { requiresAuth: true, requiresAdmin: true, title: 'Cyber Events', titleKey: 'nav.cyberEvents' }
+  },
+  {
     path: '/admin/risk-control',
     name: 'AdminRiskControl',
     component: () => import('@/views/admin/RiskControlView.vue'),
@@ -656,8 +674,7 @@ const routes: RouteRecordRaw[] = [
       requiresAdmin: true,
       title: 'Risk Control',
       titleKey: 'admin.riskControl.title',
-      descriptionKey: 'admin.riskControl.description',
-      requiresRiskControl: true
+      descriptionKey: 'admin.riskControl.description'
     }
   },
   {
@@ -669,8 +686,7 @@ const routes: RouteRecordRaw[] = [
       requiresAdmin: true,
       title: 'Prompt Audit',
       titleKey: 'admin.promptAudit.title',
-      descriptionKey: 'admin.promptAudit.description',
-      requiresRiskControl: true
+      descriptionKey: 'admin.promptAudit.description'
     }
   },
   {
@@ -956,9 +972,9 @@ router.beforeEach(async (to, _from, next) => {
 
 
   // 公共设置可能尚未加载（App.vue 的 onMounted 异步拉取晚于首次导航，且纯静态部署
-  // 无 __APP_CONFIG__ 注入）。此时 cachedPublicSettings 为空会把 payment/risk_control
+  // 无 __APP_CONFIG__ 注入）。此时 cachedPublicSettings 为空会把 payment/subscription
   // 误判为“未启用”而错误拦截，故这里先确保设置加载完成。
-  if ((to.meta.requiresPayment || to.meta.requiresRiskControl || to.meta.requiresSubscription) && !appStore.publicSettingsLoaded) {
+  if ((to.meta.requiresPayment || to.meta.requiresSubscription) && !appStore.publicSettingsLoaded) {
     try {
       await appStore.fetchPublicSettings()
     } catch (error) {
@@ -974,15 +990,6 @@ router.beforeEach(async (to, _from, next) => {
     appStore.cachedPublicSettings?.payment_enabled === false
   ) {
     next(authStore.isAdmin ? '/admin/dashboard' : '/dashboard')
-    return
-  }
-
-  if (
-    to.meta.requiresRiskControl &&
-    appStore.publicSettingsLoaded &&
-    appStore.cachedPublicSettings?.risk_control_enabled === false
-  ) {
-    next(authStore.isAdmin ? '/admin/settings' : '/dashboard')
     return
   }
 

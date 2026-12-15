@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -45,6 +46,8 @@ type NativeSchedule struct {
 	Windows  []NativeWindow `json:"windows"`
 }
 type NativeCNYCard struct {
+	ModelID         string `json:"model_id,omitempty"`
+	peakDisabled    bool
 	holidayCalendar *deepseekHolidayCalendar
 	NativeRates
 	Tiers     []NativeTier    `json:"tiers,omitempty"`
@@ -53,6 +56,33 @@ type NativeCNYCard struct {
 	Source    string          `json:"source"`
 	FetchedAt time.Time       `json:"fetched_at"`
 	deepSeek  bool
+}
+
+// 4.1 Flash uses the stable deepseek-flash SKU (DeepSeek updates, 2026-12-14).
+// Pricing only: never strip version, capability or date from the routed model.
+var deepSeekFlash41 = regexp.MustCompile("^deepseek-v?4[.-]1-flash(?:-([0-9]{4}|[0-9]{8}))?$")
+
+func deepSeekPriceKeys(model string) []string {
+	name := strings.ToLower(strings.TrimSpace(model))
+	m := deepSeekFlash41.FindStringSubmatch(lastSegment(name))
+	if m == nil {
+		return nil
+	}
+	bases := []string{"deepseek-v4.1-flash", "deepseek-4.1-flash", "deepseek-v4-1-flash", "deepseek-4-1-flash"}
+	var keys []string
+	if m[1] != "" {
+		layout := "0102"
+		if len(m[1]) == 8 {
+			layout = "20060102"
+		}
+		if _, err := time.Parse(layout, m[1]); err != nil {
+			return nil
+		}
+		for _, base := range bases {
+			keys = append(keys, base+"-"+m[1])
+		}
+	}
+	return append(append(keys, bases...), "deepseek-flash")
 }
 
 func nativeModelKey(name string) string {
@@ -93,14 +123,36 @@ func isNativeCNModel(name string) bool {
 	return false
 }
 
+// Resolve vendor-prefixed aliases against the same catalog as USD pricing.
+func (s *PricingService) nativeCardForModel(model string) (*NativeCNYCard, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	name := strings.ToLower(strings.TrimSpace(model))
+	if card := s.nativeCNYCards[nativeModelKey(name)]; card != nil {
+		return card, true
+	}
+	for _, key := range deepSeekPriceKeys(name) {
+		if card := s.nativeCNYCards[nativeModelKey(key)]; card != nil {
+			return card, true
+		}
+	}
+	entry := s.pricingData[name]
+	if entry == nil {
+		entry = s.pricingData[lastSegment(name)]
+	}
+	if entry != nil && entry.AliasOf != "" {
+		name = entry.AliasOf
+	}
+	card := s.nativeCNYCards[nativeModelKey(name)]
+	return card, card != nil || isNativeCNModel(name)
+}
+
 func (s *PricingService) RequiresNativeCNY(model string) bool {
 	if s == nil || !s.GetControls().NativeCNYEnabled {
 		return false
 	}
-	s.mu.RLock()
-	card := s.nativeCNYCards[nativeModelKey(model)]
-	s.mu.RUnlock()
-	return card != nil || isNativeCNModel(model)
+	_, required := s.nativeCardForModel(model)
+	return required
 }
 
 func validNativeRates(r NativeRates, complete bool) bool {
@@ -205,7 +257,7 @@ func parseNativeCNYCatalog(body []byte, source string, at time.Time) (map[string
 			if !isNativeCNModel(id) {
 				continue
 			}
-			c := &NativeCNYCard{NativeRates: model.Cost.NativeRates, Tiers: model.Cost.Tiers, Schedule: model.Cost.Schedule, Provider: providerID, Source: source, FetchedAt: at}
+			c := &NativeCNYCard{ModelID: id, NativeRates: model.Cost.NativeRates, Tiers: model.Cost.Tiers, Schedule: model.Cost.Schedule, Provider: providerID, Source: source, FetchedAt: at}
 			if model.Cost.Currency != "CNY" {
 				alt, ok := model.Cost.CurrencyOptions["CNY"]
 				if !ok {
@@ -250,7 +302,7 @@ func parseNativeCNYSupplement(body []byte, source string, at time.Time) (map[str
 		if model.Currency != "CNY" || model.Retired || !isNativeCNModel(model.ID) {
 			continue
 		}
-		c := &NativeCNYCard{NativeRates: NativeRates{Input: model.Input, Output: model.Output, CacheRead: model.Cache}, Provider: model.Vendor, Source: source, FetchedAt: at}
+		c := &NativeCNYCard{ModelID: model.ID, NativeRates: NativeRates{Input: model.Input, Output: model.Output, CacheRead: model.Cache}, Provider: model.Vendor, Source: source, FetchedAt: at}
 		for i, tier := range model.Tiers {
 			r := NativeRates{Input: tier.Input, Output: tier.Output, CacheRead: tier.Cache}
 			if i == 0 {
@@ -305,7 +357,7 @@ func (c *NativeCNYCard) ratesAt(contextTokens int, at time.Time) NativeRates {
 	rates, tiers := c.NativeRates, c.Tiers
 	deepSeek := c.deepSeek || strings.EqualFold(c.Provider, "deepseek")
 	period := DeepSeekPricingPeriod{}
-	if deepSeek {
+	if deepSeek && !c.peakDisabled {
 		period = deepseekPricingPeriodWithCalendar(at, c.holidayCalendar)
 	}
 	matchedWindow := false
@@ -379,6 +431,11 @@ func (s *PricingService) loadNativeCNYCache() {
 	s.mu.Lock()
 	s.nativeCNYCards = cards
 	for _, c := range cards {
+		// A pre-catalog cache lacks the original display IDs. Refresh via the normal remote controls.
+		if c.ModelID == "" {
+			s.nativeCNYUpdated = time.Time{}
+			break
+		}
 		if c.FetchedAt.After(s.nativeCNYUpdated) {
 			s.nativeCNYUpdated = c.FetchedAt
 		}
@@ -491,9 +548,11 @@ func (s *PricingService) syncNativeCNY(force bool) (resultErr error) {
 }
 
 func (s *PricingService) nativePricingAt(model string, at time.Time) (*ModelPricing, error) {
-	s.mu.RLock()
-	card := s.nativeCNYCards[nativeModelKey(model)]
-	s.mu.RUnlock()
+	return s.nativePricingForChannelAt(model, at, 0, false)
+}
+
+func (s *PricingService) nativePricingForChannelAt(model string, at time.Time, channelID int64, customTime bool) (*ModelPricing, error) {
+	card, _ := s.nativeCardForModel(model)
 	if !validNativeCard(card) {
 		return nil, fmt.Errorf("%w: no valid original CNY price for %s", ErrModelPricingUnavailable, model)
 	}
@@ -503,6 +562,7 @@ func (s *PricingService) nativePricingAt(model string, at time.Time) (*ModelPric
 	clone := *card
 	clone.deepSeek = isDeepSeekModel(model) || strings.EqualFold(card.Provider, "deepseek")
 	if clone.deepSeek {
+		clone.peakDisabled = !s.deepSeekPeakPolicy().applies(channelID, customTime)
 		clone.holidayCalendar = s.deepseekCalendarAt(at)
 	}
 	card = &clone
@@ -533,6 +593,7 @@ func freezeNativeDeepseekCalendar(p *ModelPricing, calendar *deepseekHolidayCale
 	}
 	cloned := *p
 	card := *p.NativeCard
+	card.peakDisabled = calendar == nil
 	card.holidayCalendar = calendar
 	cloned.NativeCard = &card
 	applyNativeRates(&cloned, card.ratesAt(0, p.NativePricingAt))

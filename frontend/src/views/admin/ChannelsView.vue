@@ -1058,14 +1058,15 @@ async function autoPriceModels(sectionIdx: number) {
   try {
     // Bound concurrency so a large upstream catalog cannot flood the server.
     const snapshots = new Map<string, Awaited<ReturnType<typeof adminAPI.channels.getModelDefaultPricing>>>()
+    const failures: string[] = []
     let next = 0
     await Promise.all(Array.from({ length: Math.min(4, models.length) }, async () => {
       while (next < models.length) {
         const model = models[next++]
         try {
           snapshots.set(model, await adminAPI.channels.getModelDefaultPricing(model))
-        } catch {
-          snapshots.set(model, { found: false })
+        } catch (error) {
+          failures.push(`${model}: ${extractApiErrorMessage(error, t('admin.channels.form.autoPricingError'))}`)
         }
       }
     }))
@@ -1074,10 +1075,13 @@ async function autoPriceModels(sectionIdx: number) {
     // Newly inferred mapping-only rules with unavailable prices stay out of the
     // saved form. Existing unpriced rules remain available for manual editing.
     const originalModels = new Set(section.model_pricing.flatMap(entry => entry.models))
-    section.model_pricing = result.pricing.filter(entry => entry.models.length === 0 || hasManualPricing(entry) ||
+    section.model_pricing = result.pricing.filter(entry => entry.models.length === 0 || entry.nativePreview || hasManualPricing(entry) ||
       entry.models.some(model => originalModels.has(model)))
     if (result.filled > 0) appStore.showSuccess(t('admin.channels.form.autoPricingSuccess', { count: result.filled }))
-    if (result.missing.length > 0) appStore.showError(t('admin.channels.form.autoPricingMissing', { models: result.missing.join(', ') }))
+    if (result.native > 0) appStore.showSuccess(t('admin.channels.form.autoPricingNative', { count: result.native }))
+    const missing = result.missing.filter(model => snapshots.has(model))
+    if (missing.length > 0) appStore.showError(t('admin.channels.form.autoPricingMissing', { models: missing.join(', ') }))
+    if (failures.length) appStore.showError(failures.join('; '))
   } catch (error) {
     if (showDialog.value && form.platforms.includes(section)) {
       appStore.showError(extractApiErrorMessage(error, t('admin.channels.form.autoPricingError')))

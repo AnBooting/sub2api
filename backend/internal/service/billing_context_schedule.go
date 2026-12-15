@@ -107,6 +107,9 @@ func (s *BillingService) ResolveContextPricingSchedule(ctx context.Context, reso
 	if resolved == nil {
 		return nil, ErrModelPricingUnavailable
 	}
+	if resolved.pricingError != nil {
+		return nil, resolved.pricingError
+	}
 	if resolved.Mode != "" && resolved.Mode != BillingModeToken {
 		return nil, nil
 	}

@@ -78,8 +78,10 @@ func TestSchedulerMetadataAccountProjectsUpstreamBillingProbe(t *testing.T) {
 	account := service.Account{
 		ID: 42,
 		Extra: map[string]any{
-			"upstream_billing_probe": probe,
-			"unused_large_field":     "drop-me",
+			"upstream_billing_probe":                       probe,
+			service.UpstreamBillingProbeEnabledExtraKey:    true,
+			service.UpstreamBillingRateSyncEnabledExtraKey: true,
+			"unused_large_field":                           "drop-me",
 		},
 	}
 
@@ -87,6 +89,8 @@ func TestSchedulerMetadataAccountProjectsUpstreamBillingProbe(t *testing.T) {
 	fullPayload, metaPayload, err := marshalSchedulerCacheAccount(account)
 	require.NoError(t, err)
 
+	require.Equal(t, true, metadata.Extra[service.UpstreamBillingProbeEnabledExtraKey])
+	require.Equal(t, true, metadata.Extra[service.UpstreamBillingRateSyncEnabledExtraKey])
 	filtered, ok := metadata.Extra["upstream_billing_probe"].(map[string]any)
 	require.True(t, ok)
 	require.Equal(t, "ok", filtered["status"])

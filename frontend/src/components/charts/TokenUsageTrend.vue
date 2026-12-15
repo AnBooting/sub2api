@@ -2,6 +2,7 @@
   <div class="card p-4">
     <h3 class="mb-4 text-sm font-semibold text-gray-900 dark:text-on-signal">
       {{ t('admin.dashboard.tokenUsageTrend') }}
+      <span v-if="excludeProbes" class="ml-2 text-xs font-normal text-ink-faint">{{ t('usage.probeRateNote') }}</span>
     </h3>
     <div v-if="loading" class="flex h-48 items-center justify-center">
       <LoadingSpinner />
@@ -55,6 +56,7 @@ const { t } = useI18n()
 const props = defineProps<{
   trendData: TrendDataPoint[]
   loading?: boolean
+  excludeProbes?: boolean
 }>()
 
 // 图表配色一律来自 chartPalette（唯一来源），主题切换时自动重取
@@ -115,6 +117,11 @@ const chartData = computed(() => {
         label: 'Cache Hit Rate',
         data: props.trendData.map((d) => {
           const totalPromptTokens = d.input_tokens + d.cache_read_tokens + d.cache_creation_tokens
+          if (props.excludeProbes) {
+            const prompt = totalPromptTokens - (d.probe_prompt_tokens ?? 0)
+            const reads = d.cache_read_tokens - (d.probe_read_tokens ?? 0)
+            return prompt > 0 ? reads * 100 / prompt : null
+          }
           return totalPromptTokens > 0 ? (d.cache_read_tokens / totalPromptTokens) * 100 : 0
         }),
         borderColor: chartColors.value.cacheHitRate,

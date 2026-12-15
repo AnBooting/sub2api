@@ -43,9 +43,10 @@ func (h *ChannelHandler) UpdateDeepseekHolidays(c *gin.Context) {
 
 func (h *ChannelHandler) UpdatePricingControls(c *gin.Context) {
 	var req struct {
-		RemoteEnabled    *bool           `json:"remote_enabled" binding:"required"`
-		NativeCNYEnabled *bool           `json:"native_cny_enabled" binding:"required"`
-		DeepSeekHolidays json.RawMessage `json:"deepseek_holidays"`
+		DeepSeekPeak     *service.DeepSeekPeakPolicy `json:"deepseek_peak"`
+		RemoteEnabled    *bool                       `json:"remote_enabled" binding:"required"`
+		NativeCNYEnabled *bool                       `json:"native_cny_enabled" binding:"required"`
+		DeepSeekHolidays json.RawMessage             `json:"deepseek_holidays"`
 		// PRD-01/K-6: the admin page may change the pricing sync period. Omitted
 		// (nil) preserves the stored override; 0 is rejected because "use the config
 		// default" is expressed by omitting the field, and a real period is >= 1h.
@@ -55,7 +56,7 @@ func (h *ChannelHandler) UpdatePricingControls(c *gin.Context) {
 		response.BadRequest(c, "both pricing switches are required")
 		return
 	}
-	controls := service.PricingControls{RemoteEnabled: *req.RemoteEnabled, NativeCNYEnabled: *req.NativeCNYEnabled}
+	controls := service.PricingControls{DeepSeekPeak: req.DeepSeekPeak, RemoteEnabled: *req.RemoteEnabled, NativeCNYEnabled: *req.NativeCNYEnabled}
 	if req.UpdateIntervalHours != nil {
 		if *req.UpdateIntervalHours == 0 {
 			response.BadRequest(c, "update_interval_hours must be positive; omit it to keep the current value")
@@ -78,7 +79,7 @@ func (h *ChannelHandler) UpdatePricingControls(c *gin.Context) {
 	before := h.pricingService.GetControls()
 	beforeDates := h.pricingService.DeepseekHolidayDates()
 	if err := h.pricingService.UpdateControls(c.Request.Context(), controls); err != nil {
-		if errors.Is(err, service.ErrInvalidDeepSeekHolidays) {
+		if errors.Is(err, service.ErrInvalidDeepSeekHolidays) || errors.Is(err, service.ErrInvalidDeepSeekPeak) {
 			response.BadRequest(c, err.Error())
 			return
 		}

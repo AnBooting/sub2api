@@ -82,6 +82,8 @@ type DashboardStats struct {
 
 // TrendDataPoint represents a single point in trend data
 type TrendDataPoint struct {
+	ProbeReadTokens     int64   `json:"probe_read_tokens,omitempty"`
+	ProbePromptTokens   int64   `json:"probe_prompt_tokens,omitempty"`
 	Date                string  `json:"date"`
 	Requests            int64   `json:"requests"`
 	InputTokens         int64   `json:"input_tokens"`
@@ -235,6 +237,10 @@ type UserDashboardStats struct {
 	TotalTokens              int64   `json:"total_tokens"`
 	TotalCost                float64 `json:"total_cost"`        // 累计标准计费
 	TotalActualCost          float64 `json:"total_actual_cost"` // 累计实际扣除
+
+	WalletCost24h float64 `json:"wallet_cost_24h"`
+	WalletCost7d  float64 `json:"wallet_cost_7d"`
+	WalletCost30d float64 `json:"wallet_cost_30d"`
 
 	// 今日 Token 使用统计
 	TodayRequests            int64   `json:"today_requests"`

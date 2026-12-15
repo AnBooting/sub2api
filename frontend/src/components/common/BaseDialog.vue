@@ -148,7 +148,7 @@ watch(
       }
       if (dialogRef.value) {
         // 与焦点陷阱共用同一份可聚焦元素规则
-        ;(getFocusableElements(dialogRef.value)[0] ?? dialogRef.value).focus()
+        (getFocusableElements(dialogRef.value)[0] ?? dialogRef.value).focus()
       }
     } else {
       updateScrollLock(false)

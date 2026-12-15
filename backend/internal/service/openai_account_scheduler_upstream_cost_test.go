@@ -853,3 +853,71 @@ func TestBuildOpenAIAccountSchedulerScoreSnapshotUsesUpstreamCostSignal(t *testi
 
 	require.Greater(t, scores[1].BaseScore, scores[2].BaseScore)
 }
+
+func TestPurchaseRateAtRequestAcrossGroups(t *testing.T) {
+	at := time.Date(2026, 7, 13, 17, 30, 0, 0, time.UTC)
+	account := upstreamCostTestAccount(8, UpstreamBillingProbeStatusOK, 0.07, at.Add(-time.Minute), time.Hour)
+	account.RateMultiplier = floatPtr(0.07)
+	account.Extra[UpstreamBillingProbeEnabledExtraKey] = true
+	account.Extra[UpstreamBillingRateSyncEnabledExtraKey] = true
+	data := account.Extra[UpstreamBillingProbeExtraKey].(map[string]any)["data"].(map[string]any)
+	data["group_rate_multiplier"] = 0.09
+	data["peak_rate_enabled"], data["peak_rate_multiplier"] = true, 2.0
+	data["peak_start"], data["peak_end"], data["timezone"] = "09:00", "18:00", "UTC"
+	for i, sale := range []float64{0.10, 0.12} {
+		groupID := int64(i + 1)
+		key := &APIKey{ID: 1, GroupID: &groupID, Group: &Group{ID: groupID, RateMultiplier: sale}}
+		logs := &openAIRecordUsageLogRepoStub{inserted: true}
+		users := &openAIRecordUsageUserRepoStub{}
+		resolver := newOpenAITokenImageChannelPricingResolverForTest(t, groupID, "gpt-5.1")
+		user := &User{ID: 2}
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			if i == 0 {
+				service := newOpenAIRecordUsageServiceForTest(logs, users, &openAIRecordUsageSubRepoStub{}, nil)
+				service.resolver = resolver
+				require.NoError(t, service.RecordUsage(context.Background(), &OpenAIRecordUsageInput{APIKey: key, User: user, Account: account, PricingAt: at, Result: &OpenAIForwardResult{RequestID: "fast", Model: "gpt-5.1", Usage: OpenAIUsage{InputTokens: 1000}}}))
+			} else {
+				service := newGatewayRecordUsageServiceForTest(logs, users, &openAIRecordUsageSubRepoStub{})
+				service.resolver = resolver
+				require.NoError(t, service.RecordUsage(context.Background(), &RecordUsageInput{APIKey: key, User: user, Account: account, PricingAt: at, Result: &ForwardResult{RequestID: "long", Model: "gpt-5.1", Usage: ClaudeUsage{InputTokens: 1000}}}))
+			}
+			require.InDelta(t, 0.003*sale, logs.lastLog.ActualCost, 1e-12)
+			require.Equal(t, sale, logs.lastLog.RateMultiplier)
+			require.Equal(t, 0.14, *logs.lastLog.AccountRateMultiplier)
+			*account.RateMultiplier = 0.11
+			require.Equal(t, 0.14, *logs.lastLog.AccountRateMultiplier)
+			*account.RateMultiplier = 0.07
+		})
+	}
+	t.Run("independent image price", func(t *testing.T) {
+		logs := &openAIRecordUsageLogRepoStub{inserted: true}
+		service := newGatewayRecordUsageServiceForTest(logs, &openAIRecordUsageUserRepoStub{}, &openAIRecordUsageSubRepoStub{})
+		key := &APIKey{ID: 1, GroupID: i64p(3), Group: &Group{ID: 3, RateMultiplier: 1, ImagePrice2K: floatPtr(0.19)}}
+		require.NoError(t, service.RecordUsage(context.Background(), &RecordUsageInput{
+			APIKey: key, User: &User{ID: 2}, Account: account, PricingAt: at,
+			Result: &ForwardResult{RequestID: "per-image", Model: "gemini-image", ImageCount: 1},
+		}))
+		require.Equal(t, 0.07, *logs.lastLog.AccountRateMultiplier)
+		require.Equal(t, 0.19, logs.lastLog.ActualCost)
+	})
+	for _, tc := range []struct {
+		name       string
+		offset     time.Duration
+		sync       bool
+		peak, want float64
+	}{
+		{"peak", 0, true, 2, 0.14}, {"end", 30 * time.Minute, true, 2, 0.07}, {"manual", 0, false, 2, 0.07}, {"expired", 24 * time.Hour, true, 2, 0.07}, {"zero", 0, true, 0, 0.07},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			account.Extra[UpstreamBillingRateSyncEnabledExtraKey] = tc.sync
+			data["peak_rate_multiplier"] = tc.peak
+			gate := &openAIProfitControlGate{threshold: 0.1, pricingAt: at.Add(tc.offset)}
+			ctx := context.WithValue(context.Background(), openAIProfitControlGateCtxKey{}, gate)
+			veto, _ := OpenAIProfitControlVeto(ctx, account)
+			require.Equal(t, tc.want > gate.threshold, veto)
+			preview := previewAccountProfitAdmission(account, true, gate.threshold, gate.threshold, gate.pricingAt)
+			require.Equal(t, tc.want, *preview.AccountRate)
+			require.Equal(t, veto, preview.Class == ProfitPreviewClassRejectedThreshold)
+		})
+	}
+}

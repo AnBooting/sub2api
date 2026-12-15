@@ -164,6 +164,11 @@ export default {
 
   // Navigation
   nav: {
+    quickAccess: 'Quick access',
+    allServices: 'All services',
+    searchServices: 'Search services',
+    noServices: 'No matching services',
+    management: 'Administration',
     navigation: 'Main navigation',
     more: 'More',
     dashboard: 'Dashboard',
@@ -211,10 +216,12 @@ export default {
     paymentConfig: 'Payment Config',
     paymentPlans: 'Plans',
     channelManagement: 'Channels',
+    upstreamAudit: 'Upstream Rate Audit',
     channelPricing: 'Channel Pricing',
     channelMonitor: 'Channel Monitor',
     channelStatus: 'Channel Status',
     riskControl: 'Risk Control',
+    cyberEvents: 'Cyber Events',
     securityAudit: 'Security Audit',
     contentModeration: 'Content Moderation',
     promptAudit: 'Prompt Audit',
@@ -223,6 +230,8 @@ export default {
 
   // Auth
   auth: {
+    orbitTitle: 'One API.\nMany models.',
+    orbitSummary: 'Switch models with a single API key and track your usage and remaining credits.',
     welcomeBack: 'Welcome Back',
     signInToAccount: 'Sign in to your account to continue',
     signIn: 'Sign In',

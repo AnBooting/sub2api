@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 27 // v27: group video_price_plans (PRD-06/K-4); older snapshots must refetch
+const apiKeyAuthSnapshotVersion = 28 // v28: group block_probes; older snapshots must refetch
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -423,6 +423,7 @@ func apiKeyAuthSnapshotFromGroup(source *Group) *APIKeyAuthGroupSnapshot {
 		AudioSTTPricePerHour:            group.AudioSTTPricePerHour,
 		LongContextPricingEnabled:       group.LongContextPricingEnabled,
 		ModelPricing:                    group.ModelPricing,
+		BlockProbes:                     group.BlockProbes,
 		ClaudeCodeOnly:                  group.ClaudeCodeOnly,
 		FallbackGroupID:                 group.FallbackGroupID,
 		FallbackGroupIDOnInvalidRequest: group.FallbackGroupIDOnInvalidRequest,
@@ -490,6 +491,7 @@ func apiKeyAuthGroupFromSnapshot(snapshot *APIKeyAuthGroupSnapshot) *Group {
 		AudioSTTPricePerHour:            snapshot.AudioSTTPricePerHour,
 		LongContextPricingEnabled:       snapshot.LongContextPricingEnabled,
 		ModelPricing:                    snapshot.ModelPricing,
+		BlockProbes:                     snapshot.BlockProbes,
 		ClaudeCodeOnly:                  snapshot.ClaudeCodeOnly,
 		FallbackGroupID:                 snapshot.FallbackGroupID,
 		FallbackGroupIDOnInvalidRequest: snapshot.FallbackGroupIDOnInvalidRequest,

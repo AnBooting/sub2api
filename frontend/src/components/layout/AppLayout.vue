@@ -1,33 +1,49 @@
 <template>
-  <div class="min-h-screen bg-paper text-ink">
-    <!-- 侧栏（桌面为固定导轨，移动端为抽屉） -->
-    <AppSidebar />
-
-    <!-- 主区：与侧栏同一条痕量线分隔 -->
-    <div
-      class="relative min-h-screen transition-[margin] duration-200 ease-cut"
-      :class="[sidebarCollapsed ? 'lg:ml-[76px]' : 'lg:ml-60']"
-    >
-      <AppHeader />
-
-      <!-- 内容区：底部为移动端工具坞留出让位 -->
-      <main class="px-3 pt-4 pb-dock sm:px-5 sm:pt-5 lg:px-7 lg:py-6">
-        <slot />
-      </main>
-    </div>
+  <div class="min-h-screen text-ink" :class="portal ? 'bg-surface' : 'bg-paper'">
+    <AppSidebar v-slot="{ groups, shortcuts }">
+      <div
+        class="relative min-h-screen transition-[margin] duration-200 ease-cut"
+        :class="sidebarCollapsed ? 'lg:ml-[76px]' : 'lg:ml-60'"
+      >
+        <AppHeader :has-services="groups.length > 0" @search="directoryOpen = true" />
+        <main class="px-3 pt-4 pb-dock sm:px-5 sm:pt-5 lg:px-7 lg:py-6" :class="{ 'mx-auto max-w-screen-2xl': portal }">
+          <nav v-if="portal && shortcuts.length" class="portal-services" :aria-label="t('nav.quickAccess')">
+            <h2 class="text-xl font-semibold">{{ t('nav.quickAccess') }}</h2>
+            <div class="mt-3 flex flex-wrap">
+              <router-link v-for="item in shortcuts" :key="item.path" :to="item.path">
+                <component :is="item.icon" class="h-7 w-7" aria-hidden="true" />
+                {{ item.label }}
+              </router-link>
+              <button type="button" aria-haspopup="dialog" @click="directoryOpen = true">
+                <Icon name="arrowRight" class="h-7 w-7 text-signal" size="lg" />
+                {{ t('nav.allServices') }}
+              </button>
+            </div>
+          </nav>
+          <slot />
+        </main>
+      </div>
+      <ServiceDirectory :show="directoryOpen" :groups="groups" @close="directoryOpen = false" />
+    </AppSidebar>
   </div>
 </template>
 
 <script setup lang="ts">
 import '@/styles/onboarding.css'
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
 import { useAppStore } from '@/stores'
 import { useAuthStore } from '@/stores/auth'
 import { useOnboardingTour } from '@/composables/useOnboardingTour'
 import { useOnboardingStore } from '@/stores/onboarding'
+import { useI18n } from 'vue-i18n'
+import Icon from '@/components/icons/Icon.vue'
+import ServiceDirectory from './ServiceDirectory.vue'
 import AppSidebar from './AppSidebar.vue'
 import AppHeader from './AppHeader.vue'
 
+defineProps<{ portal?: boolean }>()
+const { t } = useI18n()
+const directoryOpen = ref(false)
 const appStore = useAppStore()
 const authStore = useAuthStore()
 const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
@@ -46,3 +62,19 @@ onMounted(() => {
 
 defineExpose({ replayTour })
 </script>
+
+<style scoped>
+.portal-services {
+  @apply mb-5 border-b border-rule pb-4;
+}
+.portal-services :is(a, button) {
+  @apply flex w-1/3 justify-start flex-col items-center gap-2 px-1 py-3 text-center text-[0.8125rem] leading-tight hover:bg-paper-inset hover:text-signal;
+  @apply sm:w-1/6 md:w-[10%];
+}
+.portal-services a :deep(svg) { color: rgb(var(--signal)); }
+.portal-services a:nth-child(3n+2) :deep(svg) { @apply text-success-600 dark:text-success-400; }
+.portal-services a:nth-child(3n) :deep(svg) { @apply text-warning-600 dark:text-warning-400; }
+@media (max-width: 767px) {
+  .portal-services a:nth-child(n+6) { display: none; }
+}
+</style>

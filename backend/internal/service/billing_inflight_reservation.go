@@ -558,6 +558,9 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 		units = 1
 	}
 	var resolved *ResolvedPricing
+	if d.resolver == nil && d.billing != nil && isDeepSeekModel(model) {
+		d.resolver = NewModelPricingResolver(nil, d.billing)
+	}
 	if d.resolver != nil {
 		in := PricingInput{Model: model, PricingAt: at}
 		if apiKey != nil {
@@ -565,6 +568,9 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 			in.Group = apiKey.Group
 		}
 		resolved = d.resolver.Resolve(ctx, in)
+		if resolved.pricingError != nil {
+			return 0
+		}
 	}
 
 	inputTokens, outputTokens := tokenCounts(cfg, req.BodyBytes, req.MaxTokens)
@@ -579,18 +585,12 @@ func (d inflightEstimateDeps) estimateOne(ctx context.Context, apiKey *APIKey, m
 		if pricing == nil {
 			return 0
 		}
-		if pricing.NativeCard != nil && strings.EqualFold(pricing.NativeCard.Provider, "deepseek") && RequestPricingSnapshotFromContext(ctx) != nil {
-			pricing = freezeNativeDeepseekCalendar(pricing, requestDeepseekCalendar(ctx, d.billing.pricingService, at))
-		}
 		var err error
 		pricing, err = resolveNativeTokenPricing(pricing, UsageTokens{InputTokens: inputTokens, OutputTokens: outputTokens}, at)
 		if err != nil {
 			return 0
 		}
-		multiplier := resolvedChannelTimeMultiplier(resolved, at)
-		if (resolved == nil || resolved.Source == PricingSourceLiteLLM) && pricing.Currency != "CNY" && isDeepSeekModel(model) {
-			multiplier *= deepseekPeakMultiplierWithCalendar(at, requestDeepseekCalendar(ctx, d.billing.pricingService, at))
-		}
+		multiplier := resolvedChannelTimeMultiplier(resolved, at) * resolved.deepSeekTokenMultiplier(pricing, at)
 		return (float64(inputTokens)*pricing.InputPricePerToken + float64(outputTokens)*pricing.OutputPricePerToken) * textRate * multiplier
 	}
 

@@ -679,6 +679,8 @@ export interface Group {
   peak_start: string
   peak_end: string
   peak_rate_multiplier: number
+  block_probes?: boolean
+
   // Claude Code 客户端限制
   claude_code_only: boolean
   fallback_group_id: number | null
@@ -811,6 +813,7 @@ export interface ApiKeyGroup {
 export type ApiKeyGroupInput = Pick<ApiKeyGroup, 'group_id' | 'role' | 'position'>
 
 export interface ApiKey {
+  cyber_pause?: { id: number; created_at: string; until: string }
   group_chain_revision: number
   groups?: ApiKeyGroup[]
   id: number
@@ -921,6 +924,7 @@ export interface CreateGroupRequest {
   profit_control_enabled?: boolean
   profit_min_margin?: number
   profit_safety_buffer?: number
+  block_probes?: boolean
   claude_code_only?: boolean
   fallback_group_id?: number | null
   fallback_group_id_on_invalid_request?: number | null
@@ -991,6 +995,7 @@ export interface UpdateGroupRequest {
   profit_control_enabled?: boolean
   profit_min_margin?: number
   profit_safety_buffer?: number
+  block_probes?: boolean
   claude_code_only?: boolean
   fallback_group_id?: number | null
   fallback_group_id_on_invalid_request?: number | null
@@ -1936,6 +1941,8 @@ export interface UsageLog {
   user_agent: string | null
   ip_address?: string | null
 
+  is_probe?: boolean
+
   // Cache TTL Override
   cache_ttl_overridden: boolean
 
@@ -2123,6 +2130,8 @@ export interface UsageStatsResponse {
 // ==================== Trend & Chart Types ====================
 
 export interface TrendDataPoint {
+  probe_read_tokens?: number
+  probe_prompt_tokens?: number
   date: string
   requests: number
   input_tokens: number

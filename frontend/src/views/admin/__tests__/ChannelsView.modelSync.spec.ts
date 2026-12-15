@@ -190,6 +190,27 @@ describe('ChannelsView pricing model sync', () => {
     wrapper.unmount()
   })
 
+  it('keeps mapped native CNY models dynamic even when a cache write price is absent', async () => {
+    getGroups.mockResolvedValue([{ id: 3, name: 'Upstream group', platform: 'openai' }])
+    getModelMappingCandidates.mockResolvedValue(['deepseek-flash-latest'])
+    const card = { found: true, native_cny: true, snapshot_ready: false, currency: 'CNY', input_price: 1e-6, output_price: 4e-6, cache_write_price: null }
+    getModelDefaultPricing.mockResolvedValue(card)
+    const wrapper = mountView()
+    await openDialog(wrapper)
+    await enablePlatform(wrapper, 'openai')
+    await wrapper.findAll('label').find(label => label.text().includes('Upstream group'))!.get('input').setValue(true)
+    for (const action of ['autoMapping', 'autoPricing']) {
+      await wrapper.findAll('button').find(button => button.text() === `admin.channels.form.${action}`)!.trigger('click')
+      await flushPromises()
+    }
+    expect(JSON.parse(wrapper.get('.pricing-entry').attributes('data-pricing'))).toMatchObject({
+      models: ['deepseek-flash-latest'], nativePreview: card, input_price: null, output_price: null, cache_write_price: null
+    })
+    expect(showSuccess).toHaveBeenCalledWith('admin.channels.form.autoPricingNative')
+    expect(showError).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
   it('keeps incomplete CNY prices unset and reports the missing model', async () => {
     getGroups.mockResolvedValue([{ id: 3, name: 'Upstream group', platform: 'openai' }])
     getModelMappingCandidates.mockResolvedValue(['deepseek-missing'])

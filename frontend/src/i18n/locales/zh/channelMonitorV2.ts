@@ -1,7 +1,7 @@
 /** Channel Monitor V2 (user + admin passive monitor UI) */
 export default {
   channelMonitorV2: {
-    title: '渠道监控',
+    title: '渠道状态',
     updating: '正在更新数据',
     updatedTo: '更新至 {time}',
     partialCoverage: '部分历史覆盖',
@@ -30,13 +30,20 @@ export default {
     groupBy: {
       label: '展示维度', platform: '平台', platformGroup: '平台 / 分组', platformModel: '平台 / 模型', platformGroupModel: '平台 / 分组 / 模型'
     },
-    trendView: { label: '趋势视图', pulse: '色块矩阵', line: '折线图' },
+    detail: {
+      filters: '筛选', groups: '全部分组', healthy: '健康', warning: '需关注', critical: '异常', unknown: '样本不足',
+      trend: '{metric}趋势', changes: '状态变化', noChange: '所选时间内没有状态变化',
+      range: { '90m': '近 90 分钟', '24h': '近 24 小时', '7d': '近 7 天', '30d': '近 30 天' },
+    },
+    trendView: { detail: '详情', label: '趋势视图', pulse: '色块矩阵', line: '折线图' },
     healthMode: { label: '健康显示', overall: '综合', success: '错误率', ttft: '首 Token', cache: '缓存率' },
     tabs: { aria: '明细维度', models: '模型', errors: '错误原因', users: '用户排行' },
     metrics: {
       rpm: 'RPM',
       tpm: 'TPM',
-      tps: '每秒 Token',
+      tps: '总吞吐量 (tok/s)',
+      outputSpeed: '输出速度',
+      outputSpeedDetail: '输出 Token ÷ 请求总耗时',
       rpmDetail: '每分钟请求数',
       rpmDetailWindowed: '每分钟请求数（当前窗口均值）',
       tpmDetail: '每分钟 Token 数',
@@ -45,7 +52,7 @@ export default {
       ttft: '首 Token',
       ttftP50: '首 Token P50',
       durationP50: '请求时长 P50',
-      cacheRate: '缓存率',
+      cacheRate: '缓存命中率',
       cacheDetail: '读缓存占比',
       successRate: '成功率',
       successRateValue: '成功率 {value}',
@@ -64,7 +71,9 @@ export default {
       title: '可用性趋势', description: '每行是一种渠道组合，每个色块代表一个统计区间；悬停查看明细', wheelZoom: '在色块上滚轮放大（区间变窄、色块变宽）', wheelZoomX: '在色块上滚轮放大（区间变窄、色块变宽）', dimension: '渠道维度', emptyTitle: '当前筛选窗口没有矩阵数据', legendAria: '健康分数图例', bad: '差', good: '好', healthyLegend: '健康 (≥80)', warningLegend: '需关注 (50–79)', criticalLegend: '异常 (<50)', unknownLegend: '无流量 / 样本不足', noTraffic: '该区间无流量', noTrafficAt: '{time} · 无流量', scoreLine: '健康分 {score}', resetZoom: '重置缩放'
     },
     chart: {
-      title: '可用性趋势', description: '平滑趋势：错误率 · 首 Token P50 · 缓存率', emptyTitle: '当前筛选窗口没有趋势数据', errorLegend: '错误率（左轴 %）', cacheLegend: '缓存率（左轴 %）', ttftLegend: '首 Token P50（右轴）', errorDataset: '错误率趋势 %', cacheDataset: '缓存率趋势 %', ttftDataset: '首 Token 趋势 P50 (ms)', percentAxis: '比率 %', resetZoom: '重置缩放'
+      title: '可用性趋势', description: '右轴可切换首 Token 延迟和输出速度。输出速度按请求总耗时计算，含首 Token 等待时间。',
+      emptyTitle: '当前筛选窗口没有趋势数据', errorLegend: '错误率', cacheLegend: '缓存命中率', rightAxis: '右轴指标',
+      errorDataset: '错误率', cacheDataset: '缓存命中率', percentAxis: '比率 %', resetZoom: '重置缩放'
     },
     errorDetail: { http: 'HTTP {code}', upstream: '上游 {code}', noMessage: '无错误消息', empty: '仅展示分类占比（样本消息仅管理员可见）' },
     errorCategories: {
@@ -128,7 +137,7 @@ export default {
       userContractTitle: '用户端展示约定',
       userContract: {
         health: '健康色三指标：错误率 60% + 首 Token P50 20% + 缓存率 20%（阈值可在上方配置）',
-        trend: '趋势可切换色块矩阵 / 折线图（错误率 · 缓存率 · 首 Token）',
+        trend: '趋势可切换色块矩阵 / 折线图（错误率 · 缓存命中率 · 首 Token · 输出速度）',
         latency: '延迟展示 AVG · P50 · P90；不展示绝对请求数 / 错误数',
         models: '模型列表留空时展示真实模型名，不会全部归入「其他」',
       },

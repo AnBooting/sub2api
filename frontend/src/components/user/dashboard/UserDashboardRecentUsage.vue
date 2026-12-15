@@ -1,43 +1,39 @@
 <template>
-  <div class="card">
-   <div class="flex items-center justify-between border-b border-rule px-6 py-4">
-   <h2 class="text-ink">{{ t('dashboard.recentUsage') }}</h2>
-      <span class="badge badge-gray">{{ t('dashboard.last7Days') }}</span>
+  <section class="card p-4">
+    <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
+      <h2 class="text-base font-semibold">{{ t('dashboard.recentUsage') }}</h2>
+      <router-link v-if="showAll" to="/usage" class="inline-flex items-center gap-1 text-sm text-signal hover:underline">
+        {{ t('dashboard.viewAllUsage') }}
+        <Icon name="arrowRight" size="sm" />
+      </router-link>
     </div>
-    <div class="p-6">
-      <div v-if="loading" class="flex items-center justify-center py-12">
-        <LoadingSpinner size="lg" />
-      </div>
-      <div v-else-if="data.length === 0" class="py-8">
-        <EmptyState :title="t('dashboard.noUsageRecords')" :description="t('dashboard.startUsingApi')" />
-      </div>
-      <div v-else class="space-y-3">
-   <div v-for="log in data" :key="log.id" class="flex items-center justify-between rounded-xl bg-paper-inset p-4 transition-colors hover:bg-paper-inset /50 dark:hover:bg-surface">
-          <div class="flex items-center gap-4">
-            <div class="flex h-10 w-10 items-center justify-center rounded-xl bg-primary-100 dark:bg-primary-900/30">
-              <Icon name="beaker" size="md" class="text-primary-600 dark:text-primary-400" />
-            </div>
-            <div>
-   <p class="text-sm font-medium text-ink">{{ log.model }}</p>
-   <p class="text-xs text-ink-soft">{{ formatDateTime(log.created_at) }}</p>
-            </div>
-          </div>
-          <div class="text-right">
-            <p class="text-sm font-semibold">
-   <span class="text-success-600 dark:text-success-400" :title="t('dashboard.actual')">{{ formatCustomerCredit(formatCost(log.actual_cost)) }}</span>
-   <span class="font-normal text-ink-faint" :title="t('dashboard.standard')"> / {{ formatCustomerCredit(formatCost(log.total_cost)) }}</span>
-            </p>
-   <p class="text-xs text-ink-soft">{{ (log.input_tokens + log.output_tokens).toLocaleString() }} tokens</p>
-          </div>
-        </div>
-
-        <router-link to="/usage" class="flex items-center justify-center gap-2 py-3 text-sm font-medium text-primary-600 transition-colors hover:text-primary-700 dark:text-primary-400 dark:hover:text-primary-300">
-          {{ t('dashboard.viewAllUsage') }}
-          <Icon name="arrowRight" size="sm" />
-        </router-link>
-      </div>
-    </div>
-  </div>
+    <div v-if="loading" class="flex justify-center py-12"><LoadingSpinner size="lg" /></div>
+    <EmptyState v-else-if="!data.length" :title="t('dashboard.noUsageRecords')" :description="t('dashboard.startUsingApi')" />
+    <table v-else class="w-full table-fixed text-left text-sm tabular-nums [overflow-wrap:anywhere]">
+      <thead class="text-xs text-ink-soft">
+        <tr>
+          <th scope="col" class="w-1/3 py-2">{{ t('dashboard.model') }}</th>
+          <th scope="col" class="hidden sm:table-cell">{{ t('usage.time') }}</th>
+          <th scope="col" class="w-1/4 text-right sm:w-1/6">{{ t('dashboard.tokens') }}</th>
+          <th scope="col" class="text-right">{{ t('dashboard.actual') }} / {{ t('dashboard.standard') }}</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr v-for="log in data" :key="log.id" class="border-t border-rule hover:bg-paper-inset">
+          <td class="py-3 pr-2 font-medium">
+            {{ log.model }}
+            <span class="block text-xs font-normal text-ink-soft sm:hidden">{{ formatDateTime(log.created_at) }}</span>
+          </td>
+          <td class="hidden text-ink-soft sm:table-cell">{{ formatDateTime(log.created_at) }}</td>
+          <td class="text-right">{{ (log.input_tokens + log.output_tokens + log.cache_creation_tokens + log.cache_read_tokens).toLocaleString() }}</td>
+          <td class="text-right">
+            <span class="text-success-600 dark:text-success-400">{{ formatCustomerCredit(formatCost(log.actual_cost)) }}</span>
+            <span class="block text-ink-soft sm:inline"><span class="hidden sm:inline"> / </span>{{ formatCustomerCredit(formatCost(log.total_cost)) }}</span>
+          </td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
 </template>
 
 <script setup lang="ts">
@@ -50,6 +46,7 @@ import { formatDateTime } from '@/utils/format'
 import type { UsageLog } from '@/types'
 
 defineProps<{
+  showAll: boolean
   data: UsageLog[]
   loading: boolean
 }>()

@@ -131,6 +131,12 @@ func RegisterAdminRoutes(
 
 		// 操作审计日志
 		registerAuditLogRoutes(admin, h, stepUpAuth)
+		cyber := admin.Group("/cyber-events")
+		cyber.GET("/settings", h.APIKey.CyberSettings)
+		cyber.PUT("/settings", h.APIKey.CyberSettings)
+		cyber.GET("", h.APIKey.CyberEvents)
+		cyber.GET("/:id", h.APIKey.CyberEvent)
+		cyber.POST("/:id/decision", h.APIKey.CyberEvent)
 
 		// 白标充值中心：商品同步状态（只读）
 		registerShopSyncStatusRoutes(admin, h)
@@ -726,6 +732,8 @@ func registerUsageRoutes(admin *gin.RouterGroup, h *handler.Handlers) {
 	{
 		usage.GET("", h.Admin.Usage.List)
 		usage.GET("/stats", h.Admin.Usage.Stats)
+		usage.GET("/upstream-audit", h.Admin.Usage.UpstreamAudit)
+		usage.PUT("/upstream-audit/:id/prices", h.Admin.Usage.SaveUpstreamAuditPrices)
 		usage.GET("/search-users", h.Admin.Usage.SearchUsers)
 		usage.GET("/search-api-keys", h.Admin.Usage.SearchAPIKeys)
 		usage.GET("/cleanup-tasks", h.Admin.Usage.ListCleanupTasks)

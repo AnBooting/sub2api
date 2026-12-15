@@ -30,6 +30,9 @@ function makeStats(over: Partial<UserStatsType> = {}): UserStatsType {
     total_tokens: 0,
     total_cost: 0,
     total_actual_cost: 0,
+    wallet_cost_24h: 0,
+    wallet_cost_7d: 0,
+    wallet_cost_30d: 0,
     today_requests: 0,
     today_input_tokens: 0,
     today_output_tokens: 0,
@@ -73,7 +76,7 @@ function quota(over: Partial<PlatformQuotaItem> & { platform: string }): Platfor
 function mountStats(stats: UserStatsType, platformQuotas: PlatformQuotaItem[] | null = null, isSimple = false) {
   return mount(UserDashboardStats, {
     props: { stats, balance: 0, isSimple, platformQuotas },
-    global: { stubs: { Icon: true } },
+    global: { stubs: { Icon: true, RouterLink: true } },
   })
 }
 
@@ -82,7 +85,49 @@ function cardPlatforms(w: VueWrapper): string[] {
   return w.findAll('[data-testid="platform-card"]').map((c) => c.attributes('data-platform') ?? '')
 }
 
+describe('钱包消耗与预计可用时间', () => {
+  it('uses the selected wallet window and available balance without subtracting holds twice', async () => {
+    const w = mountStats(makeStats({ wallet_cost_24h: 12, wallet_cost_7d: 14, wallet_cost_30d: 30, total_actual_cost: 500 }))
+    await w.setProps({ balance: 6, frozenBalance: 4 })
+    const panel = w.get('.wallet-history')
+    const periods = panel.findAll('button')
+    expect(periods.map(b => b.get('strong').text())).toEqual(['12.00 Credit', '14.00 Credit', '30.00 Credit'])
+    expect(periods[1].attributes('aria-pressed')).toBe('true')
+    expect(panel.text()).toContain('dashboard.walletDays:{"count":3}')
+    expect(panel.text()).toContain('2.00 Credit')
+    await periods[0].trigger('click')
+    expect(panel.text()).toContain('dashboard.walletHours:{"count":12}')
+    await periods[2].trigger('click')
+    expect(panel.text()).toContain('dashboard.walletDays:{"count":6}')
+    w.unmount()
+  })
+
+  it('distinguishes no recent spend from an exhausted balance and respects simple mode', async () => {
+    const w = mountStats(makeStats())
+    expect(w.get('.wallet-history').text()).toContain('dashboard.walletEmpty')
+    await w.setProps({ balance: 2 })
+    expect(w.get('.wallet-history').text()).toContain('dashboard.walletNoSpend')
+    await w.setProps({ isSimple: true })
+    expect(w.find('.wallet-history').exists()).toBe(false)
+    w.unmount()
+  })
+})
+
 describe('UserDashboardStats 按平台拆分', () => {
+  it('keeps large balances, actual spend, standard cost and remaining quotas distinct', async () => {
+    const w = mountStats(makeStats({ total_actual_cost: 12, total_cost: 120 }), [
+      quota({ platform: 'openai', daily_limit_usd: 10, daily_usage_usd: 2.5, weekly_limit_usd: 15, weekly_usage_usd: 16 }),
+    ])
+    await w.setProps({ balance: 1356.5 })
+    expect(w.get('.wallet').text()).toContain('1356.50 Credit')
+    expect(w.get('.usage-cards').text()).toContain('12.0000 Credit')
+    expect(w.get('.usage-cards').text()).toContain('120.0000 Credit')
+    const card = w.get('[data-platform="openai"]').text()
+    expect(card).toContain('dashboard.quotaLeft · 7.50 Credit')
+    expect(card).toContain('dashboard.quotaLeft · 0.00 Credit')
+    w.unmount()
+  })
+
   it.each([false, true])('keeps 100 balance and 38.5 historic consumption as Credit in native-CNY mode=%s', async (enabled) => {
     configureBillingCredits(enabled)
     const wrapper = mountStats(makeStats({ total_actual_cost: 38.5, today_actual_cost: 38.5 }))

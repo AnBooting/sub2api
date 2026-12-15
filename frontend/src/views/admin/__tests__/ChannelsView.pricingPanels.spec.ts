@@ -6,7 +6,7 @@
  */
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { createRouter, createMemoryHistory, routerKey } from 'vue-router'
+import { createRouter, createMemoryHistory } from 'vue-router'
 import ChannelsView from '../ChannelsView.vue'
 import type { Channel, ChannelModelPricing } from '@/api/admin/channels'
 

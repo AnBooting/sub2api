@@ -7,6 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   buildPriceTableRows,
+  cardStatusOf,
   collectPricingAuditData,
   effectiveRuleRefs,
   isRuleComplete,
@@ -214,6 +215,15 @@ describe('resolveMissingPriceRows', () => {
     expect(rows[0].scope).toBe('channel')
     expect(rows[0].scopeId).toBe(1)
     expect(rows[0].missingFields).toEqual(['output_price'])
+  })
+
+  it('recognizes native token billing without assuming a missing cache write price is zero', () => {
+    const data = collectPricingAuditData([channel({ model_pricing: [rule({ models: ['deepseek'] })] })], [])
+    const probe = { results: { deepseek: { found: true, native_cny: true, currency: 'CNY' as const,
+      snapshot_ready: false, input_price: 1e-6, output_price: 4e-6, cache_write_price: null, image_output_price: 0 } }, failures: {} }
+    expect(resolveMissingPriceRows(data, probe)).toEqual([])
+    expect(cardStatusOf('deepseek', probe)).toBe('usable')
+    expect(buildPriceTableRows(data, probe)[0]).toMatchObject({ currency: 'CNY', inputPrice: 1, outputPrice: 4, cacheWritePrice: null, imagePrice: null })
   })
 
   it('falls back to the default price card when the matching rule carries no price at all', () => {

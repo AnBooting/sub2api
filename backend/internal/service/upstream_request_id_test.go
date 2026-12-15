@@ -8,7 +8,22 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestUpstreamRequestIDFromHeaders_UnconfiguredAccountRecordsNothing(t *testing.T) {
+func TestUpstreamRequestIDFromHeaders_APIKeyDefaults(t *testing.T) {
+	a := &Account{Type: AccountTypeAPIKey, Platform: PlatformOpenAI}
+	h := http.Header{}
+	h.Set("X-Request-ID", "provider")
+	require.Equal(t, "provider", UpstreamRequestIDFromHeaders(a, h))
+	h.Set("X-Client-Request-ID", "relay")
+	require.Equal(t, "relay", UpstreamRequestIDFromHeaders(a, h))
+	h.Set("X-Oneapi-Request-Id", "new-api")
+	require.Equal(t, "new-api", UpstreamRequestIDFromHeaders(a, h))
+	a.Extra = map[string]any{AccountExtraUpstreamRequestIDHeader: "X-Bill-ID"}
+	require.Empty(t, UpstreamRequestIDFromHeaders(a, h))
+	h.Set("X-Bill-ID", "custom")
+	require.Equal(t, "custom", UpstreamRequestIDFromHeaders(a, h))
+}
+
+func TestUpstreamRequestIDFromHeaders_NonAPIKeyWithoutConfiguration(t *testing.T) {
 	h := http.Header{}
 	h.Set("X-Client-Request-ID", "sub2api-client")
 	h.Set("X-Request-ID", "sub2api-local")

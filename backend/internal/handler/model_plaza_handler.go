@@ -67,10 +67,11 @@ type modelPlazaTimePricing struct {
 
 // modelPlazaModel 广场模型条目：实收口径展示定价（白名单形态）+ 官方参考价。
 type modelPlazaModel struct {
-	Name            string                     `json:"name"`
-	Platform        string                     `json:"platform"`
-	Pricing         *userSupportedModelPricing `json:"pricing"`
-	OfficialPricing *modelPlazaOfficialPricing `json:"official_pricing"`
+	DeepSeekPricingState *dto.DeepSeekPricingStateDTO `json:"deepseek_pricing_state,omitempty"`
+	Name                 string                       `json:"name"`
+	Platform             string                       `json:"platform"`
+	Pricing              *userSupportedModelPricing   `json:"pricing"`
+	OfficialPricing      *modelPlazaOfficialPricing   `json:"official_pricing"`
 	// LongContextBasis 多档时的计价基准："whole_request"（整单按档）| "marginal"（仅超出部分）。
 	LongContextBasis string `json:"long_context_basis,omitempty"`
 	// TimePricing 分时倍率时段，落在时段内的请求整单乘倍率；无分时省略。
@@ -107,8 +108,9 @@ type modelPlazaGroup struct {
 
 // modelPlazaResponse 广场页响应。
 type modelPlazaResponse struct {
-	Description string            `json:"description"`
-	Groups      []modelPlazaGroup `json:"groups"`
+	ReferenceModels []modelPlazaModel `json:"reference_models"`
+	Description     string            `json:"description"`
+	Groups          []modelPlazaGroup `json:"groups"`
 }
 
 // Get 返回模型广场数据。
@@ -160,10 +162,16 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	// 广场可匿名访问，分组文案随请求语言变化，提示中间缓存按语言区分。
 	// 追加而非覆盖：CORS 中间件已为具体来源写入 Vary: Origin。
 	c.Writer.Header().Add("Vary", "Accept-Language")
+	refs := h.plazaService.ReferenceModels(visible)
+	referenceModels := make([]modelPlazaModel, 0, len(refs))
+	for _, m := range refs {
+		referenceModels = append(referenceModels, modelPlazaModel{Name: m.Name, Platform: m.Platform, Pricing: toUserPricing(m.Pricing)})
+	}
 	out := toLocalizedModelPlazaGroups(visible, userRates, c.GetHeader("Accept-Language"))
 	response.Success(c, modelPlazaResponse{
-		Description: rt.Description,
-		Groups:      out,
+		Description:     rt.Description,
+		Groups:          out,
+		ReferenceModels: referenceModels,
 	})
 }
 
@@ -196,6 +204,9 @@ func toLocalizedModelPlazaGroups(visible []service.PlazaGroup, userRates map[int
 	out := make([]modelPlazaGroup, 0, len(visible))
 	for i := range visible {
 		group := toModelPlazaGroupDTO(&visible[i], userRates)
+		if len(visible[i].Models) > 0 && len(group.Models) == 0 {
+			continue
+		}
 		group.Name, group.Description = visible[i].I18n.Localize(acceptLanguage, group.Name, group.Description)
 		out = append(out, group)
 	}
@@ -207,13 +218,17 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 	models := make([]modelPlazaModel, 0, len(g.Models))
 	for i := range g.Models {
 		m := &g.Models[i]
+		if m.ReferenceOnly {
+			continue
+		}
 		models = append(models, modelPlazaModel{
-			Name:             m.Name,
-			Platform:         m.Platform,
-			Pricing:          toUserPricing(m.Pricing),
-			OfficialPricing:  toModelPlazaOfficialPricing(m.OfficialPricing),
-			LongContextBasis: string(m.LongContextBasis),
-			TimePricing:      toModelPlazaTimePricing(m.TimePricing),
+			Name:                 m.Name,
+			DeepSeekPricingState: dto.DeepSeekPricingStateDTOFromService(m.DeepSeekPricingState),
+			Platform:             m.Platform,
+			Pricing:              toUserPricing(m.Pricing),
+			OfficialPricing:      toModelPlazaOfficialPricing(m.OfficialPricing),
+			LongContextBasis:     string(m.LongContextBasis),
+			TimePricing:          toModelPlazaTimePricing(m.TimePricing),
 		})
 	}
 	dto := modelPlazaGroup{

@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"fmt"
+	"maps"
 	"sort"
 	"strings"
 	"time"
@@ -25,10 +26,12 @@ type PlazaOfficialPricing struct {
 
 // PlazaModel 模型广场中单个模型条目：按实收口径合成的展示定价 + 官方参考价。
 type PlazaModel struct {
-	Name            string
-	Platform        string
-	Pricing         *ChannelModelPricing
-	OfficialPricing *PlazaOfficialPricing
+	ReferenceOnly        bool
+	DeepSeekPricingState *DeepSeekPricingState
+	Name                 string
+	Platform             string
+	Pricing              *ChannelModelPricing
+	OfficialPricing      *PlazaOfficialPricing
 	// LongContextBasis 多档时的计价基准（整单 / 仅超出部分），单档为空。
 	LongContextBasis ContextPricingBasis
 	// TimePricing 计费会生效的分时倍率时段；无分时为 nil。
@@ -70,6 +73,7 @@ type PlazaGroup struct {
 // 模型枚举来自渠道配置；token 模型的展示单价与阶梯由 BillingService 的阶梯表
 // 查询给出（与扣费走同一条解析链与计费函数），图片/按次模型沿用渠道/分组档位价。
 type ModelPlazaService struct {
+	accountRepo    AccountRepository
 	channelRepo    ChannelRepository
 	groupRepo      GroupRepository
 	pricingService *PricingService
@@ -87,8 +91,10 @@ func NewModelPlazaService(
 	pricingService *PricingService,
 	billingService *BillingService,
 	resolver *ModelPricingResolver,
+	accountRepo AccountRepository,
 ) *ModelPlazaService {
 	return &ModelPlazaService{
+		accountRepo:    accountRepo,
 		channelRepo:    channelRepo,
 		groupRepo:      groupRepo,
 		pricingService: pricingService,
@@ -113,7 +119,7 @@ func (s *ModelPlazaService) now() time.Time {
 //   - 渠道按 lower(name) 排序后遍历，保证同名模型去重结果确定；
 //   - 同分组同名模型「先见者胜」，仅当已存条目无定价而新条目有定价时升级替换；
 //   - token 模型的单价与阶梯按实收口径合成（见 ResolveContextPricingSchedule），
-//     图片计费模型的档位价按实收口径合成（见 plazaImageDisplayPricing）；
+//     图片计费模型的档位价按实收口径合成（见 groupImagePricing）；
 //   - 每个模型附带官方参考价（查不到为 nil）；
 //   - 只返回 Models 非空的分组；分组按 RateMultiplier 升序（同倍率按名称），
 //     组内模型按名称排序。
@@ -174,7 +180,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		}
 		ch.normalizeBillingModelSource()
 		supported := ch.SupportedModels()
-		fillGlobalPricingFallback(s.pricingService, supported)
+		fillGlobalPricingFallback(s.pricingService, supported, ch.ID, s.now())
 
 		for _, gid := range ch.GroupIDs {
 			pg, ok := byGroup[gid]
@@ -195,7 +201,10 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 				} else if m.Platform != pg.Platform {
 					continue
 				}
-				key := modelKey{platform: m.Platform, name: m.Name}
+				if strings.Contains(m.Name, "*") || !groupEnt[gid].ModelAllowlist.Allows(m.Name) {
+					continue
+				}
+				key := modelKey{platform: m.Platform, name: strings.ToLower(m.Name)}
 				if at, seen := idx[key]; seen {
 					// 先见者胜；仅当已存条目无定价而新条目有定价时升级。
 					if pg.Models[at].Pricing == nil && m.Pricing != nil {
@@ -213,6 +222,71 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		}
 	}
 
+	// Only request-side names belong in the public catalogue. One query for all groups.
+	if s.accountRepo != nil {
+		accounts, err := s.accountRepo.ListSchedulable(ctx)
+		if err != nil {
+			return nil, fmt.Errorf("list plaza accounts: %w", err)
+		}
+		candidates := make(map[int64]map[modelKey]string)
+		add := func(g *Group, platform, name string) {
+			name = strings.TrimSpace(name)
+			if name == "" || strings.Contains(name, "*") || !g.ModelAllowlist.Allows(name) {
+				return
+			}
+			if g.Platform == PlatformComposite {
+				if !isConcreteRequestPlatform(platform) {
+					return
+				}
+			} else if platform != g.Platform {
+				return
+			}
+			k := modelKey{platform, strings.ToLower(name)}
+			if _, found := modelIdx[g.ID][k]; found {
+				return
+			}
+			if candidates[g.ID] == nil {
+				candidates[g.ID] = make(map[modelKey]string)
+			}
+			if prev := candidates[g.ID][k]; prev == "" || name < prev {
+				candidates[g.ID][k] = name
+			}
+		}
+		for i := range accounts {
+			a := &accounts[i]
+			mapping := a.GetModelMapping()
+			for _, id := range a.GroupIDs {
+				g := groupEnt[id]
+				if g == nil {
+					continue
+				}
+				for name := range mapping {
+					add(g, a.Platform, name)
+				}
+				if g.ModelAllowlist.Enabled {
+					for _, name := range g.ModelAllowlist.Models {
+						if a.IsModelSupported(name) {
+							add(g, a.Platform, name)
+						}
+					}
+				}
+			}
+		}
+		for id, g := range groupEnt {
+			for _, p := range g.ModelPricing {
+				platform := p.Platform
+				if platform == "" {
+					platform = g.Platform
+				}
+				for _, name := range p.Models {
+					add(g, platform, name)
+				}
+			}
+			for k, name := range candidates[id] {
+				byGroup[id].Models = append(byGroup[id].Models, PlazaModel{Name: name, Platform: k.platform})
+			}
+		}
+	}
 	officialMemo := make(map[string]*PlazaOfficialPricing)
 	out := make([]PlazaGroup, 0, len(order))
 	for _, gid := range order {
@@ -227,9 +301,41 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 			return pg.Models[i].Platform < pg.Models[j].Platform
 		})
 		g := groupEnt[gid]
-		for j := range pg.Models {
-			s.fillDisplayPricing(ctx, &pg.Models[j], g)
-			pg.Models[j].OfficialPricing = s.lookupOfficialPricing(ctx, pg.Models[j].Name, officialMemo)
+		listed := pg.Models[:0]
+		for _, m := range pg.Models {
+			if s.resolver != nil {
+				at := s.now()
+				price := s.resolver.Resolve(ctx, PricingInput{Model: m.Name, GroupID: &g.ID, Group: g, PricingAt: at})
+				if err := requestResolvedPricingAvailability(s.billingService, m.Name, price); err != nil {
+					if m.Pricing == nil {
+						continue
+					}
+					// A published channel rate can still be compared, but is not a billable route.
+					m.ReferenceOnly = true
+				}
+				if price.Mode == BillingModeImage || price.Mode == BillingModePerRequest || price.Mode == BillingModeVideo {
+					m.Pricing = price.channelPricing
+				} else if price.BasePricing != nil {
+					if m.Pricing == nil {
+						m.Pricing = &ChannelModelPricing{BillingMode: BillingModeToken, Currency: price.BasePricing.Currency}
+					}
+					if price.deepseekCalendar != nil {
+						state := &DeepSeekPricingState{Timezone: DeepSeekPricingTimezone}
+						state.State, state.Label, state.Multiplier = deepseekOfficialStateAt(at, price.deepseekCalendar)
+						if next, ok := deepseekOfficialNextSwitchAt(at, price.deepseekCalendar); ok {
+							state.NextSwitchAt = &next
+						}
+						m.DeepSeekPricingState = state
+					}
+				}
+			}
+			s.fillDisplayPricing(ctx, &m, g)
+			m.OfficialPricing = s.lookupOfficialPricing(ctx, m.Name, officialMemo)
+			listed = append(listed, m)
+		}
+		pg.Models = listed
+		if len(listed) == 0 {
+			continue
 		}
 		out = append(out, *pg)
 	}
@@ -241,6 +347,73 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		return out[i].Name < out[j].Name
 	})
 	return out, nil
+}
+
+// ReferenceModels publishes only price catalogue entries and visible channel quotes.
+// Never infer an account, route or group from a catalogue entry.
+func (s *ModelPlazaService) ReferenceModels(visible []PlazaGroup) []PlazaModel {
+	seen := map[string]bool{}
+	models := map[string]PlazaModel{}
+	for _, g := range visible {
+		for _, m := range g.Models {
+			key := strings.ToLower(m.Name)
+			if !m.ReferenceOnly {
+				seen[key] = true
+			} else if m.Pricing != nil {
+				models[key] = m
+			}
+		}
+	}
+	p := s.pricingService
+	if p != nil {
+		// Snapshot exact catalog entries once. A USD reference never authorizes a CNY request.
+		nativeEnabled := p.GetControls().NativeCNYEnabled
+		p.mu.RLock()
+		entries := maps.Clone(p.pricingData)
+		nativeCards := maps.Clone(p.nativeCNYCards)
+		p.mu.RUnlock()
+		for name, entry := range entries {
+			key := strings.ToLower(name)
+			if entry == nil || seen[key] || strings.Contains(name, "*") {
+				continue
+			}
+			price := synthesizePricingFromLiteLLM(entry, nil)
+			price.ImageInputPrice = nonZeroPtr(entry.InputCostPerImageToken)
+			if price.BillingMode == BillingModeImage && price.PerRequestPrice == nil {
+				price.BillingMode = BillingModeToken
+			}
+			if price.ImageInputPrice == nil && price.CacheWrite1hPrice == nil && price.InputPrice == nil && price.OutputPrice == nil && price.PerRequestPrice == nil && price.ImageOutputPrice == nil && price.CacheWritePrice == nil && price.CacheReadPrice == nil {
+				continue
+			}
+			provider := entry.LiteLLMProvider
+			models[key] = PlazaModel{Name: name, Platform: provider, Pricing: price, ReferenceOnly: true}
+		}
+		if nativeEnabled {
+			at := s.now()
+			for _, card := range nativeCards {
+				name := card.ModelID
+				key := strings.ToLower(name)
+				if name == "" || seen[key] || strings.Contains(name, "*") {
+					continue
+				}
+				native, err := p.nativePricingAt(name, at)
+				if err != nil {
+					continue
+				}
+				rates := native.NativeCard.ratesAt(0, at)
+				price := &ChannelModelPricing{Currency: "CNY", BillingMode: BillingModeToken, InputPrice: nativePerToken(rates.Input), OutputPrice: nativePerToken(rates.Output), CacheReadPrice: nativePerToken(rates.CacheRead), CacheWritePrice: nativePerToken(rates.CacheWrite)}
+				models[key] = PlazaModel{Name: name, Platform: card.Provider, Pricing: price, ReferenceOnly: true}
+			}
+		}
+	}
+	out := make([]PlazaModel, 0, len(models))
+	for k, m := range models {
+		if !seen[k] {
+			out = append(out, m)
+		}
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i].Name < out[j].Name })
+	return out
 }
 
 // fillDisplayPricing 把模型的展示定价换成实收口径：
@@ -266,7 +439,7 @@ func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaMode
 			return
 		}
 	}
-	m.Pricing = plazaImageDisplayPricing(m.Pricing, g)
+	m.Pricing = groupImagePricing(m.Pricing, g)
 }
 
 // plazaPricingFromSchedule 把阶梯表压成展示用的 ChannelModelPricing：
@@ -308,53 +481,6 @@ func plazaIntervalsFromTiers(tiers []ContextPricingTier) []PricingInterval {
 		})
 	}
 	return intervals
-}
-
-// plazaImageDisplayPricing 为图片计费模型合成展示定价，使档位价与实收口径一致：
-// 每档（1K/2K/4K）单价 = 分组图片价 > 渠道同档位价 > 渠道默认按次价，无价的档不展示。
-// 分组未配任何图片价、或定价非图片模式时原样返回。返回克隆，不修改入参
-// （渠道定价指针指向缓存共享数据）。
-func plazaImageDisplayPricing(p *ChannelModelPricing, g *Group) *ChannelModelPricing {
-	if p == nil || g == nil || p.BillingMode != BillingModeImage {
-		return p
-	}
-	if g.ImagePrice1K == nil && g.ImagePrice2K == nil && g.ImagePrice4K == nil {
-		return p
-	}
-	channelTierPrice := func(label string) *float64 {
-		for i := range p.Intervals {
-			if p.Intervals[i].TierLabel == label && p.Intervals[i].PerRequestPrice != nil {
-				return p.Intervals[i].PerRequestPrice
-			}
-		}
-		return p.PerRequestPrice
-	}
-	tiers := []struct {
-		label      string
-		groupPrice *float64
-	}{
-		{"1K", g.ImagePrice1K},
-		{"2K", g.ImagePrice2K},
-		{"4K", g.ImagePrice4K},
-	}
-	clone := *p
-	clone.Intervals = make([]PricingInterval, 0, len(tiers))
-	for i, t := range tiers {
-		price := t.groupPrice
-		if price == nil {
-			price = channelTierPrice(t.label)
-		}
-		if price == nil {
-			continue
-		}
-		v := *price
-		clone.Intervals = append(clone.Intervals, PricingInterval{
-			TierLabel:       t.label,
-			PerRequestPrice: &v,
-			SortOrder:       i,
-		})
-	}
-	return &clone
 }
 
 // lookupOfficialPricing 查询模型的官方参考价（与计费同源：LiteLLM → 内置兜底 → 模型策略），

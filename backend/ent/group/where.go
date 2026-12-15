@@ -255,6 +255,11 @@ func LongContextPricingEnabled(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldLongContextPricingEnabled, v))
 }
 
+// BlockProbes applies equality check predicate on the "block_probes" field. It's identical to BlockProbesEQ.
+func BlockProbes(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldBlockProbes, v))
+}
+
 // ClaudeCodeOnly applies equality check predicate on the "claude_code_only" field. It's identical to ClaudeCodeOnlyEQ.
 func ClaudeCodeOnly(v bool) predicate.Group {
 	return predicate.Group(sql.FieldEQ(FieldClaudeCodeOnly, v))
@@ -2103,6 +2108,16 @@ func ModelPricingIsNil() predicate.Group {
 // ModelPricingNotNil applies the NotNil predicate on the "model_pricing" field.
 func ModelPricingNotNil() predicate.Group {
 	return predicate.Group(sql.FieldNotNull(FieldModelPricing))
+}
+
+// BlockProbesEQ applies the EQ predicate on the "block_probes" field.
+func BlockProbesEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldEQ(FieldBlockProbes, v))
+}
+
+// BlockProbesNEQ applies the NEQ predicate on the "block_probes" field.
+func BlockProbesNEQ(v bool) predicate.Group {
+	return predicate.Group(sql.FieldNEQ(FieldBlockProbes, v))
 }
 
 // ClaudeCodeOnlyEQ applies the EQ predicate on the "claude_code_only" field.

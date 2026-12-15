@@ -161,6 +161,11 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 		return
 	}
 
+	apiKey, probeBlocked := applyUsageProbePolicy(c, apiKey, body)
+	if probeBlocked {
+		return
+	}
+
 	setOpsRequestContext(c, "", false)
 
 	bodyRef := service.NewRequestBodyRef(body)
@@ -252,7 +257,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 	geminiMessages := messagePlatformResolvesToGemini(c, apiKey)
 	// 命中 mock 形状时只延迟价格预检，不跳过冻结：是否真的 mock 取决于选中账号的
 	// IsInterceptWarmupEnabled()，在账号确定前无法判断。见 ensurePriceValidation。
-	mayInterceptLocally := detectInterceptType(body, reqModel, parsedReq.MaxTokens, isClaudeCodeClient) != InterceptTypeNone
+	mayInterceptLocally := !apiKey.IsProbe && detectInterceptType(body, reqModel, parsedReq.MaxTokens, isClaudeCodeClient) != InterceptTypeNone
 	lockedBilling, lockedOK := prepareSharedGatewayLockedBilling(c, h.gatewayService, apiKey, reqModel, body, reqLog, lockedMessagesBilling, mayInterceptLocally)
 	if !lockedOK {
 		return
@@ -675,7 +680,7 @@ func (h *GatewayHandler) Messages(c *gin.Context) {
 			)
 
 			// 检查请求拦截（预热请求、SUGGESTION MODE等）
-			if account.IsInterceptWarmupEnabled() {
+			if !apiKey.IsProbe && account.IsInterceptWarmupEnabled() {
 				interceptType := detectInterceptType(body, reqModel, parsedReq.MaxTokens, isClaudeCodeClient)
 				if interceptType != InterceptTypeNone {
 					if selection.Acquired && selection.ReleaseFunc != nil {

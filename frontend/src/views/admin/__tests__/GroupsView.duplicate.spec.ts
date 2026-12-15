@@ -154,6 +154,7 @@ const BaseDialogStub = defineComponent({
 
 function mountView() {
   return mount(GroupsView, {
+    attachTo: document.body,
     global: {
       stubs: {
         AppLayout: AppLayoutStub,
@@ -215,6 +216,29 @@ describe('GroupsView duplicate action', () => {
 
   afterEach(() => {
     vi.restoreAllMocks()
+  })
+
+  it.each([false, true])('loads and saves probe interception under Actions (initial: %s)', async initial => {
+    listGroups.mockResolvedValue({ items: [{ ...sourceGroup, block_probes: initial }], total: 1, pages: 1 })
+    updateGroup.mockResolvedValue(sourceGroup)
+    const wrapper = mountView()
+    try {
+      await flushPromises()
+      await wrapper.findAll('button').find(button => button.text() === 'common.edit')!.trigger('click')
+      await flushPromises()
+      const form = wrapper.get('#edit-group-form')
+      const toggle = form.get('[aria-label="admin.groups.blockProbes"]')
+      expect(toggle.isVisible()).toBe(false)
+      await form.findAll('button').find(button => button.text() === 'common.actions')!.trigger('click')
+      expect(toggle.isVisible()).toBe(true)
+      expect(toggle.attributes('aria-checked')).toBe(String(initial))
+      await toggle.trigger('click')
+      await form.trigger('submit')
+      await flushPromises()
+      expect(updateGroup).toHaveBeenCalledWith(42, expect.objectContaining({ block_probes: !initial }))
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('duplicates the selected group, reports success, and refreshes the list', async () => {

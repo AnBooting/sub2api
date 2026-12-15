@@ -26,6 +26,14 @@ vi.mock('vue-chartjs', () => ({
 }))
 
 describe('TokenUsageTrend', () => {
+  it('removes probe reads and prompt tokens only from the usage-page hit rate', () => {
+    const point = { date: '2026-12-14', requests: 2, input_tokens: 800, output_tokens: 100, cache_creation_tokens: 100, cache_read_tokens: 600, probe_prompt_tokens: 500, probe_read_tokens: 100, cost: 2, actual_cost: 1 }
+    const wrapper = mount(TokenUsageTrend, { props: { excludeProbes: true, trendData: [point, { ...point, probe_prompt_tokens: 1500, probe_read_tokens: 600 }] } })
+    const datasets = JSON.parse(wrapper.get('.chart-data').text()).datasets
+    expect(datasets.find((ds: any) => ds.label === 'Cache Hit Rate').data).toEqual([50, null])
+    expect(datasets.find((ds: any) => ds.label === 'Cache Read').data).toEqual([600, 600])
+    expect(datasets.find((ds: any) => ds.label === 'Input').data).toEqual([800, 800])
+  })
   it('calculates cache hit rate against all prompt tokens', () => {
     const wrapper = mount(TokenUsageTrend, {
       props: {

@@ -36,7 +36,7 @@ func review29DB(t *testing.T) *sql.DB {
  cache_creation_tokens BIGINT NOT NULL DEFAULT 0, cache_read_tokens BIGINT NOT NULL DEFAULT 0,
  total_cost NUMERIC NOT NULL DEFAULT 0, account_stats_cost NUMERIC, account_rate_multiplier NUMERIC, duration_ms INT)`)
 	require.NoError(t, err)
-	for _, name := range []string{"034_usage_dashboard_aggregation_tables.sql", "107_add_account_cost_to_dashboard_tables.sql", "222_group_usage_daily_rollups.sql", "223_group_usage_rollup_timezone.sql", "259_live_settlements.sql", "260_usage_stats_repair.sql"} {
+	for _, name := range []string{"034_usage_dashboard_aggregation_tables.sql", "107_add_account_cost_to_dashboard_tables.sql", "222_group_usage_daily_rollups.sql", "223_group_usage_rollup_timezone.sql", "259_live_settlements.sql", "260_usage_stats_repair.sql", "262_usage_probes.sql"} {
 		data, err := migrations.FS.ReadFile(name)
 		require.NoError(t, err)
 		_, err = db.Exec(string(data))
@@ -102,6 +102,40 @@ func TestReview29UpgradeDayMustNotSilentlySkipDashboardAggregation(t *testing.T)
 	require.NoError(t, db.QueryRow(`SELECT count(*) FROM usage_dashboard_hourly`).Scan(&buckets))
 	t.Logf("upgrade-day queue state=%s; hourly buckets=%d; AggregateRange error=%v", state, buckets, err)
 	require.Error(t, err, "skipping all current-day work must not report success and allow the service watermark to advance")
+}
+
+func TestFreshUsageStatsBoundary(t *testing.T) {
+	setGroupUsageRollupTestTimezone(t)
+	migration, err := migrations.FS.ReadFile("263_fresh_usage_stats_boundary.sql")
+	require.NoError(t, err)
+	for _, existing := range []bool{false, true} {
+		t.Run(fmt.Sprintf("existing=%t", existing), func(t *testing.T) {
+			db := review29DB(t)
+			review29Exec(t, db, `CREATE TABLE users(id bigint PRIMARY KEY);
+				UPDATE usage_stats_repair_control SET timezone_name='Asia/Shanghai', raw_safe_from='2026-12-12 11:22+08'`)
+			if existing {
+				review29Exec(t, db, `INSERT INTO users VALUES (1)`)
+			}
+			review29Exec(t, db, string(migration))
+			review29Exec(t, db, `INSERT INTO groups VALUES (7);
+				INSERT INTO usage_logs(group_id,created_at,actual_cost) VALUES(7,'2026-12-12 18:00+08',5)`)
+			var state string
+			require.NoError(t, db.QueryRow(`SELECT state FROM usage_stats_repair_days`).Scan(&state))
+			if existing {
+				require.Equal(t, "quarantine", state)
+				return
+			}
+			require.Equal(t, "dirty", state)
+			today := time.Date(2026, 12, 13, 0, 0, 0, 0, time.FixedZone("CST", 8*3600))
+			repo := newDashboardAggregationRepositoryWithSQL(db)
+			require.NoError(t, repo.SyncGroupUsageRollups(context.Background(), today))
+			require.NoError(t, repo.AggregateRange(context.Background(), today.AddDate(0, 0, -1), today))
+			var cost float64
+			require.NoError(t, db.QueryRow(`SELECT d.actual_cost FROM usage_dashboard_daily d
+				JOIN usage_group_daily_rollups g USING(bucket_date) WHERE d.actual_cost=g.actual_cost AND g.group_id=7`).Scan(&cost))
+			require.Equal(t, 5.0, cost)
+		})
+	}
 }
 
 func TestReview29FullMigrationRunner(t *testing.T) {

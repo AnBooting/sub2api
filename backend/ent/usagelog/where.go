@@ -290,6 +290,11 @@ func VideoDurationSeconds(v int) predicate.UsageLog {
 	return predicate.UsageLog(sql.FieldEQ(FieldVideoDurationSeconds, v))
 }
 
+// IsProbe applies equality check predicate on the "is_probe" field. It's identical to IsProbeEQ.
+func IsProbe(v bool) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldEQ(FieldIsProbe, v))
+}
+
 // CacheTTLOverridden applies equality check predicate on the "cache_ttl_overridden" field. It's identical to CacheTTLOverriddenEQ.
 func CacheTTLOverridden(v bool) predicate.UsageLog {
 	return predicate.UsageLog(sql.FieldEQ(FieldCacheTTLOverridden, v))
@@ -2643,6 +2648,16 @@ func VideoDurationSecondsIsNil() predicate.UsageLog {
 // VideoDurationSecondsNotNil applies the NotNil predicate on the "video_duration_seconds" field.
 func VideoDurationSecondsNotNil() predicate.UsageLog {
 	return predicate.UsageLog(sql.FieldNotNull(FieldVideoDurationSeconds))
+}
+
+// IsProbeEQ applies the EQ predicate on the "is_probe" field.
+func IsProbeEQ(v bool) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldEQ(FieldIsProbe, v))
+}
+
+// IsProbeNEQ applies the NEQ predicate on the "is_probe" field.
+func IsProbeNEQ(v bool) predicate.UsageLog {
+	return predicate.UsageLog(sql.FieldNEQ(FieldIsProbe, v))
 }
 
 // CacheTTLOverriddenEQ applies the EQ predicate on the "cache_ttl_overridden" field.

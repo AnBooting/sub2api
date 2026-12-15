@@ -31,13 +31,6 @@
     font-family: var(--font-ui);
     font-feature-settings: 'cv05' 1;
     line-height: 1.65;
-    /* 纸的质感：极淡的暖色渐层，让大面积留白不显平，也不读作装饰渐变 */
-    background-image: radial-gradient(
-      120% 90% at 50% -10%,
-      rgb(var(--surface) / 0.9) 0%,
-      rgb(var(--paper) / 0) 62%
-    );
-    background-attachment: fixed;
   }
 
   /* 痕量线：所有分隔的默认值 */
@@ -47,12 +40,10 @@
     border-color: rgb(var(--rule));
   }
 
-  /* 标题用编辑体衬线：这是整个界面气质的来源。
-   * 衬线在小字号会糊，所以只在 h1/h2 切到它。 */
   h1,
   h2 {
     font-family: var(--font-display);
-    font-weight: 500;
+    font-weight: 600;
     letter-spacing: var(--track-display);
     line-height: 1.15;
     color: rgb(var(--ink));
@@ -186,6 +177,17 @@
   }
 
   /* ============ 图签（页面顶部） ============ */
+  .gateway-dashboard h1 {
+    @apply text-xl font-semibold;
+  }
+  .gateway-dashboard :is(.panel, .card) {
+    box-shadow: none;
+  }
+  .gateway-dashboard .stat-value {
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
   .title-block {
     @apply mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-2 border-b border-rule pb-3;
   }
@@ -617,7 +619,8 @@
   }
 
   .sidebar-header {
-    @apply flex items-center gap-2.5 border-b border-rule px-3 py-3;
+    @apply flex h-12 shrink-0 items-center gap-2.5 px-3 sm:h-14;
+    background: rgb(var(--c-cobalt-500));
     transition: padding var(--motion-base) var(--ease-cut), gap var(--motion-base) var(--ease-cut);
   }
 
@@ -638,17 +641,16 @@
     @apply hover:bg-dark-800;
   }
 
-  /* 当前页：左侧 2px 通电导轨，不是整块着色 */
   .sidebar-link-active {
-    @apply bg-primary-50/70 text-primary-700 hover:bg-primary-50 hover:text-primary-800;
+    @apply bg-primary-100 font-semibold text-primary-800 hover:bg-primary-100 hover:text-primary-800;
   }
   .sidebar-link-active::before {
     content: '';
     position: absolute;
     left: 0;
-    top: 0.4rem;
-    bottom: 0.4rem;
-    width: 2px;
+    top: 0;
+    bottom: 0;
+    width: 3px;
     background: rgb(var(--signal));
   }
   .dark .sidebar-link-active {

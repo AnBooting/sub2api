@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"os"
 	"time"
 
@@ -34,6 +35,12 @@ type BuildInfo struct {
 	BuildType string
 }
 
+func ProvideModelPricingResolver(channels *ChannelService, billing *BillingService) *ModelPricingResolver {
+	resolver := NewModelPricingResolver(channels, billing)
+	deepseekGroupPricing.Store(resolver)
+	return resolver
+}
+
 // ProvidePricingService creates and initializes PricingService
 func ProvidePricingService(cfg *config.Config, remoteClient PricingRemoteClient, settingsRepo SettingRepository, emailService *EmailService) (*PricingService, error) {
 	svc := NewPricingService(cfg, remoteClient)
@@ -44,9 +51,6 @@ func ProvidePricingService(cfg *config.Config, remoteClient PricingRemoteClient,
 	if err := svc.loadControls(context.Background()); err != nil {
 		return nil, err // Never fall back to enabled remote access on a settings read failure.
 	}
-	// 发布当前生效的 DeepSeek 假日日历：分组只读状态（deepseek_pricing_state）
-	// 与计费路径必须看到同一份日历，否则展示的峰/谷会和实际计费对不上。
-	setDeepseekPricingCalendarProvider(func() *deepseekHolidayCalendar { return svc.deepseekCalendar() })
 	if err := svc.Initialize(); err != nil {
 		// Pricing service initialization failure should not block startup, use fallback prices
 		println("[Service] Warning: Pricing service initialization failed:", err.Error())
@@ -908,10 +912,27 @@ func ProvideAPIKeyService(
 	cfg *config.Config,
 	billingCacheService *BillingCacheService,
 	concurrencyService *ConcurrencyService,
+	db *sql.DB, cipher SecretEncryptor, rdb *redis.Client, email *EmailService, wheel *TimingWheelService,
 ) *APIKeyService {
 	svc := NewAPIKeyService(apiKeyRepo, userRepo, groupRepo, userSubRepo, userGroupRateRepo, cache, cfg)
 	svc.SetRateLimitCacheInvalidator(billingCacheService)
 	svc.SetConcurrencyService(concurrencyService)
+	svc.Cyber = &CyberCenter{db: db, cipher: cipher, persistentKey: cfg.Totp.EncryptionKeyConfigured, email: email, billing: billingCacheService, keys: svc,
+		loadTurn: func(ctx context.Context, k string) (string, error) {
+			v, err := rdb.Get(ctx, k).Result()
+			if err == redis.Nil {
+				return "", nil
+			}
+			return v, err
+		},
+		saveTurn: func(ctx context.Context, k, v string) error { return rdb.Set(ctx, k, v, 30*time.Minute).Err() }}
+	wheel.ScheduleRecurring("cyber_retention", time.Hour, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := svc.Cyber.Cleanup(ctx); err != nil {
+			slog.Error("cyber retention failed", "error", err)
+		}
+	})
 	return svc
 }
 
@@ -1036,7 +1057,7 @@ var ProviderSet = wire.NewSet(
 	NewGroupCapacityService,
 	NewChannelService,
 	wire.Bind(new(ChannelCacheInvalidator), new(*ChannelService)),
-	NewModelPricingResolver,
+	ProvideModelPricingResolver,
 	NewModelPlazaService,
 	NewContentModerationService,
 	NewAffiliateService,

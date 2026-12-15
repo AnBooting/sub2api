@@ -1036,6 +1036,20 @@ func (_u *UsageLogUpdate) ClearVideoDurationSeconds() *UsageLogUpdate {
 	return _u
 }
 
+// SetIsProbe sets the "is_probe" field.
+func (_u *UsageLogUpdate) SetIsProbe(v bool) *UsageLogUpdate {
+	_u.mutation.SetIsProbe(v)
+	return _u
+}
+
+// SetNillableIsProbe sets the "is_probe" field if the given value is not nil.
+func (_u *UsageLogUpdate) SetNillableIsProbe(v *bool) *UsageLogUpdate {
+	if v != nil {
+		_u.SetIsProbe(*v)
+	}
+	return _u
+}
+
 // SetCacheTTLOverridden sets the "cache_ttl_overridden" field.
 func (_u *UsageLogUpdate) SetCacheTTLOverridden(v bool) *UsageLogUpdate {
 	_u.mutation.SetCacheTTLOverridden(v)
@@ -1541,6 +1555,9 @@ func (_u *UsageLogUpdate) sqlSave(ctx context.Context) (_node int, err error) {
 	}
 	if _u.mutation.VideoDurationSecondsCleared() {
 		_spec.ClearField(usagelog.FieldVideoDurationSeconds, field.TypeInt)
+	}
+	if value, ok := _u.mutation.IsProbe(); ok {
+		_spec.SetField(usagelog.FieldIsProbe, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.CacheTTLOverridden(); ok {
 		_spec.SetField(usagelog.FieldCacheTTLOverridden, field.TypeBool, value)
@@ -2723,6 +2740,20 @@ func (_u *UsageLogUpdateOne) ClearVideoDurationSeconds() *UsageLogUpdateOne {
 	return _u
 }
 
+// SetIsProbe sets the "is_probe" field.
+func (_u *UsageLogUpdateOne) SetIsProbe(v bool) *UsageLogUpdateOne {
+	_u.mutation.SetIsProbe(v)
+	return _u
+}
+
+// SetNillableIsProbe sets the "is_probe" field if the given value is not nil.
+func (_u *UsageLogUpdateOne) SetNillableIsProbe(v *bool) *UsageLogUpdateOne {
+	if v != nil {
+		_u.SetIsProbe(*v)
+	}
+	return _u
+}
+
 // SetCacheTTLOverridden sets the "cache_ttl_overridden" field.
 func (_u *UsageLogUpdateOne) SetCacheTTLOverridden(v bool) *UsageLogUpdateOne {
 	_u.mutation.SetCacheTTLOverridden(v)
@@ -3258,6 +3289,9 @@ func (_u *UsageLogUpdateOne) sqlSave(ctx context.Context) (_node *UsageLog, err 
 	}
 	if _u.mutation.VideoDurationSecondsCleared() {
 		_spec.ClearField(usagelog.FieldVideoDurationSeconds, field.TypeInt)
+	}
+	if value, ok := _u.mutation.IsProbe(); ok {
+		_spec.SetField(usagelog.FieldIsProbe, field.TypeBool, value)
 	}
 	if value, ok := _u.mutation.CacheTTLOverridden(); ok {
 		_spec.SetField(usagelog.FieldCacheTTLOverridden, field.TypeBool, value)

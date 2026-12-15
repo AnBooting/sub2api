@@ -129,6 +129,7 @@ func TestToUserErrorRequestDetail_WhitelistAndRedacts(t *testing.T) {
 		},
 		ErrorBody:          `{"error":{"message":"upstream failed","type":"server_error"}}`,
 		UpstreamStatusCode: &upstreamStatus,
+		UpstreamErrors:     `[{"kind":"failover","account_name":"internal.example","proxy_name":"private-proxy","upstream_request_id":"private-rid"}]`,
 	}
 
 	out := ToUserErrorRequestDetail(src)
@@ -170,7 +171,7 @@ func TestToUserErrorRequestDetail_WhitelistAndRedacts(t *testing.T) {
 		t.Fatalf("json.Marshal failed: %v", err)
 	}
 	raw := string(b)
-	for _, forbidden := range []string{"user_email", "upstream_endpoint"} {
+	for _, forbidden := range []string{"user_email", "upstream_endpoint", "upstream_errors", "internal.example", "private-proxy", "private-rid"} {
 		if strings.Contains(raw, forbidden) {
 			t.Errorf("sensitive field %q leaked in JSON output: %s", forbidden, raw)
 		}

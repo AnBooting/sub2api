@@ -620,6 +620,7 @@ readLoop:
 			continue
 		}
 		responseModelObserver.ObserveOpenAI(message, eventType)
+		observeCyberOutput(c, message, eventType)
 		eventCount++
 		if firstEventType == "" {
 			firstEventType = eventType

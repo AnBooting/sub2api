@@ -96,8 +96,9 @@ func (r *ModelPricingResolver) Resolve(ctx context.Context, input PricingInput) 
 			stripped.Intervals = nil
 			groupPricing = &stripped
 		}
-		resolved := r.resolveConfiguredPricing(groupPricing, input.Model, PricingSourceGroup, input.PricingAt)
+		resolved := r.resolveConfiguredPricing(groupImagePricing(groupPricing, input.Group), input.Model, PricingSourceGroup, input.PricingAt)
 		resolved.longContextPricingEnabled = longContextPricingEnabled
+		r.applyDeepSeekPeak(ctx, input, resolved)
 		return resolved
 	}
 
@@ -110,6 +111,7 @@ func (r *ModelPricingResolver) Resolve(ctx context.Context, input PricingInput) 
 				mode = BillingModeToken
 			}
 			if mode == BillingModePerRequest || mode == BillingModeImage || mode == BillingModeVideo {
+				chPricing = groupImagePricing(chPricing, input.Group)
 				resolved := &ResolvedPricing{
 					Mode:           mode,
 					Source:         PricingSourceChannel,
@@ -123,17 +125,21 @@ func (r *ModelPricingResolver) Resolve(ctx context.Context, input PricingInput) 
 	}
 
 	// 1. 获取基础定价
-	basePricing, source := r.resolveBasePricing(input.Model, input.PricingAt)
-	var calendar *deepseekHolidayCalendar
-	if isDeepSeekModel(input.Model) || (basePricing != nil && basePricing.NativeCard != nil && strings.EqualFold(basePricing.NativeCard.Provider, "deepseek")) {
-		calendar = requestDeepseekCalendar(ctx, r.billingService.pricingService, input.PricingAt)
-		basePricing = freezeNativeDeepseekCalendar(basePricing, calendar)
+	if g := input.Group; g != nil && g.AllowImageGeneration && (g.ImagePrice1K != nil || g.ImagePrice2K != nil || g.ImagePrice4K != nil) && !hasChannelTokenOverrides(chPricing) {
+		image := isImageGenerationModel(input.Model) || isGeminiCompatibleImageModel(input.Model)
+		if !image && r.billingService.pricingService != nil {
+			p := r.billingService.pricingService.GetIdentifiedModelPricing(input.Model)
+			image = p != nil && p.Mode == "image_generation"
+		}
+		if image {
+			p := groupImagePricing(&ChannelModelPricing{BillingMode: BillingModeImage}, g)
+			return r.resolveConfiguredPricing(p, input.Model, PricingSourceGroup, input.PricingAt)
+		}
 	}
-
+	basePricing, source := r.resolveBasePricing(input.Model, input.PricingAt)
 	resolved := &ResolvedPricing{
 		Mode:                   BillingModeToken,
 		pricingAt:              input.PricingAt,
-		deepseekCalendar:       calendar,
 		BasePricing:            basePricing,
 		Source:                 source,
 		SupportsCacheBreakdown: basePricing != nil && basePricing.SupportsCacheBreakdown,
@@ -147,7 +153,61 @@ func (r *ModelPricingResolver) Resolve(ctx context.Context, input PricingInput) 
 		r.applyTokenOverrides(chPricing, resolved, input.Model)
 	}
 
+	r.applyDeepSeekPeak(ctx, input, resolved)
 	return resolved
+}
+
+// Resolve scope after group/channel overrides. A nil calendar on the result means
+// the official time policy is inactive, not that the default calendar should be used.
+func (r *ModelPricingResolver) applyDeepSeekPeak(ctx context.Context, input PricingInput, resolved *ResolvedPricing) {
+	base := resolved.BasePricing
+	if resolved.Mode != BillingModeToken || base == nil || resolved.pricingError != nil {
+		return
+	}
+	if !isDeepSeekModel(input.Model) && !(base.NativeCard != nil && strings.EqualFold(base.NativeCard.Provider, "deepseek")) {
+		return
+	}
+	customTime := resolved.channelPricing != nil && resolved.channelPricing.TimePricing != nil
+	resolved.deepseekCalendar, resolved.pricingError = r.deepSeekCalendarForGroup(ctx, input, base.manualTokenPricing || customTime)
+	if resolved.deepseekCalendar != nil && customTime {
+		// Only the request copy loses its custom time multiplier.
+		copy := *resolved.channelPricing
+		copy.TimePricing = nil
+		resolved.channelPricing = &copy
+	}
+	resolved.BasePricing = freezeNativeDeepseekCalendar(base, resolved.deepseekCalendar)
+}
+
+func (r *ModelPricingResolver) deepSeekCalendarForGroup(ctx context.Context, input PricingInput, manual bool) (*deepseekHolidayCalendar, error) {
+	pricing := r.billingService.pricingService
+	var policy DeepSeekPeakPolicy
+	if snapshot := RequestPricingSnapshotFromContext(ctx); snapshot != nil {
+		policy = snapshot.deepseekPeak
+	} else {
+		policy = pricing.deepSeekPeakPolicy()
+	}
+	var channelID int64
+	if policy.Mode == "selected" && r.channelService != nil {
+		var gid int64
+		if input.GroupID != nil {
+			gid = *input.GroupID
+		} else if input.Group != nil {
+			gid = input.Group.ID
+		}
+		if gid != 0 {
+			lk, err := r.channelService.lookupGroupChannel(ctx, gid)
+			if err != nil {
+				return nil, err
+			}
+			if lk != nil {
+				channelID = lk.channel.ID
+			}
+		}
+	}
+	if policy.applies(channelID, manual) {
+		return requestDeepseekCalendar(ctx, pricing, input.PricingAt), nil
+	}
+	return nil, nil
 }
 
 func (r *ModelPricingResolver) resolveConfiguredPricing(config *ChannelModelPricing, model, source string, times ...time.Time) *ResolvedPricing {
@@ -164,9 +224,14 @@ func (r *ModelPricingResolver) resolveConfiguredPricing(config *ChannelModelPric
 		r.applyRequestTierOverrides(config, resolved)
 		return resolved
 	}
-	resolved.BasePricing, _ = r.billingService.getUSDModelPricingAt(model, at)
-	if config.Currency == "CNY" {
+	switch {
+	case config.Currency == "CNY":
 		resolved.BasePricing = &ModelPricing{Currency: "CNY", CacheCreationPriceExplicit: true}
+	case overridesTokenCard(config, model):
+		resolved.BasePricing, _ = r.billingService.getUSDModelPricingAt(model, at)
+	default:
+		// Model-only group rules retain the original currency and time-based rates.
+		resolved.BasePricing, _ = r.resolveBasePricing(model, at)
 	}
 	resolved.SupportsCacheBreakdown = resolved.BasePricing != nil && resolved.BasePricing.SupportsCacheBreakdown
 	r.applyTokenOverrides(config, resolved, model)
@@ -193,7 +258,69 @@ func matchGroupModelPricing(group *Group, model string) *ChannelModelPricing {
 			}
 		}
 	}
+	for _, base := range deepSeekPriceKeys(model) {
+		for i := range group.ModelPricing {
+			for _, pattern := range group.ModelPricing[i].Models {
+				if normalizeChannelPricingModelName(pattern) == base {
+					cp := group.ModelPricing[i].Clone()
+					return &cp
+				}
+			}
+		}
+	}
 	return wildcard
+}
+
+// groupImagePricing 为请求锁价与广场展示合成相同的图片档位价：
+// 每档（1K/2K/4K）单价 = 分组图片价 > 渠道同档位价 > 渠道默认按次价，无价的档不展示。
+// 分组未配任何图片价、或定价非图片模式时原样返回。返回克隆，不修改入参
+// （渠道定价指针指向缓存共享数据）。
+func groupImagePricing(p *ChannelModelPricing, g *Group) *ChannelModelPricing {
+	if p == nil || g == nil || p.BillingMode != BillingModeImage {
+		return p
+	}
+	if g.ImagePrice1K == nil && g.ImagePrice2K == nil && g.ImagePrice4K == nil {
+		return p
+	}
+	channelTierPrice := func(label string) *float64 {
+		for i := range p.Intervals {
+			if p.Intervals[i].TierLabel == label && p.Intervals[i].PerRequestPrice != nil {
+				return p.Intervals[i].PerRequestPrice
+			}
+		}
+		return p.PerRequestPrice
+	}
+	tiers := []struct {
+		label      string
+		groupPrice *float64
+	}{
+		{"1K", g.ImagePrice1K},
+		{"2K", g.ImagePrice2K},
+		{"4K", g.ImagePrice4K},
+	}
+	clone := *p
+	clone.Intervals = make([]PricingInterval, 0, len(tiers))
+	for i, t := range tiers {
+		price := t.groupPrice
+		if price == nil {
+			price = channelTierPrice(t.label)
+		}
+		if price == nil {
+			continue
+		}
+		v := *price
+		clone.Intervals = append(clone.Intervals, PricingInterval{
+			TierLabel:       t.label,
+			PerRequestPrice: &v,
+			SortOrder:       i,
+		})
+	}
+	for _, tier := range p.Intervals {
+		if tier.TierLabel != "1K" && tier.TierLabel != "2K" && tier.TierLabel != "4K" {
+			clone.Intervals = append(clone.Intervals, tier)
+		}
+	}
+	return &clone
 }
 
 // resolveBasePricing 从 LiteLLM 或 Fallback 获取基础定价
@@ -246,12 +373,12 @@ func (r *ModelPricingResolver) applyTokenOverrides(chPricing *ChannelModelPricin
 	// A model-only rule is an allowlist/display entry, not a currency override.
 	// Preserve native CNY pricing and unavailable pricing instead of coercing an
 	// empty USD form entry into USD rates or a zero-valued manual card.
-	if !hasChannelTokenOverrides(chPricing) {
-		return
-	}
 	model := ""
 	if len(models) > 0 {
 		model = models[0]
+	}
+	if !overridesTokenCard(chPricing, model) {
+		return
 	}
 	// Never inherit USD cache fields into a manual CNY card or vice versa.
 	if chPricing.Currency == "CNY" {
@@ -286,6 +413,16 @@ func (r *ModelPricingResolver) applyTokenOverrides(chPricing *ChannelModelPricin
 
 	// 区间未命中时回退到上面已经应用渠道覆盖的基础价。
 	resolved.Intervals = filterValidIntervals(chPricing.Intervals)
+}
+
+// A time window alone changes when to bill, not the catalog currency or base price.
+func overridesTokenCard(p *ChannelModelPricing, model string) bool {
+	if p.TimePricing != nil && isDeepSeekModel(model) {
+		base := *p
+		base.TimePricing = nil
+		return hasChannelTokenOverrides(&base)
+	}
+	return hasChannelTokenOverrides(p)
 }
 
 func hasChannelTokenOverrides(p *ChannelModelPricing) bool {

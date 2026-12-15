@@ -1,6 +1,6 @@
 <template>
-  <div class="card p-4">
-    <div class="mb-4 flex items-center justify-between gap-3">
+  <div class="model-card card min-w-0 p-4">
+    <div class="mb-4 flex flex-wrap items-center justify-between gap-3">
       <h3 class="text-sm font-semibold text-gray-900 dark:text-on-signal">
         {{ !enableRankingView || activeView === 'model_distribution'
           ? t('admin.dashboard.modelDistribution')
@@ -101,13 +101,13 @@
     </div>
     <div
       v-else-if="activeView === 'model_distribution' && displayModelStats.length > 0 && chartData"
-      class="flex flex-col items-center gap-4 sm:flex-row sm:gap-6"
+      class="distribution flex flex-col items-center gap-4"
     >
       <div class="h-48 w-48 shrink-0">
         <Doughnut :data="chartData" :options="doughnutOptions" />
       </div>
       <div class="max-h-48 w-full min-w-0 flex-1 overflow-auto">
-        <table class="w-full text-xs">
+        <table class="model-table w-full text-xs">
           <thead>
             <tr class="text-gray-500 dark:text-ink-soft">
               <th class="pb-2 text-left">{{ t('admin.dashboard.model') }}</th>
@@ -136,19 +136,19 @@
                     {{ model.model }}
                   </span>
                 </td>
-                <td class="py-1.5 text-right text-gray-600 dark:text-ink-soft">
+                <td :data-label="t('admin.dashboard.requests')" class="py-1.5 text-right text-gray-600 dark:text-ink-soft">
                   {{ formatNumber(model.requests) }}
                 </td>
-                <td class="py-1.5 text-right text-gray-600 dark:text-ink-soft">
+                <td :data-label="t('admin.dashboard.tokens')" class="py-1.5 text-right text-gray-600 dark:text-ink-soft">
                   {{ formatTokens(model.total_tokens) }}
                 </td>
-                <td class="py-1.5 text-right text-success-600 dark:text-success-400">
+                <td :data-label="t('admin.dashboard.actual')" class="py-1.5 text-right text-success-600 dark:text-success-400">
                   {{ formatCustomerCredit(formatCost(model.actual_cost)) }}
                 </td>
-                <td v-if="showAccountCost" class="py-1.5 text-right text-warning-500 dark:text-warning-400">
+                <td :data-label="t('admin.dashboard.accountCost')" v-if="showAccountCost" class="py-1.5 text-right text-warning-500 dark:text-warning-400">
                   ${{ formatCost(model.account_cost) }}
                 </td>
-                <td class="py-1.5 text-right text-gray-400 dark:text-ink-faint">
+                <td :data-label="t('admin.dashboard.standard')" class="py-1.5 text-right text-gray-400 dark:text-ink-faint">
                   {{ formatCustomerCredit(formatCost(model.cost)) }}
                 </td>
               </tr>
@@ -182,7 +182,7 @@
     >
       {{ t('admin.dashboard.failedToLoad') }}
     </div>
-    <div v-else-if="rankingDisplayItems.length > 0 && rankingChartData" class="flex flex-col items-center gap-4 sm:flex-row sm:gap-6">
+    <div v-else-if="rankingDisplayItems.length > 0 && rankingChartData" class="distribution flex flex-col items-center gap-4">
       <div class="h-48 w-48 shrink-0">
         <Doughnut :data="rankingChartData" :options="rankingDoughnutOptions" />
       </div>
@@ -516,3 +516,20 @@ const formatCost = (value: number | null | undefined): string => {
   return safeValue.toFixed(4)
 }
 </script>
+
+<style scoped>
+.model-card { container-type: inline-size; }
+@container (min-width: 40rem) {
+  .distribution { flex-direction: row; }
+}
+@container (width > 26rem) {
+  .model-table :is(th, td) + :is(th, td) { padding-left: .5rem; }
+}
+@container (max-width: 26rem) {
+  .model-table th { @apply sr-only; }
+  .model-table tbody > tr { display: grid; padding: .5rem 0; }
+  .model-table tbody > tr > td { max-width: none; padding: .125rem 0; }
+  .model-table td[data-label] { display: flex; justify-content: space-between; gap: .5rem; }
+  .model-table td[data-label]::before { content: attr(data-label); color: rgb(var(--ink-soft)); }
+}
+</style>

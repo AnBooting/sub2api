@@ -3,21 +3,21 @@
     <!-- Mini Progress Display -->
     <button
       @click="toggleTooltip"
-      class="flex min-h-[44px] cursor-pointer items-center gap-2 border border-rule bg-surface px-3 py-1.5 transition-colors hover:bg-paper-inset"
+      class="flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center gap-2 px-2 py-1.5 text-on-signal transition-colors hover:bg-on-signal/15 sm:px-3"
       :title="t('subscriptionProgress.viewDetails')"
     >
-      <Icon name="creditCard" size="sm" class="text-primary-600 dark:text-primary-400" />
-      <div class="flex items-center gap-1.5">
+      <Icon name="creditCard" size="sm" class="text-on-signal" />
+      <div class="hidden items-center gap-1.5 sm:flex">
         <!-- Combined progress indicator -->
         <div class="flex items-center gap-0.5">
           <div
             v-for="(sub, index) in displaySubscriptions.slice(0, 3)"
             :key="index"
-            class="h-2 w-2 rounded-full"
+            class="h-2 w-2 rounded-full ring-1 ring-on-signal"
             :class="getProgressDotClass(sub)"
           ></div>
         </div>
-        <span class="font-read text-xs font-medium text-ink">
+        <span class="font-read text-xs font-medium text-on-signal">
           {{ activeSubscriptions.length }}
         </span>
       </div>
@@ -27,7 +27,7 @@
     <transition name="dropdown">
       <div
         v-if="tooltipOpen"
-        class="dropdown absolute right-0 mt-2 w-[340px] overflow-hidden"
+        class="dropdown fixed inset-x-2 top-12 mt-2 overflow-hidden sm:absolute sm:left-auto sm:right-0 sm:top-full sm:w-[340px]"
       >
         <div class="border-b border-rule p-3">
           <h3 class="text-sm font-semibold text-ink">

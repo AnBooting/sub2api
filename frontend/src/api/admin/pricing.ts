@@ -1,7 +1,13 @@
 import { apiClient } from '../client'
 import type { DeepSeekHolidayCalendar } from '@/utils/deepseekCalendar'
 
+export interface DeepSeekPeakPolicy {
+  mode: 'official' | 'off' | 'all' | 'selected'
+  channel_ids?: number[]
+}
+
 export interface PricingControls {
+  deepseek_peak?: DeepSeekPeakPolicy
   remote_enabled: boolean
   native_cny_enabled: boolean
   // Omission preserves the latest server calendar; {} explicitly clears it.
@@ -29,7 +35,7 @@ export interface DeepSeekCurrentPeriod {
 
 export interface PricingStatus extends PricingControls {
   // 官方峰谷当前档位（可选：旧后端没有这个字段）
-  deepseek_current_period?: DeepSeekCurrentPeriod
+  deepseek_current_period?: DeepSeekCurrentPeriod | null
 	deepseek_calendar_years?: number[]
 	deepseek_calendar_error?: string
 	usd_error?: string

@@ -54,6 +54,7 @@
 
         <template #cell-model="{ row }">
           <div class="space-y-0.5 text-xs">
+            <span v-if="row.is_probe" data-testid="probe-badge" class="mr-1 inline-block rounded bg-warning-100 px-1.5 py-0.5 font-medium text-warning-700 ring-1 ring-inset ring-warning-200 dark:bg-warning-500/20 dark:text-warning-300 dark:ring-warning-500/30">{{ t('usage.probe') }}</span>
             <div v-if="row.model_mapping_chain && row.model_mapping_chain.includes('→')" class="space-y-0.5">
               <div v-for="(step, i) in row.model_mapping_chain.split('→')" :key="i"
                    class="break-all"
@@ -213,6 +214,13 @@
           </div>
         </template>
 
+        <template #cell-cache_hit_rate="{ row }">
+          <div data-testid="cache-hit-rate" class="flex w-20 flex-col gap-1 text-xs tabular-nums text-ink-soft">
+            {{ formatCacheHitRate(row) }}
+            <progress v-if="cacheHitPercent(row) != null" :aria-label="t('usage.cacheHitRate')" class="h-1.5 w-full accent-success-500" :value="cacheHitPercent(row)" max="100" />
+          </div>
+        </template>
+
         <template #cell-cost="{ row }">
           <div class="text-sm">
             <div class="flex items-center gap-1.5">
@@ -263,6 +271,8 @@
               <span v-else class="text-ink-faint">-</span>
               <span class="text-ink-faint">{{ t('usage.latencyDuration') }}</span>
               <span class="font-medium tabular-nums" :class="LATENCY_TEXT_CLASSES[durationSeverity(row.duration_ms ?? 0)]">{{ formatDuration(row.duration_ms) }}</span>
+              <span class="text-ink-faint" :title="t('usage.deliveryRateHint')">{{ t('usage.deliveryRate') }}</span>
+              <span data-testid="delivery-rate" class="font-medium tabular-nums text-ink-soft">{{ formatDeliveryRate(row) }}</span>
               <span class="text-ink-faint" :title="t('usage.outputTpsHint')">{{ t('usage.outputTps') }}</span>
               <span data-testid="output-tps" class="font-medium tabular-nums text-ink-soft">{{ formatUsageOutputRate(row) }}</span>
             </div>
@@ -572,6 +582,9 @@ import {
   durationSeverity,
   firstTokenSeverity,
   formatUsageOutputRate,
+  formatDeliveryRate,
+  cacheHitPercent,
+  formatCacheHitRate,
 } from '@/utils/latencyHealth'
 import {
   BILLING_MODE_TOKEN,

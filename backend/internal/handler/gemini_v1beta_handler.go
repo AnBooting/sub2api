@@ -355,6 +355,14 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 		return
 	}
 
+	if action == "generateContent" || action == "streamGenerateContent" {
+		var probeBlocked bool
+		apiKey, probeBlocked = applyUsageProbePolicy(c, apiKey, body)
+		if probeBlocked {
+			return
+		}
+	}
+
 	setOpsRequestContext(c, modelName, stream)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(stream, false)))
 	pricingCtx, pricingAt := h.gatewayService.WithGatewayTokenRequestPricing(c.Request.Context())

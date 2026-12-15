@@ -1,8 +1,10 @@
 package service
 
 import (
+	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math"
 	"strings"
 	"sync/atomic"
@@ -82,6 +84,8 @@ type Group struct {
 	// Token intervals are selected only when LongContextPricingEnabled is true.
 	LongContextPricingEnabled bool
 	ModelPricing              []ChannelModelPricing
+
+	BlockProbes bool
 
 	// Claude Code 客户端限制
 	ClaudeCodeOnly  bool
@@ -450,10 +454,21 @@ func (g *Group) DeepSeekPricingStateAt(now time.Time) *DeepSeekPricingState {
 		return state
 	}
 
-	if !g.appliesDeepseekOfficialPeak() {
+	if g.Platform != PlatformDeepseek {
 		return state
 	}
-	calendar := deepseekPricingCalendar()
+	calendar := defaultDeepseekCalendar
+	if resolver := deepseekGroupPricing.Load(); resolver != nil {
+		var err error
+		calendar, err = resolver.deepSeekCalendarForGroup(context.Background(), PricingInput{Group: g, PricingAt: now}, false)
+		if err != nil {
+			slog.Warn("could not determine DeepSeek peak scope", "group_id", g.ID, "error", err)
+			return state
+		}
+		if calendar == nil {
+			return state
+		}
+	}
 	state.State, state.Label, state.Multiplier = deepseekOfficialStateAt(now, calendar)
 	if next, ok := deepseekOfficialNextSwitchAt(now, calendar); ok {
 		state.NextSwitchAt = &next
@@ -461,41 +476,8 @@ func (g *Group) DeepSeekPricingStateAt(now time.Time) *DeepSeekPricingState {
 	return state
 }
 
-// appliesDeepseekOfficialPeak 判断该分组的模型是否走 DeepSeek 官方价卡。
-//
-// 官方峰谷价只作用在 DeepSeek 官方模型的默认价卡上（见 billing_service 的
-// applyModelSpecificPricingPolicyEx），因此只有 DeepSeek 平台分组才适用；
-// 其它平台分组不暴露峰谷状态（state=none）。
-func (g *Group) appliesDeepseekOfficialPeak() bool {
-	return g != nil && g.Platform == PlatformDeepseek
-}
-
-// deepseekPricingCalendarProvider 返回当前生效的 DeepSeek 假日日历。
-//
-// 为什么用进程级 provider：分组 DTO 的映射发生在 handler 层（dto/mappers.go），
-// 那条路径拿不到 PricingService 实例；而计费路径用的是同一个 PricingService 的日历，
-// 两边必须看到同一份日历，否则「当前峰/谷」会和实际计费对不上。
-// 未注册时回落到内置日历（defaultDeepseekCalendar）。
-var deepseekPricingCalendarProvider atomic.Pointer[func() *deepseekHolidayCalendar]
-
-// setDeepseekPricingCalendarProvider 注册当前生效的 DeepSeek 假日日历来源（装配期调用一次）。
-func setDeepseekPricingCalendarProvider(provider func() *deepseekHolidayCalendar) {
-	if provider == nil {
-		deepseekPricingCalendarProvider.Store(nil)
-		return
-	}
-	deepseekPricingCalendarProvider.Store(&provider)
-}
-
-// deepseekPricingCalendar 返回当前生效的 DeepSeek 假日日历（未注册时用内置日历）。
-func deepseekPricingCalendar() *deepseekHolidayCalendar {
-	if provider := deepseekPricingCalendarProvider.Load(); provider != nil {
-		if calendar := (*provider)(); calendar != nil {
-			return calendar
-		}
-	}
-	return defaultDeepseekCalendar
-}
+// DTO 映射没有请求级解析器，装配时注册同一个渠道与日历来源。
+var deepseekGroupPricing atomic.Pointer[ModelPricingResolver]
 
 // ValidatePeakRateConfig 是高峰倍率配置的唯一校验来源，供 handler 与 service 层共用。
 // enabled=true 时仅允许订阅类型分组；并要求 start/end 合法且 end>start（不支持跨天），multiplier>=0。

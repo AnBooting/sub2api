@@ -3,7 +3,7 @@
  *
  * 这一层只做「数据 → 判定/展示值」的计算，不发请求、不依赖 UI，
  * 面板与测试共用同一套判定，避免测试里重写一份「看起来一样」的逻辑：
- *  - 缺价判定复用生产函数 usablePriceSnapshot（默认价卡快照是否构成完整价格）
+ *  - 缺价判定复用 builtinPriceAvailable（原生动态价可用或快照完整）
  *  - 展示金额复用生产函数 perTokenToMTok（per-token → 每百万 token）
  *
  * ── 取价优先级（与后端 model_pricing_resolver.go 对齐）────────────────────
@@ -21,9 +21,9 @@
  *      **分组规则不完整 + 默认价卡价格完整，也必须判为缺价**。
  *   4. 例外：USD token 规则一个价格都没填时，后端 hasChannelTokenOverrides
  *      判定它「不是价格覆盖、只是登记模型」，运行时定价仍由默认价卡兜底
- *      → 这时缺不缺价看价卡快照（usablePriceSnapshot）。
+ *      → 这时缺不缺价看默认价卡（builtinPriceAvailable）。
  *   5. 价卡快照本身不可用时：found===false → 缺「全部必需价格字段」；
- *      snapshot_ready===false → 文案表达「价卡尚未就绪」。
+ *      非原生动态价且 snapshot_ready===false → 文案表达「价卡尚未就绪」。
  *
  *   必需价格字段按计费模式判定：
  *   - token 模式：input_price、output_price；币种 CNY 时另需
@@ -35,7 +35,7 @@ import type { Channel, ChannelModelPricing, ModelDefaultPricing } from '@/api/ad
 import type { AdminGroup } from '@/types'
 import type { BillingMode } from '@/constants/channel'
 import { perTokenToMTok } from '@/components/admin/channel/types'
-import { usablePriceSnapshot } from '@/utils/channelPricingSnapshot'
+import { builtinPriceAvailable } from './priceStatus'
 
 export type PricingScopeKind = 'channel' | 'group'
 
@@ -346,47 +346,19 @@ function cardMissingRow(
     }
   }
   const snapshot = probe.results[model]
-  if (!snapshot) return null
-  if (!snapshot.found) {
-    return {
-      model,
-      scope,
-      scopeId,
-      scopeName,
-      platform,
-      missingFields: cardRequiredFields(snapshot),
-      priceSource: 'card',
-      kind: 'card_not_found',
-      probeFailed: false
-    }
+  if (!snapshot || builtinPriceAvailable(snapshot)) return null
+  const notReady = snapshot.found && snapshot.snapshot_ready === false
+  return {
+    model,
+    scope,
+    scopeId,
+    scopeName,
+    platform,
+    missingFields: notReady ? [] : cardRequiredFields(snapshot),
+    priceSource: 'card',
+    kind: notReady ? 'card_not_ready' : 'card_not_found',
+    probeFailed: false
   }
-  if (snapshot.snapshot_ready === false) {
-    return {
-      model,
-      scope,
-      scopeId,
-      scopeName,
-      platform,
-      missingFields: [],
-      priceSource: 'card',
-      kind: 'card_not_ready',
-      probeFailed: false
-    }
-  }
-  if (!usablePriceSnapshot(snapshot)) {
-    return {
-      model,
-      scope,
-      scopeId,
-      scopeName,
-      platform,
-      missingFields: cardRequiredFields(snapshot),
-      priceSource: 'card',
-      kind: 'card_not_found',
-      probeFailed: false
-    }
-  }
-  return null
 }
 
 /**
@@ -444,12 +416,12 @@ export function resolveMissingPriceRows(
   return rows
 }
 
-function ruleDisplayPrices(rule: ChannelModelPricing) {
+function ruleDisplayPrices(rule: ChannelModelPricing, rates: ChannelModelPricing | ModelDefaultPricing) {
   return {
-    inputPrice: rule.billing_mode === 'token' ? perTokenToMTok(rule.input_price) : null,
-    outputPrice: rule.billing_mode === 'token' ? perTokenToMTok(rule.output_price) : null,
-    cacheReadPrice: rule.billing_mode === 'token' ? perTokenToMTok(rule.cache_read_price) : null,
-    cacheWritePrice: rule.billing_mode === 'token' ? perTokenToMTok(rule.cache_write_price) : null,
+    inputPrice: rule.billing_mode === 'token' ? perTokenToMTok(rates.input_price) : null,
+    outputPrice: rule.billing_mode === 'token' ? perTokenToMTok(rates.output_price) : null,
+    cacheReadPrice: rule.billing_mode === 'token' ? perTokenToMTok(rates.cache_read_price) : null,
+    cacheWritePrice: rule.billing_mode === 'token' ? perTokenToMTok(rates.cache_write_price) : null,
     imagePrice: perTokenToMTok(rule.image_output_price ?? rule.image_input_price),
     perRequestPrice: rule.billing_mode === 'token' ? null : rule.per_request_price
   }
@@ -473,11 +445,13 @@ export function buildPriceTableRows(
     for (const rule of scope.rules || []) {
       for (const model of rule.models || []) {
         if (!model) continue
-        const prices = ruleDisplayPrices(rule)
         const cardUsable = cardStatusOf(model, probe) === 'usable'
+        const card = probe.results[model]
+        const useNative = !ruleHasPricingIntent(rule) && cardUsable && card.native_cny
+        const prices = ruleDisplayPrices(rule, useNative ? card : rule)
         rows.push({
           model,
-          currency: rule.currency || 'USD',
+          currency: useNative ? 'CNY' : rule.currency || 'USD',
           billingMode: rule.billing_mode,
           unit: rule.billing_mode,
           ...prices,
@@ -501,5 +475,5 @@ export function cardStatusOf(model: string, probe: ProbeResults = EMPTY_PROBE_RE
   if (probe.failures[model]) return 'failed'
   const snapshot = probe.results[model]
   if (!snapshot) return 'not_probed'
-  return usablePriceSnapshot(snapshot) ? 'usable' : 'unusable'
+  return builtinPriceAvailable(snapshot) ? 'usable' : 'unusable'
 }

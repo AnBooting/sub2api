@@ -185,6 +185,7 @@ export interface ModelDefaultPricing {
   currency?: 'USD' | 'CNY'
   found: boolean
   snapshot_ready?: boolean
+  native_cny?: boolean
   // 定价来源：用来区分「官方内置价（可计费）」与「没有任何价格来源（拒绝）」
   pricing_source?: ModelPricingSource
   input_price?: number    // per-token price

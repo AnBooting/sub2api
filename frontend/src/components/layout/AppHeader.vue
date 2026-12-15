@@ -1,39 +1,33 @@
 <template>
-  <header class="sticky top-0 z-30 border-b border-rule bg-surface/95 backdrop-blur-sm">
-    <div class="flex h-14 items-center justify-between gap-2 px-3 sm:h-[3.75rem] sm:px-5 lg:px-7">
-      <!-- 左：图签。移动端只留一行业务标题，不重复侧栏已表达的信息 -->
-      <div class="flex min-w-0 shrink items-center gap-2">
+  <header class="portal-header sticky top-0 z-30">
+    <div class="flex h-12 items-center justify-between gap-1 px-2 sm:h-14 sm:gap-3 sm:px-5 lg:px-7">
+      <div class="flex min-w-0 items-center gap-1 text-on-signal sm:w-1/5">
         <button
           @click="toggleMobileSidebar"
-          class="btn btn-ghost btn-icon lg:hidden"
+          class="btn btn-icon shrink-0 hover:bg-on-signal/15 lg:hidden"
           :aria-label="t('common.toggleMenu')"
         >
           <Icon name="menu" size="md" />
         </button>
-
         <div class="min-w-0">
-          <!-- 用 div 而不是 h1：页面正文已有唯一的 h1（图签标题），
-               吸顶栏这里是重复的同一句话，再给 h1 会让读屏读出两个同名一级标题。
-               移动端直接不显示 —— 图签标题就在正下方 16px 处，
-               同一句话连排两遍既挤占首屏，也削弱了衬线标题该有的分量。 -->
-          <div class="hidden truncate text-[0.9375rem] font-semibold text-ink sm:block sm:text-base">
-            {{ pageTitle }}
-          </div>
-          <p
-            v-if="pageDescription"
-            class="hidden truncate text-xs text-ink-soft sm:block"
-          >
-            {{ pageDescription }}
-          </p>
-          <!-- 移动端吸顶栏只留站名，位置固定，不随页面变动 -->
-          <div class="truncate font-display text-[0.9375rem] font-medium text-ink sm:hidden">
-            {{ siteName }}
-          </div>
+          <div class="hidden truncate font-semibold sm:block" :title="pageDescription">{{ pageTitle }}</div>
+          <div class="hidden truncate text-sm font-semibold min-[360px]:block sm:hidden">{{ siteName }}</div>
         </div>
       </div>
 
-      <!-- 右：读数与操作。按重要度从左到右：文档 → 语言 → 订阅 → 余额 → 用户 -->
-      <div class="flex min-w-0 items-center gap-0.5 sm:gap-1.5">
+      <button
+        v-if="hasServices"
+        type="button"
+        aria-haspopup="dialog"
+        :aria-label="t('nav.searchServices')"
+        class="flex h-11 w-11 shrink-0 items-center justify-center gap-2 text-sm text-on-signal hover:bg-on-signal/15 sm:h-8 sm:w-auto sm:min-w-36 sm:max-w-md sm:flex-1 sm:justify-start sm:rounded-sm sm:bg-on-signal sm:px-3 sm:text-primary-800 sm:hover:bg-primary-50"
+        @click="emit('search')"
+      >
+        <Icon name="search" size="md" />
+        <span class="hidden sm:block">{{ t('nav.searchServices') }}</span>
+      </button>
+
+      <div class="portal-tools flex shrink-0 items-center sm:gap-1">
         <AnnouncementBell v-if="user" />
 
         <a
@@ -41,11 +35,12 @@
           :href="docUrl"
           target="_blank"
           rel="noopener noreferrer"
-          class="btn btn-ghost hidden sm:inline-flex"
+          class="btn hidden px-2 text-on-signal hover:bg-on-signal/15 sm:inline-flex"
+          :aria-label="t('nav.docs')"
           :title="t('nav.docs')"
         >
           <Icon name="book" size="sm" />
-          <span class="hidden md:inline">{{ t('nav.docs') }}</span>
+          <span class="hidden xl:inline">{{ t('nav.docs') }}</span>
         </a>
 
         <router-link
@@ -53,10 +48,10 @@
           :to="{ path: '/model-plaza', query: { embedded: '1' } }"
           :title="t('nav.modelPlaza')"
           :aria-label="t('nav.modelPlaza')"
-          class="btn btn-ghost hidden sm:inline-flex"
+          class="btn hidden px-2 text-on-signal hover:bg-on-signal/15 sm:inline-flex"
         >
           <Icon name="grid" size="sm" />
-          <span class="hidden md:inline">{{ t('nav.modelPlaza') }}</span>
+          <span class="hidden xl:inline">{{ t('nav.modelPlaza') }}</span>
         </router-link>
 
         <LocaleSwitcher />
@@ -66,11 +61,11 @@
         <!-- 余额：读数，不是装饰。等宽数字 + 痕量线框 -->
         <div
           v-if="user"
-          class="group relative hidden items-center gap-1.5 border border-rule px-2.5 py-1 sm:flex"
+          class="group relative hidden items-center gap-1.5 border border-on-signal/40 px-2.5 py-1 md:flex"
           style="border-radius: var(--radius-cut)"
         >
-          <span class="font-read text-[0.6875rem] text-ink-faint">{{ balanceAvailableText }}</span>
-          <span class="font-read text-[0.8125rem] font-semibold text-ink">
+          <span class="font-read text-[0.6875rem] text-on-signal">{{ balanceAvailableText }}</span>
+          <span class="font-read text-[0.8125rem] font-semibold text-on-signal">
             {{ formatHeaderMoney(availableBalance) }}
           </span>
           <span
@@ -102,12 +97,12 @@
         <div v-if="user" class="relative" ref="dropdownRef">
           <button
             @click="toggleDropdown"
-            class="flex min-h-[44px] min-w-[44px] items-center gap-2 p-1 transition-colors hover:bg-paper-inset sm:min-h-0 sm:min-w-0"
+            class="flex min-h-[44px] min-w-[44px] items-center gap-2 p-1 transition-colors hover:bg-on-signal/15 sm:min-h-0 sm:min-w-0"
             style="border-radius: var(--radius-cut)"
             :aria-label="t('common.userMenu')"
             :aria-expanded="dropdownOpen"
           >
-            <span class="flex h-7 w-7 items-center justify-center overflow-hidden bg-primary-600 font-read text-[0.6875rem] font-semibold text-on-signal" style="border-radius: var(--radius-cut)">
+            <span class="flex h-7 w-7 items-center justify-center overflow-hidden bg-primary-800 font-read text-[0.6875rem] font-semibold text-on-signal" style="border-radius: var(--radius-cut)">
               <img
                 v-if="avatarUrl"
                 :src="avatarUrl"
@@ -116,12 +111,12 @@
               >
               <span v-else>{{ userInitials }}</span>
             </span>
-            <span class="hidden text-left md:block">
-              <span class="block max-w-[9rem] truncate text-[0.8125rem] font-medium text-ink">
+            <span class="hidden text-left xl:block">
+              <span class="block max-w-[9rem] truncate text-[0.8125rem] font-medium text-on-signal">
                 {{ displayName }}
               </span>
             </span>
-            <Icon name="chevronDown" size="sm" class="hidden text-ink-faint md:block" />
+            <Icon name="chevronDown" size="sm" class="hidden text-on-signal xl:block" />
           </button>
 
           <transition name="dropdown">
@@ -135,7 +130,7 @@
               </div>
 
               <!-- 移动端：余额在这里也可见 -->
-              <div class="border-b border-rule px-3 py-2 sm:hidden">
+              <div class="border-b border-rule px-3 py-2 md:hidden">
                 <div class="font-read text-[0.6875rem] text-ink-faint">{{ balanceAvailableText }}</div>
                 <div class="font-read text-[0.9375rem] font-semibold text-ink">
                   {{ formatHeaderMoney(availableBalance) }}
@@ -226,6 +221,8 @@ import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 
 const router = useRouter()
 const route = useRoute()
+defineProps<{ hasServices: boolean }>()
+const emit = defineEmits<{ search: [] }>()
 const { t } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
@@ -353,6 +350,12 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.portal-header { background: rgb(var(--c-cobalt-500)); }
+.portal-tools :deep(> div > button.h-11),
+.portal-tools :deep(> div > button.h-11 svg) { color: rgb(var(--gateway-white)); }
+.portal-tools :deep(> div > button.h-11:hover) { background: rgb(var(--gateway-white) / .15); }
+.portal-tools :deep(> div > button.h-11 .bg-signal) { background: rgb(var(--gateway-white)); }
+
 .dropdown-enter-active,
 .dropdown-leave-active {
   transition: all 0.2s ease;

@@ -2,6 +2,18 @@ export default {
     settings: {
 	  pricing: {
 	    calendarYears: 'Calendar coverage years',
+      peakScope: {
+        title: 'DeepSeek official peak pricing',
+        range: 'Apply to',
+        official: 'Default rates only (original rule)',
+        off: 'Off',
+        all: 'DeepSeek models in all groups',
+        selected: 'Selected channels',
+        loading: 'Loading channels…',
+        empty: 'No channels available',
+        hint: 'For all groups (including mixed groups) or selected channels, manual DeepSeek channel and group token prices are off-peak rates. Peak rates are 2× and replace the channel time schedule. Off and unselected channels keep their custom schedules.',
+        save: 'Save peak pricing'
+      },
       deepseekPeriod: {
         title: 'DeepSeek official peak / off-peak',
         current: 'Current period',
@@ -123,10 +135,10 @@ export default {
         },
         riskControl: {
           title: 'Risk Control',
-          description: 'Enable the content moderation menu and gateway audit entry point. Disabled by default.',
+          description: 'Control whether the gateway moderates requests. Off by default.',
           configureLink: 'Configure content moderation in Risk Control',
           enabled: 'Enable Risk Control',
-          enabledHint: 'When off, the admin sidebar entry is hidden and gateway moderation is skipped.',
+          enabledHint: 'Admins can still view records and manage settings under Security Audit when this is off.',
           cyberSessionBlock: 'Cyber session auto-block',
           cyberSessionBlockHint: 'When enabled, sessions hit by upstream cyber_policy are blocked locally for the TTL and no longer forwarded. Only the offending session is blocked; other sessions on the same key are unaffected.',
           riskControlUserAllowlist: 'Risk control allowlist',

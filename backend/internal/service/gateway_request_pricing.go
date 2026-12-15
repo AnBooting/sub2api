@@ -143,9 +143,10 @@ type gatewayTokenRequestPricingAtCtxKey struct{}
 type gatewayTokenRequestBillingGroupCtxKey struct{}
 type requestPricingSnapshotCtxKey struct{}
 
-// RequestPricingSnapshot holds immutable calendar rules captured at admission.
+// RequestPricingSnapshot holds immutable peak scope and calendar rules captured at admission.
 // It does not claim to freeze unrelated catalogue updates or group settings.
 type RequestPricingSnapshot struct {
+	deepseekPeak     DeepSeekPeakPolicy
 	deepseekCalendar *deepseekHolidayCalendar
 }
 
@@ -175,7 +176,11 @@ func captureRequestPricingSnapshot(ctx context.Context, billing *BillingService)
 	if billing != nil {
 		pricing = billing.pricingService
 	}
-	return WithRequestPricingSnapshot(ctx, &RequestPricingSnapshot{deepseekCalendar: pricing.deepseekCalendar()})
+	if pricing != nil {
+		pricing.controlsMu.Lock()
+		defer pricing.controlsMu.Unlock()
+	}
+	return WithRequestPricingSnapshot(ctx, &RequestPricingSnapshot{deepseekPeak: pricing.deepSeekPeakPolicyLocked(), deepseekCalendar: pricing.deepseekCalendar()})
 }
 
 func requestDeepseekCalendar(ctx context.Context, pricing *PricingService, at time.Time) *deepseekHolidayCalendar {

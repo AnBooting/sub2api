@@ -315,6 +315,7 @@ type RateLimitCacheInvalidator interface {
 }
 
 type APIKeyService struct {
+	Cyber                     *CyberCenter
 	apiKeyRepo                APIKeyRepository
 	userRepo                  UserRepository
 	groupRepo                 GroupRepository

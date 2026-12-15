@@ -63,6 +63,32 @@
         <p v-if="status.deepseek_calendar_error" class="text-sm text-warning-600" role="alert">{{ status.deepseek_calendar_error }}</p>
         <p class="text-xs text-gray-500">{{ t('admin.settings.pricing.sources') }} <a href="https://github.com/basellm/llm-metadata" target="_blank" rel="noopener noreferrer" class="underline">basellm</a> · <a href="https://llmabacus.com" target="_blank" rel="noopener noreferrer" class="underline">LLM Abacus</a></p>
         <button type="button" class="btn btn-secondary" :disabled="saving || refreshing || !status.remote_enabled" data-testid="refresh-pricing" @click="refresh">{{ t('admin.settings.pricing.refresh') }}</button>
+        <fieldset v-if="peakPolicy" class="space-y-3 rounded-lg border border-gray-200 p-4 dark:border-dark-600" :disabled="saving">
+          <legend class="px-1 font-medium">{{ t('admin.settings.pricing.peakScope.title') }}</legend>
+          <label class="flex flex-wrap items-center gap-3 text-sm">
+            {{ t('admin.settings.pricing.peakScope.range') }}
+            <select v-model="peakMode" class="input w-auto" data-testid="deepseek-peak-mode">
+              <option v-for="mode in ['official', 'off', 'all', 'selected']" :key="mode" :value="mode">
+                {{ t(`admin.settings.pricing.peakScope.${mode}`) }}
+              </option>
+            </select>
+          </label>
+          <div v-if="peakMode === 'selected'" class="max-h-48 space-y-2 overflow-y-auto text-sm">
+            <p v-if="channelError" role="alert" class="text-danger-600">{{ channelError }}</p>
+            <p v-else-if="loadingChannels">{{ t('admin.settings.pricing.peakScope.loading') }}</p>
+            <p v-else-if="!channels.length">{{ t('admin.settings.pricing.peakScope.empty') }}</p>
+            <label v-for="channel in channels" :key="channel.id" class="flex items-center gap-2">
+              <input v-model="peakChannels" type="checkbox" :value="channel.id" :data-testid="`deepseek-channel-${channel.id}`" />
+              {{ channel.name }} #{{ channel.id }}
+            </label>
+          </div>
+          <p class="text-xs text-gray-500">{{ t('admin.settings.pricing.peakScope.hint') }}</p>
+          <button type="button" class="btn btn-secondary" data-testid="deepseek-peak-save"
+            :disabled="saving || !peakDraft || (peakMode === 'selected' && (!peakChannels.length || loadingChannels || !!channelError))"
+            @click="save({ deepseek_peak: peakPolicy })">
+            {{ t('admin.settings.pricing.peakScope.save') }}
+          </button>
+        </fieldset>
         <section
           v-if="deepSeekPeriod"
           class="space-y-2 border-t border-gray-100 pt-5 dark:border-dark-700"
@@ -122,14 +148,15 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, onMounted, onUnmounted } from 'vue'
+import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAppStore } from '@/stores/app'
 import { formatDateTime } from '@/utils/format'
 import { useStepUp, isStepUpCancelled, isStepUpBlocked, stepUpBlockReason } from '@/composables/useStepUp'
 import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import { parseDeepSeekCalendar, serializeDeepSeekCalendar, validateDeepSeekCalendar } from '@/utils/deepseekCalendar'
-import { getPricingControls, updatePricingControls, refreshPricing, type PricingStatus, type PricingControls } from '@/api/admin/pricing'
+import { getPricingControls, updatePricingControls, refreshPricing, type PricingStatus, type PricingControls, type DeepSeekPeakPolicy } from '@/api/admin/pricing'
+import { list as listChannels } from '@/api/admin/channels'
 import { readDeepSeekPeriod, resolvePeriodLabel } from '@/components/admin/pricing/deepseekPeriod'
 
 const { t } = useI18n()
@@ -148,7 +175,36 @@ const savedCalendarText = ref('')
 const intervalDraft = ref(0)
 const intervalError = ref('')
 const intervalDirty = computed(() => intervalDraft.value !== (status.value?.update_interval_hours ?? 0))
-const deepSeekPeriod = computed(() => readDeepSeekPeriod(status.value))
+const peakDraft = ref<DeepSeekPeakPolicy>()
+const peakPolicy = computed(() => peakDraft.value ?? status.value?.deepseek_peak)
+const peakMode = computed({
+  get: () => peakPolicy.value?.mode,
+  set: (mode: DeepSeekPeakPolicy['mode']) => {
+    peakDraft.value = mode === 'selected' ? { mode, channel_ids: status.value?.deepseek_peak?.channel_ids ?? [] } : { mode }
+  }
+})
+const peakChannels = computed({
+  get: () => peakPolicy.value?.channel_ids ?? [],
+  set: (ids: number[]) => { peakDraft.value = { mode: 'selected', channel_ids: ids } }
+})
+const channels = ref<{ id: number; name: string }[]>([])
+const loadingChannels = ref(false)
+const channelError = ref('')
+watch(peakMode, async mode => {
+  if (mode !== 'selected' || loadingChannels.value) return
+  loadingChannels.value = true
+  channelError.value = ''
+  channels.value = []
+  try {
+    for (let page = 1; ; page++) {
+      const { items, total } = await listChannels(page, 100)
+      channels.value.push(...items.map(({ id, name }) => ({ id, name })))
+      if (channels.value.length >= total || !items.length) break
+    }
+  } catch (err) { channelError.value = message(err) }
+  finally { loadingChannels.value = false }
+})
+const deepSeekPeriod = computed(() => status.value?.deepseek_peak?.mode === 'off' ? null : readDeepSeekPeriod(status.value))
 const deepSeekPeriodLabel = computed(() =>
   deepSeekPeriod.value ? resolvePeriodLabel(deepSeekPeriod.value, t) : ''
 )
@@ -209,7 +265,7 @@ async function load() {
   catch (err) { if (!disposed && expected === revision) error.value = message(err) }
   finally { if (!disposed && expected === revision) loading.value = false }
 }
-async function save(patch: Pick<Partial<PricingControls>, 'remote_enabled' | 'native_cny_enabled'>) {
+async function save(patch: Pick<Partial<PricingControls>, 'remote_enabled' | 'native_cny_enabled' | 'deepseek_peak'>) {
   if (!status.value || saving.value) return
   saving.value = true
   revision++
@@ -220,6 +276,7 @@ async function save(patch: Pick<Partial<PricingControls>, 'remote_enabled' | 'na
     const next = await updatePricingControls({ remote_enabled: status.value.remote_enabled, native_cny_enabled: status.value.native_cny_enabled, ...patch })
     if (disposed) return
     applyStatus(next)
+    if (patch.deepseek_peak) peakDraft.value = undefined
     await app.fetchPublicSettings(true)
     app.showSuccess(t('admin.settings.pricing.saved'))
   } catch (err) { const detail = message(err); await load(); error.value = detail }

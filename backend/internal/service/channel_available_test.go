@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/stretchr/testify/require"
@@ -255,7 +256,7 @@ func TestFillGlobalPricingFallback_NilPricing(t *testing.T) {
 	models := []SupportedModel{
 		{Name: "claude-opus-4-5", Platform: "anthropic"},
 	}
-	fillGlobalPricingFallback(svc.pricingService, models)
+	fillGlobalPricingFallback(svc.pricingService, models, 0, time.Now())
 	require.NotNil(t, models[0].Pricing)
 	require.NotNil(t, models[0].Pricing.InputPrice)
 	require.InDelta(t, 5e-6, *models[0].Pricing.InputPrice, 1e-12)
@@ -281,7 +282,7 @@ func TestFillGlobalPricingFallback_EmptyPricingFillsFromLiteLLM(t *testing.T) {
 			},
 		},
 	}
-	fillGlobalPricingFallback(svc.pricingService, models)
+	fillGlobalPricingFallback(svc.pricingService, models, 0, time.Now())
 	require.NotNil(t, models[0].Pricing)
 	require.Equal(t, BillingModeImage, models[0].Pricing.BillingMode)
 	require.NotNil(t, models[0].Pricing.ImageOutputPrice)
@@ -302,10 +303,28 @@ func TestFillGlobalPricingFallback_KeepsExistingPrice(t *testing.T) {
 	models := []SupportedModel{
 		{Name: "served-model", Platform: "anthropic", Pricing: existing},
 	}
-	fillGlobalPricingFallback(svc.pricingService, models)
+	fillGlobalPricingFallback(svc.pricingService, models, 0, time.Now())
 	require.Same(t, existing, models[0].Pricing)
 }
 
 func newStubPricingServiceFromMap(data map[string]*LiteLLMModelPricing) *PricingService {
 	return &PricingService{pricingData: data}
+}
+
+func TestDeepSeekPeakUSDChannelDisplayUsesBillingBase(t *testing.T) {
+	b := newNativeBillingTest(t)
+	ps := b.pricingService
+	ps.pricingData = map[string]*LiteLLMModelPricing{"deepseek-v4-flash": {Mode: "chat", InputCostPerToken: 7e-6, OutputCostPerToken: 8e-6}}
+	require.NoError(t, ps.UpdateControls(context.Background(), PricingControls{DeepSeekPeak: &DeepSeekPeakPolicy{Mode: "selected", ChannelIDs: []int64{9}}}))
+	at := time.Date(2026, 10, 12, 10, 0, 0, 0, deepSeekLocation)
+	for _, channelID := range []int64{9, 11} {
+		models := []SupportedModel{{Name: "deepseek-v4-flash"}}
+		fillGlobalPricingFallback(ps, models, channelID, at)
+		want := 0.15
+		if channelID == 9 {
+			want *= 2
+		}
+		require.InDelta(t, want, *models[0].Pricing.InputPrice*1e6, 1e-9)
+		require.InDelta(t, want*4, *models[0].Pricing.OutputPrice*1e6, 1e-9)
+	}
 }

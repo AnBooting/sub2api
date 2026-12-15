@@ -1,138 +1,79 @@
 <template>
-  <!-- Row 1: Core Stats -->
-  <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
-   <!-- Balance -->
-   <div v-if="!isSimple" class="card p-4">
-   <div class="flex items-center gap-3">
-   <div class="rounded-lg bg-success-100 p-2 dark:bg-success-900/30">
-   <svg class="h-5 w-5 text-success-600 dark:text-success-400" fill="none" stroke="currentColor" viewBox="0 0 24 24">
-   <path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M2.25 18.75a60.07 60.07 0 0115.797 2.101c.727.198 1.453-.342 1.453-1.096V18.75M3.75 4.5v.75A.75.75 0 013 6h-.75m0 0v-.375c0-.621.504-1.125 1.125-1.125H20.25M2.25 6v9m18-10.5v.75c0 .414.336.75.75.75h.75m-1.5-1.5h.375c.621 0 1.125.504 1.125 1.125v9.75c0 .621-.504 1.125-1.125 1.125h-.375m1.5-1.5H21a.75.75 0 00-.75.75v.75m0 0H3.75m0 0h-.375a1.125 1.125 0 01-1.125-1.125V15m1.5 1.5v-.75A.75.75 0 003 15h-.75M15 10.5a3 3 0 11-6 0 3 3 0 016 0zm3 0h.008v.008H18V10.5zm-12 0h.008v.008H6V10.5z" />
-   </svg>
-   </div>
-   <div>
-   <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.balance') }}</p>
-   <p class="text-xl font-bold text-success-600 dark:text-success-400">{{ formatCustomerCredit(formatBalance(balance)) }}</p>
-   <p class="text-xs text-ink-soft">{{ t('common.available') }}</p>
-   </div>
-   </div>
-   </div>
-
-   <!-- API Keys -->
-   <div class="card p-4">
-   <div class="flex items-center gap-3">
-   <div class="rounded-lg bg-primary-100 p-2 dark:bg-primary-900/30">
-   <Icon name="key" size="md" class="text-primary-600 dark:text-primary-400" :stroke-width="2" />
-   </div>
-   <div>
-   <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.apiKeys') }}</p>
-   <p class="text-xl font-bold text-ink">{{ stats?.total_api_keys || 0 }}</p>
-   <p class="text-xs text-success-600 dark:text-success-400">{{ stats?.active_api_keys || 0 }} {{ t('common.active') }}</p>
-   </div>
-   </div>
-   </div>
-
-   <!-- Today Requests -->
-   <div class="card p-4">
-   <div class="flex items-center gap-3">
-   <div class="rounded-lg bg-success-100 p-2 dark:bg-success-900/30">
-   <Icon name="chart" size="md" class="text-success-600 dark:text-success-400" :stroke-width="2" />
-   </div>
-   <div>
-   <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.todayRequests') }}</p>
-   <p class="text-xl font-bold text-ink">{{ stats?.today_requests || 0 }}</p>
-   <p class="text-xs text-ink-soft">{{ t('common.total') }}: {{ formatNumber(stats?.total_requests || 0) }}</p>
-   </div>
-   </div>
-   </div>
-
-   <!-- Today Cost -->
-   <div class="card p-4">
-   <div class="flex items-center gap-3">
-   <div class="rounded-lg bg-primary-100 p-2 dark:bg-primary-900/30">
-   <Icon name="dollar" size="md" class="text-primary-600 dark:text-primary-400" :stroke-width="2" />
-   </div>
-   <div>
-   <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.todayCost') }}</p>
-   <p class="text-xl font-bold text-ink">
-   <span class="text-primary-600 dark:text-primary-400" :title="t('dashboard.actual')">{{ formatCustomerCredit(formatCost(stats?.today_actual_cost || 0)) }}</span>
-   <span class="text-sm font-normal text-ink-faint" :title="t('dashboard.standard')"> / {{ formatCustomerCredit(formatCost(stats?.today_cost || 0)) }}</span>
-   </p>
-   <p class="text-xs">
-   <span class="text-ink-soft">{{ t('common.total') }}: </span>
-   <span class="text-primary-600 dark:text-primary-400" :title="t('dashboard.actual')">{{ formatCustomerCredit(formatCost(stats?.total_actual_cost || 0)) }}</span>
-   <span class="text-ink-faint" :title="t('dashboard.standard')"> / {{ formatCustomerCredit(formatCost(stats?.total_cost || 0)) }}</span>
-   </p>
-   </div>
-   </div>
-   </div>
+  <div class="usage-cards grid min-w-0 grid-cols-2 gap-3 tabular-nums xl:grid-cols-4">
+    <div v-if="!isSimple" class="wallet col-span-2 rounded-2xl p-5 sm:col-span-1">
+      <span>{{ t('dashboard.remaining') }}</span>
+      <strong>{{ formatCustomerCredit(balance, 2) }}</strong>
+      <div class="flex flex-wrap items-center justify-between gap-2">
+        <span v-if="frozenBalance" class="text-slate-200">{{ t('common.frozenBalance') }} · {{ formatCustomerCredit(frozenBalance, 4) }}</span>
+        <router-link to="/redeem" class="inline-flex items-center gap-2 text-sm hover:underline">{{ t('nav.redeem') }} <span aria-hidden="true">→</span></router-link>
+      </div>
+    </div>
+    <div class="card p-4" :class="{ 'col-span-2': isSimple }">
+      <span>{{ t('dashboard.todayCost') }}</span>
+      <strong>{{ formatCustomerCredit(stats.today_actual_cost, 4) }}</strong>
+      <span>{{ t('dashboard.standard') }} · {{ formatCustomerCredit(stats.today_cost, 4) }}</span>
+    </div>
+    <div class="card p-4">
+      <span>{{ t('dashboard.usedTotal') }}</span>
+      <strong>{{ formatCustomerCredit(stats.total_actual_cost, 4) }}</strong>
+      <span>{{ t('dashboard.standard') }} · {{ formatCustomerCredit(stats.total_cost, 4) }}</span>
+    </div>
+    <div class="card p-4" :class="{ 'col-span-2 sm:col-span-1': !isSimple }">
+      <span>{{ t('dashboard.apiKeys') }}</span>
+      <strong>{{ stats.active_api_keys }} <small>/ {{ stats.total_api_keys }}</small></strong>
+      <router-link class="text-sm text-signal hover:underline" to="/keys">{{ t('common.active') }} / {{ t('common.total') }} →</router-link>
+    </div>
   </div>
-
-  <!-- Row 2: Token Stats -->
-  <div class="grid grid-cols-2 gap-4 lg:grid-cols-4">
-   <!-- Today Tokens -->
-   <div class="card p-4">
-   <div class="flex items-center gap-3">
-   <div class="rounded-lg bg-warning-100 p-2 dark:bg-warning-900/30">
-   <Icon name="cube" size="md" class="text-warning-600 dark:text-warning-400" :stroke-width="2" />
-   </div>
-   <div>
-   <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.todayTokens') }}</p>
-   <p class="text-xl font-bold text-ink">{{ formatTokens(stats?.today_tokens || 0) }}</p>
-   <p class="text-xs text-ink-soft">{{ t('dashboard.input') }}: {{ formatTokens(stats?.today_input_tokens || 0) }} / {{ t('dashboard.output') }}: {{ formatTokens(stats?.today_output_tokens || 0) }} / {{ t('dashboard.cache') }}: {{ formatTokens((stats?.today_cache_creation_tokens || 0) + (stats?.today_cache_read_tokens || 0)) }}</p>
-   </div>
-   </div>
-   </div>
-
-   <!-- Total Tokens -->
-   <div class="card p-4">
-   <div class="flex items-center gap-3">
-   <div class="rounded-lg bg-primary-100 p-2 dark:bg-primary-900/30">
-   <Icon name="database" size="md" class="text-primary-600 dark:text-primary-400" :stroke-width="2" />
-   </div>
-   <div>
-   <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.totalTokens') }}</p>
-   <p class="text-xl font-bold text-ink">{{ formatTokens(stats?.total_tokens || 0) }}</p>
-   <p class="text-xs text-ink-soft">{{ t('dashboard.input') }}: {{ formatTokens(stats?.total_input_tokens || 0) }} / {{ t('dashboard.output') }}: {{ formatTokens(stats?.total_output_tokens || 0) }} / {{ t('dashboard.cache') }}: {{ formatTokens((stats?.total_cache_creation_tokens || 0) + (stats?.total_cache_read_tokens || 0)) }}</p>
-   </div>
-   </div>
-   </div>
-
-   <!-- Performance (RPM/TPM) -->
-   <div class="card p-4">
-   <div class="flex items-center gap-3">
-   <div class="rounded-lg bg-primary-100 p-2 dark:bg-primary-900/30">
-   <Icon name="bolt" size="md" class="text-primary-600 dark:text-primary-400" :stroke-width="2" />
-   </div>
-   <div class="flex-1">
-   <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.performance') }}</p>
-   <div class="flex items-baseline gap-2">
-   <p class="text-xl font-bold text-ink">{{ formatTokens(stats?.rpm || 0) }}</p>
-   <span class="text-xs text-ink-soft">RPM</span>
-   </div>
-   <div class="flex items-baseline gap-2">
-   <p class="text-sm font-semibold text-primary-600 dark:text-primary-400">{{ formatTokens(stats?.tpm || 0) }}</p>
-   <span class="text-xs text-ink-soft">TPM</span>
-   </div>
-   </div>
-   </div>
-   </div>
-
-   <!-- Avg Response Time -->
-   <div class="card p-4">
-   <div class="flex items-center gap-3">
-   <div class="rounded-lg bg-danger-100 p-2 dark:bg-danger-900/30">
-   <Icon name="clock" size="md" class="text-danger-600 dark:text-danger-400" :stroke-width="2" />
-   </div>
-   <div>
-   <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.avgResponse') }}</p>
-   <p class="text-xl font-bold text-ink">{{ formatDuration(stats?.average_duration_ms || 0) }}</p>
-   <p class="text-xs text-ink-soft">{{ t('dashboard.averageTime') }}</p>
-   </div>
-   </div>
-   </div>
+  <section v-if="!isSimple" class="wallet-history card space-y-3 p-4 tabular-nums" aria-labelledby="wallet-history-title">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <h2 id="wallet-history-title" class="font-semibold">{{ t('dashboard.walletHistory') }}</h2>
+      <p class="text-xs text-ink-soft">{{ t('dashboard.walletBasis') }}</p>
+    </div>
+    <div class="grid gap-3 xl:grid-cols-4">
+      <div class="grid gap-2 sm:grid-cols-3 xl:col-span-3" role="group" aria-labelledby="wallet-history-title">
+        <button v-for="(period, index) in periods" :key="period.days" type="button"
+          class="flex min-w-0 items-center justify-between gap-1 rounded-xl border p-3 text-left hover:bg-paper-inset sm:flex-col sm:items-start"
+          :class="index === selectedPeriod ? 'border-signal bg-paper-inset text-signal' : 'border-rule'"
+          :aria-pressed="index === selectedPeriod" @click="selectedPeriod = index">
+          <span class="shrink-0 text-xs">{{ period.label }}</span>
+          <strong class="min-w-0 [overflow-wrap:anywhere]">{{ formatCustomerCredit(period.cost) }}</strong>
+        </button>
+      </div>
+      <div class="flex min-w-0 flex-col justify-center gap-1 text-xs text-ink-soft xl:pl-2" aria-live="polite">
+        <span>{{ t('dashboard.walletRemaining') }}</span>
+        <strong class="text-lg text-ink">{{ timeRemaining }}</strong>
+        <span>{{ t('dashboard.walletDaily', { period: selected.label, cost: formatCustomerCredit(dailySpend) }) }}</span>
+      </div>
+    </div>
+  </section>
+  <div class="card grid grid-cols-2 gap-5 p-4 text-xs text-ink-soft tabular-nums xl:grid-cols-4">
+    <div>
+      {{ t('dashboard.todayRequests') }}
+      <b class="my-1 block text-lg text-ink">{{ formatNumber(stats.today_requests) }}</b>
+      {{ t('common.total') }} · {{ formatNumber(stats.total_requests) }}
+    </div>
+    <div>
+      {{ t('dashboard.todayTokens') }}
+      <b class="my-1 block text-lg text-ink">{{ formatTokens(stats.today_tokens) }}</b>
+      {{ t('dashboard.totalTokens') }} · {{ formatTokens(stats.total_tokens) }}
+    </div>
+    <div>
+      {{ t('dashboard.rateWindow') }}
+      <b class="my-1 block text-lg text-ink">{{ formatNumber(stats.rpm) }} RPM</b>
+      {{ formatTokens(stats.tpm) }} TPM
+    </div>
+    <div>
+      {{ t('dashboard.avgAll') }}
+      <b class="my-1 block text-lg text-ink">{{ stats.total_requests ? formatDuration(stats.average_duration_ms) : '—' }}</b>
+    </div>
+    <div class="col-span-full flex flex-wrap items-center gap-x-6 gap-y-2 border-t border-rule pt-3">
+      <span class="font-medium text-ink">{{ t('dashboard.todayTokens') }}</span>
+      <span v-for="item in tokenParts" :key="item.key" class="inline-flex items-center gap-2">
+        {{ t('dashboard.' + item.key) }} <b class="text-ink">{{ formatTokens(item.value) }}</b>
+      </span>
+    </div>
   </div>
-
-  <!-- Row 3: Per-platform breakdown -->
+  <!-- Per-platform breakdown -->
   <div v-if="!isSimple && platformCards.length > 0" class="card p-4">
    <div class="mb-3 flex items-center justify-between">
    <h3 class="text-sm font-semibold text-ink">{{ t('dashboard.platformBreakdown') }}</h3>
@@ -140,13 +81,13 @@
    {{ t('dashboard.platformCount', { count: platformCount }) }}
    </span>
    </div>
-   <div class="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+   <div class="grid grid-cols-[repeat(auto-fit,minmax(min(100%,15rem),1fr))] gap-3">
    <div
    v-for="item in platformCards"
    :key="item.platform"
    data-testid="platform-card"
    :data-platform="item.platform"
-   :class="[ 'rounded-lg border p-3', item.isOther ? 'border-dashed border-rule-strong bg-paper-inset dark:border-dark-500 ' : 'border-rule dark:border-dark-600' ]"
+   :class="[ 'border p-3', item.isOther ? 'border-dashed border-rule-strong bg-paper-inset dark:border-dark-500 ' : 'border-rule dark:border-dark-600' ]"
    >
    <div class="flex items-center justify-between">
    <span class="text-sm font-semibold text-ink">
@@ -176,7 +117,7 @@
    </div>
 
    <!-- Quota 区：仅当 quota 配置存在、非 __other__ 且至少有一个窗口配了 limit 时显示 -->
-   <div v-if="hasAnyLimit(item.quota) && !item.isOther" class="mt-3 space-y-1.5 border-t border-rule pt-2">
+   <div v-if="hasAnyLimit(item.quota) && !item.isOther" class="mt-3 space-y-2 border-t border-rule pt-2">
    <p class="text-[10px] text-ink-faint">
    {{ t('dashboard.platformQuota.title') }}
    </p>
@@ -197,7 +138,7 @@
    <div class="flex items-center justify-between text-xs">
    <span class="text-ink-soft">{{ t(`dashboard.platformQuota.${w}`) }}</span>
    <span class="font-mono text-ink">
-   ${{ formatUsd((quotaVal(item.quota, `${w}_usage_usd`) as number) ?? 0) }} / ${{ formatUsd(quotaVal(item.quota, `${w}_limit_usd`) as number) }}
+   {{ formatCustomerCredit(item.quota![`${w}_usage_usd`], 2) }} / {{ formatCustomerCredit(item.quota![`${w}_limit_usd`], 2) }}
    </span>
    </div>
    <div class="h-1.5 w-full overflow-hidden rounded-full bg-rule">
@@ -207,6 +148,7 @@
    :style="{ width: calcPercent((quotaVal(item.quota, `${w}_usage_usd`) as number) ?? 0, quotaVal(item.quota, `${w}_limit_usd`) as number) + '%' }"
    />
    </div>
+   <p class="text-xs text-ink-soft">{{ t('dashboard.quotaLeft') }} · {{ formatCustomerCredit(Math.max(0, item.quota![`${w}_limit_usd`]! - item.quota![`${w}_usage_usd`]), 2) }}</p>
    <p v-if="quotaVal(item.quota, `${w}_window_resets_at`)" class="text-[10px] text-ink-faint">
    {{ t('dashboard.platformQuota.resetsAt', { time: formatResetTime(quotaVal(item.quota, `${w}_window_resets_at`) as string) }) }}
    </p>
@@ -221,9 +163,8 @@
 
 <script setup lang="ts">
 import { formatCustomerCredit } from '@/utils/billingCredits'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
-import Icon from '@/components/icons/Icon.vue'
 import type { PlatformDashboardStats, UserDashboardStats as UserStatsType } from '@/api/usage'
 import type { PlatformQuotaItem } from '@/types'
 
@@ -240,10 +181,33 @@ interface FusedPlatformCard {
 const props = defineProps<{
   stats: UserStatsType
   balance: number
+  frozenBalance?: number
   isSimple: boolean
   platformQuotas?: PlatformQuotaItem[] | null
 }>()
 const { t } = useI18n()
+const periods = computed(() => [
+  { label: t('dashboard.wallet24h'), days: 1, cost: props.stats.wallet_cost_24h },
+  { label: t('dashboard.wallet7d'), days: 7, cost: props.stats.wallet_cost_7d },
+  { label: t('dashboard.wallet30d'), days: 30, cost: props.stats.wallet_cost_30d },
+])
+const selectedPeriod = ref(1)
+const selected = computed(() => periods.value[selectedPeriod.value])
+const dailySpend = computed(() => selected.value.cost / selected.value.days)
+const timeRemaining = computed(() => {
+  if (props.balance <= 0) return t('dashboard.walletEmpty')
+  if (dailySpend.value <= 0) return t('dashboard.walletNoSpend')
+  const days = props.balance / dailySpend.value
+  if (days >= 1) return t('dashboard.walletDays', { count: Math.round(days * 10) / 10 })
+  if (days * 24 < 1) return t('dashboard.walletUnderHour')
+  return t('dashboard.walletHours', { count: Math.round(days * 24 * 10) / 10 })
+})
+const tokenParts = computed(() => [
+  { key: 'input', value: props.stats.today_input_tokens },
+  { key: 'output', value: props.stats.today_output_tokens },
+  { key: 'cacheReads', value: props.stats.today_cache_read_tokens },
+  { key: 'cacheWrites', value: props.stats.today_cache_creation_tokens },
+])
 
 const PLATFORM_LABELS: Record<string, string> = {
   anthropic: 'Claude',
@@ -357,17 +321,6 @@ function quotaBarClass(p: number): string {
   return 'bg-success-500'
 }
 
-// 与 formatBalance 一致使用 Intl.NumberFormat 做半偶舍入，避免 toFixed 在不同 JS 引擎
-// 下偶发截断而非四舍五入（与后端展示精度不一致）。
-const usdFormatter = new Intl.NumberFormat('en-US', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-})
-function formatUsd(n: number): string {
-  if (!Number.isFinite(n)) return '0.00'
-  return usdFormatter.format(n)
-}
-
 function formatResetTime(iso: string | null | undefined): string {
   if (!iso) return ''
   const d = new Date(iso)
@@ -381,12 +334,6 @@ function formatResetTime(iso: string | null | undefined): string {
   })
 }
 
-const formatBalance = (b: number) =>
-  new Intl.NumberFormat('en-US', {
-   minimumFractionDigits: 2,
-   maximumFractionDigits: 2
-  }).format(b)
-
 const formatNumber = (n: number) => n.toLocaleString()
 const formatCost = (c: number) => c.toFixed(4)
 const formatTokens = (t: number) => {
@@ -396,3 +343,11 @@ const formatTokens = (t: number) => {
 }
 const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s` : `${ms.toFixed(0)}ms`
 </script>
+
+<style scoped>
+.usage-cards > div { min-width: 0; display: flex; flex-direction: column; justify-content: space-between; gap: .55rem; overflow-wrap: anywhere; font-size: .8rem; color: rgb(var(--ink-soft)); border-radius: 1rem; }
+.usage-cards strong { color: rgb(var(--ink)); font-size: clamp(1.05rem, 1.65vw, 1.65rem); line-height: 1.25; letter-spacing: -.025em; }
+.usage-cards small { font-size: .75em; font-weight: 400; }
+.usage-cards .wallet { background: linear-gradient(115deg, #0d182e 30%, #0d182e8c), #000 url('/gateway/orbit.webp') right center / auto 110% no-repeat; }
+.usage-cards .wallet, .wallet strong, .wallet a { color: white; }
+</style>

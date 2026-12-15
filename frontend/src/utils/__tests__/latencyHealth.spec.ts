@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 
-import { durationSeverity, firstTokenSeverity, formatUsageOutputRate } from '../latencyHealth'
+import { formatDeliveryRate, durationSeverity, firstTokenSeverity, formatUsageOutputRate } from '../latencyHealth'
 
 describe('latencyHealth', () => {
   it('classifies first-token latency at 10s/30s/60s boundaries', () => {
@@ -38,6 +38,14 @@ describe('formatUsageOutputRate', () => {
       expect(formatUsageOutputRate({ ...row, request_type })).toBe('50.0 tok/s')
     }
   )
+
+  it.each([null, -1, 20_000, 21_000])('requires a valid first token and positive delivery duration: %s', first_token_ms => {
+    expect(formatDeliveryRate({ ...row, first_token_ms })).toBe('—')
+  })
+
+  it('accepts a recorded first token at zero', () => {
+    expect(formatDeliveryRate({ ...row, first_token_ms: 0 })).toBe('50.0 tok/s')
+  })
 
   it('rounds to one decimal place', () => {
     expect(formatUsageOutputRate({ ...row, output_tokens: 101, duration_ms: 3000 })).toBe('33.7 tok/s')

@@ -1,72 +1,104 @@
 <template>
-  <div class="space-y-5">
-    <!-- 页头(独立形态下展示标题;后台形态 AppHeader 已有页面标题) -->
-    <div v-if="!embedded">
-      <h1 class="text-2xl font-bold tracking-tight text-gray-900 dark:text-on-signal sm:text-3xl">{{ t('modelPlaza.title') }}</h1>
-      <p class="mt-1.5 text-sm text-gray-500 dark:text-dark-400">{{ t('modelPlaza.description') }}</p>
+  <div class="plaza space-y-5 text-ink">
+    <header class="grid items-center gap-x-8 gap-y-3 md:grid-cols-2">
+      <div>
+      <h1 v-if="!embedded" class="text-3xl font-semibold tracking-tight sm:text-4xl">{{ t('modelPlaza.title') }}</h1>
+      <p v-if="response" class="text-sm text-ink-soft" :class="{ 'mt-2': !embedded }">
+        {{ t('modelPlaza.description', { models: totalModels, groups: response.groups.length }) }}
+      </p>
+      <p v-if="!isAuthenticated" class="mt-1 text-xs text-ink-soft">{{ t('modelPlaza.anonymousHint') }}</p>
+      </div>
+      <div v-if="response" class="flex items-center gap-3 rounded-xl border border-rule-strong bg-surface px-4 shadow-sm focus-within:border-signal focus-within:ring-2 focus-within:ring-signal/20">
+        <Icon name="search" size="md" class="shrink-0 text-ink-faint" />
+        <input
+          v-model="searchQuery" type="search"
+          class="h-12 min-w-0 flex-1 border-none bg-transparent text-base outline-none placeholder:text-ink-faint focus:ring-0 sm:text-sm"
+          :placeholder="t('modelPlaza.filters.searchHint')" :aria-label="t('modelPlaza.filters.searchPlaceholder')"
+        />
+      </div>
+
+    </header>
+
+    <div v-if="descriptionHtml" class="plaza-description panel px-5 py-4 text-sm" v-html="descriptionHtml"></div>
+    <div v-if="loading" role="status" class="flex min-h-[240px] items-center justify-center">
+      <span class="sr-only">{{ t('modelPlaza.loading') }}</span>
+      <div class="h-8 w-8 animate-spin rounded-full border-2 border-signal/25 border-t-signal"></div>
     </div>
-
-    <!-- 全局价格说明(管理员配置,Markdown) -->
-    <div
-      v-if="descriptionHtml"
-      class="plaza-description panel px-5 py-4 text-sm"
-      v-html="descriptionHtml"
-    ></div>
-
-    <!-- 价格口径说明:这里展示的是源币种价目,不是账户余额的 Credit -->
-    <p
-      class="border border-rule bg-paper-inset px-4 py-2.5 text-xs leading-relaxed text-ink-soft"
-      data-testid="model-plaza-source-price-note"
-    >
-      {{ t('modelPlaza.sourcePriceNote') }}
-    </p>
-
-    <!-- 未登录提示 -->
-    <p
-      v-if="!isAuthenticated"
-      class="flex items-center gap-1.5 text-xs text-gray-400 dark:text-dark-500"
-    >
-      <Icon name="infoCircle" size="xs" class="h-3.5 w-3.5" />
-      {{ t('modelPlaza.anonymousHint') }}
-    </p>
-
-    <!-- 加载/错误/空 -->
-    <div v-if="loading" class="flex min-h-[240px] items-center justify-center">
-      <div class="h-8 w-8 animate-spin rounded-full border-2 border-primary-600/25 border-t-primary-600 dark:border-primary-400/25 dark:border-t-primary-400"></div>
-    </div>
-    <div
-      v-else-if="error"
-      class="border border-danger-300 bg-danger-50 px-5 py-8 text-center text-sm text-danger-700 dark:border-danger-800 dark:bg-danger-950/60 dark:text-danger-300"
-    >
-      {{ t('modelPlaza.loadFailed') }}
+    <div v-else-if="error" role="alert" class="py-8 text-center text-sm">
+      <p>{{ t('modelPlaza.loadFailed') }}</p>
+      <button type="button" class="mt-3 min-h-11 rounded-lg bg-signal px-5 text-on-signal hover:opacity-90" @click="$emit('retry')">{{ t('modelPlaza.retry') }}</button>
     </div>
     <template v-else>
-      <!-- 筛选区:平台 → 分组 → 倍率 -->
+      <div class="flex flex-wrap items-center justify-between gap-3 border-b border-rule pb-3">
+        <div class="inline-flex rounded-xl bg-paper-inset p-1" role="group" :aria-label="t('modelPlaza.scope')">
+          <button type="button" class="scope" :aria-pressed="!reference" @click="scope = 'available'">{{ t('modelPlaza.available') }} · {{ totalModels }}</button>
+          <button type="button" class="scope" :aria-pressed="reference" @click="scope = 'reference'">{{ t('modelPlaza.reference') }} · {{ references.length }}</button>
+        </div>
+        <select v-model="mode" class="min-h-11 rounded-lg border border-rule bg-surface px-3 text-sm" :aria-label="t('modelPlaza.billing')">
+          <option v-for="(label, key) in modes" :key="key" :value="key">{{ t(label) }}</option>
+        </select>
+      </div>
+      <section v-if="reference" class="space-y-4">
+        <p role="status" class="text-sm text-ink-soft">{{ t('modelPlaza.referenceHint', { count: matchedReferences.length }) }}</p>
+        <div v-if="matchedReferences.length" class="cards grid gap-4">
+          <PlazaModelCard v-for="model in matchedReferences.slice(0, limit)" :key="modelKey(model)" :reference="model" />
+        </div>
+        <p v-else class="py-8 text-center text-sm text-ink-soft">{{ searchQuery || mode !== 'all' ? t('modelPlaza.noSearchResult') : t('modelPlaza.empty') }}</p>
+        <button v-if="limit < matchedReferences.length" type="button" class="mx-auto block min-h-11 rounded-lg border border-rule bg-surface px-5 text-sm font-semibold" @click="limit += 48">{{ t('modelPlaza.loadMore') }}</button>
+      </section>
+    <div v-else class="catalog grid items-start gap-4" :class="{ list: listView }">
+      <button type="button" class="filter-toggle flex min-h-11 items-center justify-center gap-2 rounded-lg border border-rule bg-surface text-sm" :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
+        <Icon name="filter" size="sm" />{{ t('modelPlaza.filters.title') }}
+        <span v-if="filterCount" class="font-semibold text-signal">{{ filterCount }}</span>
+        <Icon :name="filtersOpen ? 'chevronUp' : 'chevronDown'" size="sm" />
+      </button>
       <PlazaFilterBar
-        :platforms="platforms"
-        :groups="groupOptions"
-        :rates="rates"
-        :platform="selectedPlatform"
-        :group-id="selectedGroupId"
-        :rate="selectedRate"
-        :search="searchQuery"
-        @update:platform="selectedPlatform = $event"
-        @update:group-id="selectedGroupId = $event"
-        @update:rate="selectedRate = $event"
-        @update:search="searchQuery = $event"
+        v-model:platform="selectedPlatform" v-model:group-id="selectedGroupId" v-model:rate="selectedRate"
+        class="filters" :class="{ expanded: filtersOpen }"
+        :platforms="platforms" :groups="groupOptions" :rates="rates" :active="active" @reset="reset"
       />
-
-      <!-- 分组分节的模型清单(默认按生效倍率升序) -->
-      <div v-if="filteredGroups.length > 0" class="space-y-5">
-        <PlazaGroupSection v-for="g in filteredGroups" :key="g.id" :group="g" />
+      <div class="min-w-0 space-y-4">
+        <div class="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rule bg-surface px-3 py-2 sm:px-4">
+          <div class="flex flex-wrap items-center gap-3 text-sm">
+            <span role="status" class="font-semibold">{{ t('modelPlaza.count', { count: cards.length }) }}</span>
+            <button v-if="active" type="button" class="text-xs font-medium text-signal" @click="reset">{{ t('modelPlaza.filters.reset') }}</button>
+          </div>
+          <div class="flex flex-wrap items-center gap-2">
+            <select v-if="!listView" v-model="sort" class="h-9 rounded-lg border border-rule bg-surface px-2 text-xs text-ink-soft" :aria-label="t('modelPlaza.sort')">
+              <option value="name">{{ t('modelPlaza.byName') }}</option>
+              <option value="groups">{{ t('modelPlaza.byGroups') }}</option>
+            </select>
+            <div class="flex rounded-lg bg-paper-inset p-0.5">
+              <button v-for="view in views" :key="view.key" type="button" class="view-button" :aria-pressed="view.list === listView" :title="t(view.key)" :aria-label="t(view.key)" @click="listView = view.list">
+                <Icon :name="view.icon" size="md" />
+              </button>
+            </div>
+          </div>
+        </div>
+        <details class="text-xs leading-relaxed text-ink-soft">
+          <summary class="w-fit cursor-pointer font-medium">{{ t('modelPlaza.pricingGuide') }}</summary>
+          <p class="mt-2" data-testid="model-plaza-source-price-note">{{ t('modelPlaza.sourcePriceNote') }}</p>
+        </details>
+        <div v-if="(listView || !cards.length) && filteredGroups.length" class="space-y-5">
+          <PlazaGroupSection v-for="group in filteredGroups" :key="group.id" :group="group" />
+        </div>
+        <div v-else-if="cards.length" class="cards grid gap-4">
+          <PlazaModelCard v-for="card in cards" :key="card.key" :groups="card.groups" @details="selected = card" />
+        </div>
+        <div v-else class="rounded-xl border border-dashed border-rule-strong px-5 py-12 text-center text-sm text-ink-soft">
+          <p>{{ active ? t('modelPlaza.noSearchResult') : t('modelPlaza.empty') }}</p>
+          <button v-if="active" type="button" class="mt-3 text-signal" @click="reset">{{ t('modelPlaza.filters.reset') }}</button>
+        </div>
       </div>
-      <div
-        v-else
-        class="border border-dashed border-rule-strong px-5 py-12 text-center text-sm text-ink-soft"
-      >
-        {{ searchActive ? t('modelPlaza.noSearchResult') : t('modelPlaza.empty') }}
-      </div>
+    </div>
     </template>
+    <BaseDialog :show="!!selected" :title="t('modelPlaza.details')" width="extra-wide" close-on-click-outside @close="selected = null">
+      <div v-if="selected" class="space-y-4">
+        <h2 class="font-mono text-base font-semibold text-ink [overflow-wrap:anywhere]">{{ selected.name }}</h2>
+        <p class="text-xs leading-relaxed text-ink-soft">{{ t('modelPlaza.sourcePriceNote') }}</p>
+        <PlazaGroupSection v-for="group in selected.groups" :key="group.id" :group="group" />
+      </div>
+    </BaseDialog>
   </div>
 </template>
 
@@ -75,12 +107,17 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
+import BaseDialog from '@/components/common/BaseDialog.vue'
+import { independentRate, mediaRates } from './pricing'
+import { platformLabel } from '@/utils/platformColors'
+import PlazaModelCard from './PlazaModelCard.vue'
 import Icon from '@/components/icons/Icon.vue'
 import PlazaFilterBar from './PlazaFilterBar.vue'
 import PlazaGroupSection from './PlazaGroupSection.vue'
-import type { ModelPlazaGroup, ModelPlazaResponse } from '@/api/modelPlaza'
+import type { ModelPlazaGroup, ModelPlazaResponse, PlazaModel } from '@/api/modelPlaza'
 import { useAuthStore } from '@/stores/auth'
 
+defineEmits<{ retry: [] }>()
 const props = defineProps<{
   response: ModelPlazaResponse | null
   loading: boolean
@@ -97,8 +134,53 @@ const selectedPlatform = ref<string>('all')
 const selectedGroupId = ref<number | 'all'>('all')
 const selectedRate = ref<number | 'all'>('all')
 const searchQuery = ref('')
+const mode = ref('all')
+const modes = {
+  all: 'modelPlaza.billing', token: 'modelPlaza.tokenUnit', image: 'modelPlaza.table.perImage',
+  video: 'modelPlaza.table.perSecond', per_request: 'modelPlaza.table.perRequest'
+}
+const scope = ref<'available' | 'reference'>()
+const references = computed(() => props.response?.reference_models ?? [])
+const reference = computed(() => scope.value ? scope.value === 'reference' : !totalModels.value && references.value.length > 0)
+const query = computed(() => searchQuery.value.trim().toLowerCase())
+const limit = ref(48)
+watch([query, mode], () => { limit.value = 48 })
+function matches(model: PlazaModel, groupName = '') {
+  return (mode.value === 'all' || mode.value === model.pricing?.billing_mode) &&
+    (!query.value || [model.name, platformLabel(model.platform), groupName].some(s => s.toLowerCase().includes(query.value)))
+}
+const matchedReferences = computed(() => references.value.filter(m => matches(m)))
 
-const searchActive = computed(() => searchQuery.value.trim() !== '')
+const filtersOpen = ref(false)
+const listView = ref(false)
+const sort = ref<'name' | 'groups'>('name')
+const views = [
+  { key: 'modelPlaza.cards', icon: 'grid', list: false },
+  { key: 'modelPlaza.list', icon: 'menu', list: true }
+] as const
+const filterCount = computed(() => [selectedGroupId.value, selectedPlatform.value, selectedRate.value].filter(v => v !== 'all').length)
+const active = computed(() => mode.value !== 'all' || filterCount.value > 0 || searchQuery.value.trim() !== '')
+
+function reset() {
+  mode.value = 'all'
+  selectedPlatform.value = 'all'
+  selectedGroupId.value = 'all'
+  selectedRate.value = 'all'
+  searchQuery.value = ''
+}
+
+interface ModelCard {
+  key: string
+  name: string
+  groups: ModelPlazaGroup[]
+}
+const selected = ref<ModelCard | null>(null)
+
+function modelKey(model: PlazaModel) {
+  return JSON.stringify([model.platform, model.name])
+}
+
+const totalModels = computed(() => new Set(props.response?.groups.flatMap(g => g.models.map(modelKey))).size)
 
 const descriptionHtml = computed(() => {
   const md = props.response?.description?.trim()
@@ -106,28 +188,16 @@ const descriptionHtml = computed(() => {
   return DOMPurify.sanitize(marked.parse(md) as string)
 })
 
-/** 生效倍率 = 用户专属倍率 ?? 分组默认倍率。 */
-function effectiveRate(g: ModelPlazaGroup): number {
-  return g.user_rate_multiplier ?? g.rate_multiplier
+function effectiveRate(g: ModelPlazaGroup, model: PlazaModel): number {
+  return independentRate(model, mediaRates(g)) ?? g.user_rate_multiplier ?? g.rate_multiplier
 }
-
-const platforms = computed(() =>
-  [...new Set((props.response?.groups ?? []).map((g) => g.platform).filter(Boolean))].sort()
-)
-
-const groupOptions = computed(() =>
-  (props.response?.groups ?? []).map((g) => ({
-    id: g.id,
-    name: g.name,
-    platform: g.platform,
-    rate: effectiveRate(g)
-  }))
-)
-
-/** 全量生效倍率;当前组合下不可用的项由 FilterBar 置灰而非隐藏。 */
-const rates = computed(() =>
-  [...new Set((props.response?.groups ?? []).map(effectiveRate))].sort((a, b) => a - b)
-)
+const groupOptions = computed(() => (props.response?.groups ?? []).map(g => ({
+  id: g.id, name: g.name,
+  options: g.models.map(m => ({ platform: m.platform, rate: effectiveRate(g, m) }))
+})))
+const combinations = computed(() => groupOptions.value.flatMap(g => g.options))
+const platforms = computed(() => [...new Set(combinations.value.map(c => c.platform))].sort())
+const rates = computed(() => [...new Set(combinations.value.map(c => c.rate))].sort((a, b) => a - b))
 
 /** 数据刷新后选中的倍率可能不复存在,重置为全部。 */
 watch(rates, (list) => {
@@ -136,32 +206,60 @@ watch(rates, (list) => {
   }
 })
 
-const filteredGroups = computed(() => {
-  let groups = props.response?.groups ?? []
-  if (selectedPlatform.value !== 'all') {
-    groups = groups.filter((g) => g.platform === selectedPlatform.value)
+const filteredGroups = computed(() => (props.response?.groups ?? [])
+  .filter(g => selectedGroupId.value === 'all' || g.id === selectedGroupId.value)
+  .map(g => ({ ...g, models: g.models.filter(m =>
+    (selectedPlatform.value === 'all' || m.platform === selectedPlatform.value) &&
+    (selectedRate.value === 'all' || effectiveRate(g, m) === selectedRate.value) && matches(m, g.name)
+  ) }))
+  .filter(g => g.models.length > 0)
+)
+
+// 一个分组只保留当前模型，详情和列表复用同一套报价组件。
+const cards = computed(() => {
+  const index = new Map<string, ModelCard>()
+  for (const group of filteredGroups.value) {
+    for (const model of group.models) {
+      const key = modelKey(model)
+      const card: ModelCard = index.get(key) ?? { key, name: model.name, groups: [] }
+      card.groups.push({ ...group, models: [model] })
+      index.set(key, card)
+    }
   }
-  if (selectedGroupId.value !== 'all') {
-    groups = groups.filter((g) => g.id === selectedGroupId.value)
+  for (const card of index.values()) {
+    card.groups.sort((a, b) => effectiveRate(a, a.models[0]) - effectiveRate(b, b.models[0]) || a.name.localeCompare(b.name))
   }
-  if (selectedRate.value !== 'all') {
-    groups = groups.filter((g) => effectiveRate(g) === selectedRate.value)
-  }
-  // 模型名搜索:分组内只留命中的模型,整组无命中则隐藏该分组。
-  const q = searchQuery.value.trim().toLowerCase()
-  if (q) {
-    groups = groups
-      .map((g) => ({ ...g, models: g.models.filter((m) => m.name.toLowerCase().includes(q)) }))
-      .filter((g) => g.models.length > 0)
-  }
-  // 专属倍率会改变生效值,不能只依赖后端按默认倍率的排序。
-  return [...groups].sort(
-    (a, b) => effectiveRate(a) - effectiveRate(b) || a.name.localeCompare(b.name)
-  )
+  return [...index.values()].sort((a, b) => {
+    if (sort.value === 'groups' && a.groups.length !== b.groups.length) return b.groups.length - a.groups.length
+    return a.name.localeCompare(b.name)
+  })
 })
 </script>
 
 <style scoped>
+.plaza { container-type: inline-size; }
+.scope { @apply min-h-10 rounded-lg px-3 text-sm font-medium text-ink-soft; }
+.scope[aria-pressed='true'] { @apply bg-surface text-signal shadow-sm; }
+.plaza :deep(:focus-visible:not(input)) { outline: 2px solid #3683e7; outline-offset: 2px; }
+@media (pointer: coarse) { .plaza :deep(button) { min-height: 44px; } }
+.cards { grid-template-columns: repeat(auto-fill, minmax(min(100%, 280px), 1fr)); }
+.view-button { @apply flex h-9 w-10 items-center justify-center rounded-md text-ink-soft hover:text-signal; }
+.view-button[aria-pressed='true'] { @apply bg-surface text-signal shadow-sm; }
+@container (min-width: 940px) {
+  .catalog { grid-template-columns: 244px minmax(0, 1fr); }
+  .filter-toggle { display: none; }
+  .filters { position: sticky; top: 5rem; max-height: calc(100dvh - 6rem); overflow-y: auto; }
+}
+@container (940px <= width < 1262px) {
+  .catalog.list { grid-template-columns: minmax(0, 1fr); }
+  .list .filter-toggle { display: flex; }
+  .list .filters { position: static; max-height: none; }
+  .list .filters:not(.expanded) { display: none; }
+}
+@container (width < 940px) {
+  .filters:not(.expanded) { display: none; }
+}
+
 .plaza-description {
   line-height: 1.7;
   overflow-wrap: anywhere;

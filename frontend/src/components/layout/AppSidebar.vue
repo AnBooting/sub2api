@@ -25,7 +25,7 @@
       >
         <router-link
           :to="homePath"
-          class="sidebar-brand-title text-[0.9375rem] font-semibold text-ink"
+          class="sidebar-brand-title text-[0.9375rem] font-semibold text-on-signal"
           @click="handleMenuItemClick(homePath)"
         >
           {{ siteName }}
@@ -35,7 +35,7 @@
       <!-- 移动端抽屉关闭 -->
       <button
         type="button"
-        class="btn btn-ghost btn-icon ml-auto lg:hidden"
+        class="btn btn-icon ml-auto text-on-signal hover:bg-on-signal/15 lg:hidden"
         :aria-label="t('common.close')"
         @click="closeMobile"
       >
@@ -220,6 +220,8 @@
       <span class="max-w-[4.5rem] truncate">{{ t('nav.more') }}</span>
     </button>
   </nav>
+
+  <slot :groups="serviceGroups" :shortcuts="shortcuts" />
 </template>
 
 <script setup lang="ts">
@@ -785,7 +787,6 @@ const purchaseNavLabel = computed(() => {
   }
 })
 const flagAffiliate = makeSidebarFlag(FeatureFlags.affiliate)
-const flagRiskControl = makeSidebarFlag(FeatureFlags.riskControl)
 const flagPluginManagement = makeSidebarFlag(FeatureFlags.pluginManagement)
 const flagOpsMonitoring = () => adminSettingsStore.opsMonitoringEnabled
 const flagAdminPayment = () => adminSettingsStore.paymentEnabled
@@ -793,22 +794,15 @@ const flagBatchImageAccess = () => canUseBatchImage.value
 // 全站价卡（模型广场）：后台没开「模型广场」时不显示入口。
 const flagModelPlaza = makeSidebarFlag(FeatureFlags.modelPlaza)
 
-// buildSelfNavItems 构造用户自己的导航项（用户端主菜单和管理员的"我的账户"子菜单共享这组声明）。
-// withDashboard=true 时包含仪表盘（用户端），false 时不含（管理员的个人区已经有独立仪表盘入口）。
-//
-// 条目顺序：密钥 → 用量 → 可用渠道 → 渠道状态 → 订阅/支付 → 兑换/资料。
-// 可用渠道紧挨渠道状态之上，让用户"先看自己能用什么、再看对应状态"。
-function buildSelfNavItems(withDashboard: boolean): NavItem[] {
-  const items: NavItem[] = []
-  if (withDashboard) {
-    items.push({ path: '/dashboard', label: t('nav.dashboard'), icon: DashboardIcon })
-  }
-  items.push(
+// 用户和管理员的个人区共用个人看板；管理员的站点看板仍在管理区。
+function buildSelfNavItems(): NavItem[] {
+  const items: NavItem[] = [
+    { path: '/dashboard', label: t('dashboard.personal'), icon: DashboardIcon },
     { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon },
     { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
     { path: '/usage', label: t('nav.usage'), icon: ChartIcon, hideInSimpleMode: true },
     { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
-    { path: '/model-plaza', label: t('nav.priceCard'), icon: PriceTagIcon, hideInSimpleMode: true, featureFlag: flagModelPlaza },
+    { path: '/model-plaza', label: t('nav.modelPlaza'), icon: PriceTagIcon, hideInSimpleMode: true, featureFlag: flagModelPlaza },
     { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
     { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
     { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, hideInSimpleMode: true, featureFlag: flagPayment },
@@ -825,7 +819,7 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
       icon: null,
       iconSvg: item.icon_svg,
     })),
-  )
+  ]
   return items
 }
 
@@ -836,12 +830,9 @@ function finalizeNav(items: NavItem[]): NavItem[] {
 }
 
 // User navigation items (for regular users)
-const userNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems(true)))
+const userNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems()))
 
-// Personal navigation items (for admin's "My Account" section, without Dashboard).
-// Admins access 可用渠道 from this section just like regular users — there is no
-// separate admin entry, since the page is purely a user-facing view.
-const personalNavItems = computed((): NavItem[] => finalizeNav(buildSelfNavItems(false)))
+const personalNavItems = userNavItems
 
 // Custom menu items filtered by visibility
 const customMenuItemsForUser = computed(() => {
@@ -872,6 +863,7 @@ const adminNavItems = computed((): NavItem[] => {
       expandOnly: true,
       children: [
         { path: '/admin/channels/pricing', label: t('nav.channelPricing'), icon: PriceTagIcon },
+        { path: '/admin/channels/upstream-audit', label: t('nav.upstreamAudit'), icon: ChartIcon },
         { path: '/admin/channels/monitor', label: t('nav.channelMonitor'), icon: SignalIcon, featureFlag: flagChannelMonitor },
       ],
     },
@@ -886,10 +878,10 @@ const adminNavItems = computed((): NavItem[] => {
       label: t('nav.securityAudit'),
       icon: ShieldIcon,
       expandOnly: true,
-      featureFlag: flagRiskControl,
       children: [
         { path: '/admin/risk-control', label: t('nav.contentModeration'), icon: ShieldIcon },
         { path: '/admin/prompt-audit', label: t('nav.promptAudit'), icon: ShieldIcon },
+        { path: '/admin/cyber-events', label: t('nav.cyberEvents'), icon: ShieldIcon },
       ],
     },
     { path: '/admin/redeem', label: t('nav.redeemCodes'), icon: TicketIcon, hideInSimpleMode: true },
@@ -952,33 +944,36 @@ function openMobileDrawer() {
   appStore.setMobileOpen(true)
 }
 
-/**
- * 移动端底部工具坞：桌面侧栏那组端口的横向编排。
- * 取「最常用的 4 个入口」，其余一律走"更多"打开抽屉 ——
- * 手机上不是把侧栏压扁，而是换一种编排方式呈现同一张图。
- */
-const DOCK_PATHS: Array<{ path: string; labelKey: string; icon: unknown }> = [
-  { path: '/dashboard', labelKey: 'nav.dashboard', icon: DashboardIcon },
-  { path: '/keys', labelKey: 'nav.apiKeys', icon: KeyIcon },
-  { path: '/usage', labelKey: 'nav.usage', icon: ChartIcon },
-  { path: '/profile', labelKey: 'nav.profile', icon: UserIcon }
-]
-
-const ADMIN_DOCK_PATHS: Array<{ path: string; labelKey: string; icon: unknown }> = [
-  { path: '/admin/dashboard', labelKey: 'nav.dashboard', icon: DashboardIcon },
-  { path: '/admin/accounts', labelKey: 'nav.accounts', icon: GlobeIcon },
-  { path: '/admin/groups', labelKey: 'nav.groups', icon: FolderIcon },
-  { path: '/admin/users', labelKey: 'nav.users', icon: UsersIcon }
-]
-
-const dockItems = computed(() => {
-  const source = isAdmin.value ? ADMIN_DOCK_PATHS : DOCK_PATHS
-  return source.map((entry) => ({
-    path: entry.path,
-    label: t(entry.labelKey),
-    icon: entry.icon
-  }))
+// 目录、首页和移动端均从已过滤的侧栏链接中取项，分组按钮本身不参与导航。
+const serviceGroups = computed(() => {
+  if (!isAdmin.value && appStore.backendModeEnabled) return []
+  const groups = []
+  if (isAdmin.value) {
+    groups.push({
+      label: t('nav.management'),
+      items: adminNavItems.value.flatMap(item => item.children ?? [item])
+    })
+  }
+  if (!isAdmin.value || !authStore.isSimpleMode) {
+    groups.push({ label: t('nav.myAccount'), items: isAdmin.value ? personalNavItems.value : userNavItems.value })
+  }
+  return groups
 })
+
+function visibleLinks(paths: string[]) {
+  const items = serviceGroups.value.flatMap(group => group.items)
+  return paths.map(path => items.find(item => item.path === path)).filter((item): item is NavItem => !!item)
+}
+
+const shortcuts = computed(() => visibleLinks(isAdmin.value
+  ? ['/admin/accounts', '/admin/groups', '/admin/users', '/admin/channels/pricing', '/admin/usage', '/admin/ops', '/admin/settings', '/keys', '/batch-image']
+  : ['/keys', '/usage', '/batch-image', '/model-plaza', '/monitor', '/subscriptions', '/redeem', '/help', '/profile']
+))
+
+const dockItems = computed(() => visibleLinks(isAdmin.value
+  ? ['/admin/dashboard', '/admin/accounts', '/admin/groups', '/admin/users']
+  : ['/dashboard', '/keys', '/usage', '/profile']
+))
 
 function toggleTheme() {
   isDark.value = toggleThemeState()
@@ -1115,7 +1110,15 @@ onBeforeUnmount(() => {
   padding-right: 1.125rem;
 }
 
+.sidebar-brand :deep(> div > span) {
+  color: rgb(var(--gateway-white));
+}
+
 .sidebar-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: .5rem;
   min-width: 0;
   flex: 1 1 auto;
   white-space: nowrap;

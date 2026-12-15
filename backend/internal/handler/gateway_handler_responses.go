@@ -60,6 +60,11 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		return
 	}
 
+	apiKey, probeBlocked := applyUsageProbePolicy(c, apiKey, body)
+	if probeBlocked {
+		return
+	}
+
 	setOpsRequestContext(c, "", false)
 
 	// Validate JSON

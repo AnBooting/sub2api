@@ -2,6 +2,21 @@ import { describe, expect, it } from 'vitest'
 import { emptyModelPricing, fillPricingSnapshots, pricingModelNames, uncoveredPricingModels } from '../channelPricingSnapshot'
 
 describe('channel price snapshots', () => {
+  it('keeps native CNY rates live even if all cache fields are present', () => {
+    const native = { found: true, native_cny: true, currency: 'CNY' as const, input_price: 1e-6, output_price: 4e-6, cache_read_price: 0 }
+    const result = fillPricingSnapshots([emptyModelPricing('deepseek'), emptyModelPricing('glm')], new Map([
+      ['deepseek', { ...native, snapshot_ready: false }],
+      ['glm', { ...native, snapshot_ready: true, cache_write_price: 0 }]
+    ]))
+    expect(result.missing).toEqual([])
+    expect(result.filled).toBe(0)
+    expect(result.native).toBe(2)
+    for (const entry of result.pricing) {
+      expect(entry).toMatchObject({ input_price: null, output_price: null, cache_write_price: null,
+        nativePreview: { input_price: 1e-6, output_price: 4e-6 } })
+    }
+  })
+
   it('splits different currencies and preserves explicit zero prices', () => {
     const entry = { ...emptyModelPricing('gpt'), models: ['gpt', 'deepseek', 'missing'] }
     const result = fillPricingSnapshots([entry], new Map([

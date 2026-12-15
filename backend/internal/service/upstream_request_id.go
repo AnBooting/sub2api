@@ -10,7 +10,7 @@ import (
 )
 
 // AccountExtraUpstreamRequestIDHeader 是账户 extra 中的键，值为直接上游声明请求标识的响应头名。
-// 未指定时不记录上游请求标识。
+// API Key 账户未指定时自动识别直接上游响应头。
 const AccountExtraUpstreamRequestIDHeader = "upstream_request_id_header"
 
 const (
@@ -28,16 +28,23 @@ func UpstreamRequestIDHeaderName(account *Account) string {
 }
 
 // UpstreamRequestIDFromHeaders 从直接上游的响应头解析请求标识。
-// 只读账户指定的头；账户未指定头名时恒为空串。
+// 显式指定时只读该头。中继自身的标识优先于透传的提供商标识。
 func UpstreamRequestIDFromHeaders(account *Account, h http.Header) string {
 	if len(h) == 0 {
 		return ""
 	}
-	name := UpstreamRequestIDHeaderName(account)
-	if name == "" {
+	if name := UpstreamRequestIDHeaderName(account); name != "" {
+		return strings.TrimSpace(h.Get(name))
+	}
+	if account == nil || account.Type != AccountTypeAPIKey {
 		return ""
 	}
-	return strings.TrimSpace(h.Get(name))
+	for _, name := range []string{"X-Oneapi-Request-Id", "X-Client-Request-ID", "X-Request-ID", "Request-Id", "X-Goog-Request-Id", "Xai-Request-Id"} {
+		if id := strings.TrimSpace(h.Get(name)); id != "" {
+			return id
+		}
+	}
+	return ""
 }
 
 // usageUpstreamRequestIDPtr 生成落库到 usage_logs.upstream_request_id 的值。

@@ -74,12 +74,11 @@ func (p DeepSeekPricingPeriod) multiplier() float64 {
 	return 1
 }
 
-func (s *BillingService) deepSeekPricingPeriodAt(at time.Time) DeepSeekPricingPeriod {
-	calendar := defaultDeepseekCalendar
-	if s != nil && s.pricingService != nil {
-		calendar = s.pricingService.deepseekCalendarAt(at)
+func (r *ResolvedPricing) deepSeekTokenMultiplier(pricing *ModelPricing, at time.Time) float64 {
+	if r == nil || r.deepseekCalendar == nil || pricing.NativeCard != nil {
+		return 1
 	}
-	return deepseekPricingPeriodWithCalendar(at, calendar)
+	return deepseekPeakMultiplierWithCalendar(at, r.deepseekCalendar)
 }
 
 func scaleNativeRates(rates NativeRates, multiplier float64) NativeRates {

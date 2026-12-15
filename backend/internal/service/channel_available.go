@@ -94,7 +94,7 @@ func (s *ChannelService) ListAvailable(ctx context.Context) ([]AvailableChannel,
 		ch.normalizeBillingModelSource()
 
 		supported := ch.SupportedModels()
-		fillGlobalPricingFallback(s.pricingService, supported)
+		fillGlobalPricingFallback(s.pricingService, supported, ch.ID, time.Now())
 
 		out = append(out, AvailableChannel{
 			ID:                 ch.ID,
@@ -114,31 +114,66 @@ func (s *ChannelService) ListAvailable(ctx context.Context) ([]AvailableChannel,
 	return out, nil
 }
 
-// fillGlobalPricingFallback 对未命中渠道定价的支持模型，从全局 LiteLLM 数据合成一份
-// 展示用定价。仅用于「可用渠道」展示，不影响真实计费链路。
-//
-// 触发条件：
-//  1. Pricing == nil（渠道完全没声明该模型的定价条目）
-//  2. Pricing 非 nil 但所有价格字段为空（admin UI 建了条目但没填价格）
-//
-// 当 pricingService 为 nil（测试场景），跳过价格回落。
-// 可用渠道与模型广场共用。
-func fillGlobalPricingFallback(pricingService *PricingService, models []SupportedModel) {
+// 可用渠道与模型广场共用：补齐未配置的目录价，按渠道范围显示当前 DeepSeek 单价。
+// 只修改展示副本，不修改计费价卡。
+func fillGlobalPricingFallback(pricingService *PricingService, models []SupportedModel, channelID int64, at time.Time) {
+	if pricingService == nil {
+		return
+	}
+	policy := pricingService.deepSeekPeakPolicy()
 	for i := range models {
-		if pricingService != nil && pricingNeedsFallback(models[i].Pricing) {
+		original := models[i].Pricing
+		customTime := original != nil && original.TimePricing != nil && isDeepSeekModel(models[i].Name)
+		fallback := pricingNeedsFallback(original)
+		if fallback {
 			if pricingService.RequiresNativeCNY(models[i].Name) {
-				if price, err := pricingService.nativePricingAt(models[i].Name, time.Now()); err == nil {
-					rates := price.NativeCard.ratesAt(0, time.Now())
+				if price, err := pricingService.nativePricingForChannelAt(models[i].Name, at, channelID, customTime); err == nil {
+					rates := price.NativeCard.ratesAt(0, at)
 					models[i].Pricing = &ChannelModelPricing{Currency: "CNY", BillingMode: BillingModeToken, InputPrice: nativePerToken(rates.Input), OutputPrice: nativePerToken(rates.Output), CacheWritePrice: nativePerToken(rates.CacheWrite), CacheReadPrice: nativePerToken(rates.CacheRead)}
+					if customTime && price.NativeCard.peakDisabled {
+						models[i].Pricing.TimePricing = original.TimePricing
+					}
 				} else {
 					models[i].Pricing = nil
 				}
 				continue
 			}
 			if lp := pricingService.GetModelPricing(models[i].Name); lp != nil {
-				models[i].Pricing = synthesizePricingFromLiteLLM(lp, models[i].Pricing)
+				models[i].Pricing = synthesizePricingFromLiteLLM(lp, original)
+				if customTime {
+					models[i].Pricing.TimePricing = original.TimePricing
+				}
 			}
 		}
+		p := models[i].Pricing
+		if p == nil || (p.BillingMode != "" && p.BillingMode != BillingModeToken) || !isDeepSeekModel(models[i].Name) {
+			continue
+		}
+		if fallback && p.Currency == "USD" {
+			input, output, cacheRead := deepSeekUSDBaseRates(models[i].Name, at)
+			p.InputPrice, p.OutputPrice, p.CacheReadPrice = &input, &output, &cacheRead
+		}
+		if !policy.applies(channelID, !fallback || customTime) {
+			continue
+		}
+		multiplier := deepseekPeakMultiplierWithCalendar(at, pricingService.deepseekCalendarAt(at))
+		// Clone retains pointers to the stored prices: replace them, never edit them.
+		display := p.Clone()
+		display.TimePricing = nil
+		scale := func(prices ...**float64) {
+			for _, price := range prices {
+				if *price != nil {
+					value := **price * multiplier
+					*price = &value
+				}
+			}
+		}
+		scale(&display.InputPrice, &display.OutputPrice, &display.CacheWritePrice, &display.CacheWrite1hPrice, &display.CacheReadPrice, &display.ImageInputPrice, &display.ImageOutputPrice)
+		for j := range display.Intervals {
+			tier := &display.Intervals[j]
+			scale(&tier.InputPrice, &tier.OutputPrice, &tier.CacheWritePrice, &tier.CacheWrite1hPrice, &tier.CacheReadPrice)
+		}
+		models[i].Pricing = &display
 	}
 }
 

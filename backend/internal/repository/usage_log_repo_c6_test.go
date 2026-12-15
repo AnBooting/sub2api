@@ -36,7 +36,7 @@ func TestUsageLogC6NullableInsertScanRoundTrip(t *testing.T) {
 		log  service.UsageLog
 	}{
 		{"historical-null", service.UsageLog{}},
-		{"routed", service.UsageLog{RequestedGroupID: &requested, ServedGroupID: &served, Failover: &failover, AttemptCount: &attempts}},
+		{"routed", service.UsageLog{IsProbe: true, RequestedGroupID: &requested, ServedGroupID: &served, Failover: &failover, AttemptCount: &attempts}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			tc.log.UserID = 1
@@ -71,6 +71,7 @@ func TestUsageLogC6NullableInsertScanRoundTrip(t *testing.T) {
 			require.Equal(t, tc.log.ServedGroupID, got.ServedGroupID)
 			require.Equal(t, tc.log.Failover, got.Failover)
 			require.Equal(t, tc.log.AttemptCount, got.AttemptCount)
+			require.Equal(t, tc.log.IsProbe, got.IsProbe)
 			require.Equal(t, tc.log.GroupID, got.GroupID, "legacy consumer remains untouched")
 			require.NoError(t, mock.ExpectationsWereMet())
 		})

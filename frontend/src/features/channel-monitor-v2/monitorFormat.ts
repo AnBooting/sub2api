@@ -6,7 +6,7 @@
  * request/error/token counts in user-facing surfaces.
  */
 
-import type { HealthScoreBand, HealthState, MonitorHealth } from '@/api/channelMonitorV2'
+import type { HealthScoreBand, HealthState, MonitorHealth, MonitorMetric } from '@/api/channelMonitorV2'
 import { formatCompactNumber } from '@/utils/format'
 
 export function monitorIntlLocale(): string {
@@ -55,6 +55,14 @@ export function formatMonitorTokensPerSecond(tpm: number | null | undefined): st
   return formatMonitorThroughput(tokensPerSecondFromTpm(tpm))
 }
 
+
+export function cacheHitPercent(metrics: MonitorMetric): number | null {
+  return metrics.cache_rate_available ? Number((metrics.cache_rate * 100).toFixed(2)) : null
+}
+
+export function formatOutputSpeed(speed: number): string {
+  return formatMonitorRate(speed) + ' tok/s'
+}
 
 export function formatMonitorPercent(value: number, locale = monitorIntlLocale()): string {
   return `${new Intl.NumberFormat(locale, {

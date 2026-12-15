@@ -23,13 +23,16 @@ export function emptyModelPricing(model: string): PricingFormEntry {
   }
 }
 
-export function hasManualPricing(entry: PricingFormEntry): boolean {
-  return entry.billing_mode !== 'token' || [
+export function hasManualBasePricing(entry: PricingFormEntry): boolean {
+  return entry.billing_mode !== 'token' || entry.currency === 'CNY' || [
     entry.input_price, entry.output_price, entry.cache_write_price, entry.cache_write_1h_price,
-    entry.cache_read_price, entry.image_input_price, entry.image_output_price, entry.per_request_price,
-    entry.fast_multiplier, entry.flex_multiplier
-  ].some(value => value != null && value !== '') || entry.intervals.length > 0 ||
-    entry.time_pricing.periods.length > 0 || Object.keys(entry.reasoning_effort_multipliers || {}).length > 0
+    entry.cache_read_price, entry.image_input_price, entry.image_output_price, entry.per_request_price
+  ].some(value => value != null && value !== '')
+}
+
+export function hasManualPricing(entry: PricingFormEntry): boolean {
+  return hasManualBasePricing(entry) || [entry.fast_multiplier, entry.flex_multiplier].some(value => value != null && value !== '') ||
+    entry.intervals.length > 0 || entry.time_pricing.periods.length > 0 || Object.keys(entry.reasoning_effort_multipliers || {}).length > 0
 }
 
 export function uncoveredPricingModels(entries: PricingFormEntry[], models: string[]): string[] {
@@ -47,34 +50,47 @@ export function usablePriceSnapshot(price: ModelDefaultPricing | undefined): pri
     .every(value => value == null || (Number.isFinite(value) && value >= 0))
 }
 
+export function applyPriceSnapshot(entry: PricingFormEntry, price: ModelDefaultPricing): PricingFormEntry {
+  return {
+    ...entry,
+    currency: price.currency || 'USD',
+    input_price: perTokenToMTok(price.input_price ?? null),
+    output_price: perTokenToMTok(price.output_price ?? null),
+    cache_write_price: perTokenToMTok(price.cache_write_price ?? null),
+    cache_write_1h_price: perTokenToMTok(price.cache_write_1h_price ?? null),
+    cache_read_price: perTokenToMTok(price.cache_read_price ?? null),
+    image_input_price: perTokenToMTok(price.image_input_price ?? null),
+    image_output_price: perTokenToMTok(price.image_output_price ?? null),
+    reasoning_effort_multipliers: entry.reasoning_effort_multipliers ?? price.reasoning_effort_multipliers ?? null
+  }
+}
+
 // Fill only untouched rules. Split multi-model entries so different prices and
 // currencies cannot accidentally be shared by all models in the entry.
 export function fillPricingSnapshots(entries: PricingFormEntry[], snapshots: Map<string, ModelDefaultPricing>) {
   let filled = 0
+  let native = 0
   const missing: string[] = []
   const pricing = entries.flatMap(entry => {
     if (hasManualPricing(entry)) return [entry]
     const resolved: PricingFormEntry[] = []
+    const base = { ...entry, nativePreview: undefined }
     const remaining: string[] = []
     for (const model of entry.models) {
       if (model.includes('*')) { remaining.push(model); continue }
       const price = snapshots.get(model)
+      // Keep the native card live: copying a single window would freeze peak and tier pricing.
+      if (price?.native_cny) {
+        native++
+        resolved.push({ ...base, models: [model], nativePreview: price })
+        continue
+      }
       if (!usablePriceSnapshot(price)) { remaining.push(model); missing.push(model); continue }
       filled++
-      resolved.push({
-        ...entry, models: [model], currency: price.currency || 'USD',
-        input_price: perTokenToMTok(price.input_price ?? null),
-        output_price: perTokenToMTok(price.output_price ?? null),
-        cache_write_price: perTokenToMTok(price.cache_write_price ?? null),
-        cache_write_1h_price: perTokenToMTok(price.cache_write_1h_price ?? null),
-        cache_read_price: perTokenToMTok(price.cache_read_price ?? null),
-        image_input_price: perTokenToMTok(price.image_input_price ?? null),
-        image_output_price: perTokenToMTok(price.image_output_price ?? null),
-        reasoning_effort_multipliers: price.reasoning_effort_multipliers ?? null
-      })
+      resolved.push(applyPriceSnapshot({ ...base, models: [model] }, price))
     }
-    if (remaining.length > 0 || entry.models.length === 0) resolved.push({ ...entry, models: remaining })
+    if (remaining.length > 0 || entry.models.length === 0) resolved.push({ ...base, models: remaining })
     return resolved
   })
-  return { pricing, filled, missing }
+  return { pricing, filled, native, missing }
 }

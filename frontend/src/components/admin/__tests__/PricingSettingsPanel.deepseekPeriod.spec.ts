@@ -89,3 +89,53 @@ describe('DeepSeek 官方峰谷当前档位', () => {
     expect(wrapper.find('[data-testid="deepseek-period"]').exists()).toBe(true)
   })
 })
+
+const channels = vi.hoisted(() => vi.fn())
+vi.mock('@/api/admin/channels', () => ({ list: channels }))
+
+describe('DeepSeek 峰谷计费范围', () => {
+  it('回显已选渠道，单独保存人民币开关时保留范围草稿，关闭后隐藏档位', async () => {
+    channels.mockResolvedValue({ items: [{ id: 9, name: 'Alpha' }, { id: 12, name: 'Beta' }], total: 2 })
+    const saved = {
+      deepseek_peak: { mode: 'selected', channel_ids: [9] },
+      deepseek_current_period: { state: 'peak', label: '高峰' }
+    }
+    api.update.mockImplementation(async (patch) => ({ ...initial, ...saved, ...patch }))
+    const wrapper = await mountPanel(saved)
+    expect(wrapper.get<HTMLInputElement>('[data-testid="deepseek-channel-9"]').element.checked).toBe(true)
+    await wrapper.get('[data-testid="deepseek-channel-12"]').setValue(true)
+    await wrapper.get('[data-testid="native-cny-toggle"]').setValue(true)
+    await flushPromises()
+    expect(api.update).toHaveBeenCalledWith({ remote_enabled: true, native_cny_enabled: true })
+    expect(wrapper.get<HTMLInputElement>('[data-testid="deepseek-channel-12"]').element.checked).toBe(true)
+    expect(wrapper.find('[data-testid="deepseek-period"]').exists()).toBe(true)
+    await wrapper.get('[data-testid="deepseek-peak-mode"]').setValue('off')
+    await wrapper.get('[data-testid="deepseek-peak-save"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="deepseek-period"]').exists()).toBe(false)
+  })
+
+  it('指定渠道须勾选，保存后可以切到全部渠道或关闭，不改人民币开关', async () => {
+    channels.mockResolvedValueOnce({ items: [{ id: 9, name: 'Alpha' }], total: 2 })
+      .mockResolvedValueOnce({ items: [{ id: 12, name: 'Beta' }], total: 2 })
+    api.update.mockImplementation(async (value) => ({ ...initial, ...value }))
+    const wrapper = await mountPanel({ deepseek_peak: { mode: 'official' } })
+    const mode = wrapper.get('[data-testid="deepseek-peak-mode"]')
+    const save = wrapper.get('[data-testid="deepseek-peak-save"]')
+    await mode.setValue('selected')
+    await flushPromises()
+    expect(save.attributes('disabled')).toBeDefined()
+    expect(wrapper.text()).toContain('Beta')
+    await wrapper.get('[data-testid="deepseek-channel-12"]').setValue(true)
+    await save.trigger('click')
+    await flushPromises()
+    expect(api.update).toHaveBeenLastCalledWith({ remote_enabled: true, native_cny_enabled: false, deepseek_peak: { mode: 'selected', channel_ids: [12] } })
+    for (const value of ['all', 'off']) {
+      await mode.setValue(value)
+      await save.trigger('click')
+      await flushPromises()
+      expect(api.update).toHaveBeenLastCalledWith({ remote_enabled: true, native_cny_enabled: false, deepseek_peak: { mode: value } })
+    }
+    expect(wrapper.find('[data-testid="deepseek-channel-12"]').exists()).toBe(false)
+  })
+})

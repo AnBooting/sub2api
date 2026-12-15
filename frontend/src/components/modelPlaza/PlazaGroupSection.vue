@@ -1,12 +1,14 @@
 <template>
   <section
-    class="overflow-hidden border bg-surface"
+    class="overflow-hidden rounded-xl border bg-surface [overflow-wrap:anywhere]"
     :class="[platformBorderStrongClass(group.platform)]"
   >
     <!-- 分组头部:名称/平台/倍率徽章/专属/订阅徽章 + 描述 -->
     <header class="border-b border-gray-100 px-5 py-4 dark:border-dark-700/60">
       <div class="flex flex-wrap items-center gap-2">
         <GroupBadge
+          class="flex-wrap"
+          :truncate="false"
           :name="group.name"
           :platform="group.platform as GroupPlatform"
           :subscription-type="(group.subscription_type || 'standard') as SubscriptionType"
@@ -18,8 +20,6 @@
           :peak-rate-multiplier="group.peak_rate_multiplier"
           always-show-rate
         />
-        <!-- DeepSeek 峰谷当前状态：后端下发，字段缺失时自动隐藏 -->
-        <GroupPricingStateBadge :group="group" />
         <span
           v-if="group.is_exclusive"
           class="inline-flex items-center gap-1 rounded-md bg-primary-50 px-2 py-0.5 text-xs font-medium text-primary-600 dark:bg-primary-900/20 dark:text-primary-400"
@@ -61,10 +61,7 @@
         :platform="group.platform"
         :rate-multiplier="group.rate_multiplier"
         :user-rate-multiplier="group.user_rate_multiplier ?? null"
-        :image-rate-independent="group.image_rate_independent"
-        :image-rate-multiplier="group.image_rate_multiplier"
-        :video-rate-independent="group.video_rate_independent"
-        :video-rate-multiplier="group.video_rate_multiplier"
+        v-bind="mediaRates(group)"
         :peak-window="peakWindow"
         :peak-rate-multiplier="group.peak_rate_multiplier"
       />
@@ -80,7 +77,7 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
-import GroupPricingStateBadge from '@/components/user/GroupPricingStateBadge.vue'
+import { mediaRates } from './pricing'
 import PlazaModelPricingTable from './PlazaModelPricingTable.vue'
 import type { ModelPlazaGroup } from '@/api/modelPlaza'
 import type { GroupPlatform, SubscriptionType } from '@/types'

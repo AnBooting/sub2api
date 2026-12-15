@@ -1,15 +1,15 @@
 <template>
-  <header class="glass sticky top-0 z-30 border-b border-rule">
-    <div class="mx-auto flex max-w-7xl items-center justify-between gap-4 px-4 py-3.5 sm:px-6">
+  <header class="sticky top-0 z-30 border-b border-rule bg-surface/90 backdrop-blur">
+    <div class="mx-auto flex max-w-[1480px] items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-10">
       <!-- 左:站点 logo + 名称 -->
-      <div class="flex min-w-0 items-center gap-3">
+      <RouterLink to="/home" class="flex min-w-0 items-center gap-3">
         <template v-if="settings">
           <span
             class="flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white ring-1 ring-gray-200 dark:bg-dark-800 dark:ring-dark-700"
           >
             <img :src="siteLogo || '/logo.svg'" alt="Logo" class="h-full w-full object-contain" />
           </span>
-          <span class="truncate text-base font-semibold text-gray-950 dark:text-on-signal">
+          <span class="truncate text-base font-semibold text-ink">
             {{ siteName }}
           </span>
         </template>
@@ -17,20 +17,20 @@
           <span class="skeleton h-9 w-9 flex-shrink-0" aria-hidden="true"></span>
           <span class="skeleton h-5 w-28 rounded" aria-hidden="true"></span>
         </template>
-      </div>
+      </RouterLink>
 
       <!-- 右:登录 / 回到后台 -->
       <RouterLink
         v-if="isAuthenticated"
         :to="backTarget"
-        class="inline-flex flex-shrink-0 items-center justify-center gap-1.5 bg-signal px-4 py-2 text-sm font-semibold text-on-signal transition-colors duration-200 hover:bg-primary-600 dark:text-dark-950 dark:hover:bg-primary-400"
+        class="inline-flex flex-shrink-0 items-center justify-center gap-1.5 rounded-lg bg-signal px-4 py-2 text-sm font-semibold text-on-signal transition-colors duration-200 hover:bg-primary-600 dark:text-dark-950 dark:hover:bg-primary-400"
       >
         {{ t('modelPlaza.nav.backToDashboard') }}
       </RouterLink>
       <RouterLink
         v-else
         :to="{ path: '/login', query: { redirect: '/model-plaza' } }"
-        class="inline-flex flex-shrink-0 items-center justify-center bg-signal px-4 py-2 text-sm font-semibold text-on-signal transition-colors duration-200 hover:bg-primary-600 dark:text-dark-950 dark:hover:bg-primary-400"
+        class="inline-flex flex-shrink-0 items-center justify-center rounded-lg bg-signal px-4 py-2 text-sm font-semibold text-on-signal transition-colors duration-200 hover:bg-primary-600 dark:text-dark-950 dark:hover:bg-primary-400"
       >
         {{ t('modelPlaza.nav.login') }}
       </RouterLink>
