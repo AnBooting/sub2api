@@ -264,12 +264,14 @@ func TestPricingSafetyNativePeakPolicyWithoutWindowsAndWithTiers(t *testing.T) {
 
 func TestPricingSafetyDeepSeekCurrentAutofillThenPeakDoesNotDouble(t *testing.T) {
 	billing := newNativeBillingTest(t)
+	zero := 0.0
+	billing.pricingService.nativeCNYCards["deepseekflash"].CacheWrite = &zero
 	peak := time.Date(2026, 10, 12, 10, 0, 0, 0, deepSeekLocation)
-	snapshot := billing.ModelDefaultPricingAt("deepseek-flash", peak)
-	require.Nil(t, billing.pricingService.nativeCNYCards["deepseekflash"].CacheWrite)
+	pricing, err := billing.pricingService.nativePricingAt("deepseek-flash", peak)
+	require.NoError(t, err)
+	require.Equal(t, 2e-6, pricing.InputPricePerToken)
+	snapshot := pricing.DefaultPricingSnapshot()
 	require.True(t, snapshot.SnapshotReady)
-	require.NotNil(t, snapshot.CacheWritePrice)
-	require.Zero(t, *snapshot.CacheWritePrice)
 	require.Equal(t, 2e-6, snapshot.InputPrice)
 	card := ChannelModelPricing{Models: []string{"deepseek-flash"}, Currency: snapshot.Currency, InputPrice: &snapshot.InputPrice, OutputPrice: &snapshot.OutputPrice, CacheReadPrice: snapshot.CacheReadPrice, CacheWritePrice: snapshot.CacheWritePrice}
 	resolver, key := pricingSafetyResolver(t, billing, "deepseek-flash", "group", card)

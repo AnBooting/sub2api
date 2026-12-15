@@ -46,6 +46,7 @@ type ResolvedPricing struct {
 	pricingAt                 time.Time
 	pricingError              error
 	deepseekCalendar          *deepseekHolidayCalendar
+	deepSeek                  bool
 }
 
 // ModelPricingResolver 统一模型定价解析器。
@@ -98,6 +99,7 @@ func (r *ModelPricingResolver) Resolve(ctx context.Context, input PricingInput) 
 		}
 		resolved := r.resolveConfiguredPricing(groupPricing, input.Model, PricingSourceGroup, input.PricingAt)
 		resolved.longContextPricingEnabled = longContextPricingEnabled
+		r.applyDeepSeekPeak(ctx, input, resolved)
 		return resolved
 	}
 
@@ -124,16 +126,9 @@ func (r *ModelPricingResolver) Resolve(ctx context.Context, input PricingInput) 
 
 	// 1. 获取基础定价
 	basePricing, source := r.resolveBasePricing(input.Model, input.PricingAt)
-	var calendar *deepseekHolidayCalendar
-	if isDeepSeekModel(input.Model) || (basePricing != nil && basePricing.NativeCard != nil && strings.EqualFold(basePricing.NativeCard.Provider, "deepseek")) {
-		calendar = requestDeepseekCalendar(ctx, r.billingService.pricingService, input.PricingAt)
-		basePricing = freezeNativeDeepseekCalendar(basePricing, calendar)
-	}
-
 	resolved := &ResolvedPricing{
 		Mode:                   BillingModeToken,
 		pricingAt:              input.PricingAt,
-		deepseekCalendar:       calendar,
 		BasePricing:            basePricing,
 		Source:                 source,
 		SupportsCacheBreakdown: basePricing != nil && basePricing.SupportsCacheBreakdown,
@@ -146,8 +141,66 @@ func (r *ModelPricingResolver) Resolve(ctx context.Context, input PricingInput) 
 		resolved.channelPricing = chPricing
 		r.applyTokenOverrides(chPricing, resolved, input.Model)
 	}
-
+	r.applyDeepSeekPeak(ctx, input, resolved)
 	return resolved
+}
+
+// Resolve the channel scope only after choosing the customer card. Explicit
+// aliases select the provider policy but never change the public billing model.
+func (r *ModelPricingResolver) applyDeepSeekPeak(ctx context.Context, in PricingInput, resolved *ResolvedPricing) {
+	base := resolved.BasePricing
+	if base == nil || resolved.Mode != BillingModeToken || resolved.pricingError != nil {
+		return
+	}
+	pricing := r.billingService.pricingService
+	resolved.deepSeek = isDeepSeekModel(pricing.canonicalPricingModel(in.Model)) || (base.NativeCard != nil && base.NativeCard.deepSeek)
+	if !resolved.deepSeek {
+		return
+	}
+	customTime := resolved.channelPricing != nil && resolved.channelPricing.TimePricing != nil
+	resolved.deepseekCalendar, resolved.pricingError = r.deepSeekCalendarForGroup(ctx, in, hasManualTokenRates(resolved.channelPricing) || customTime)
+	if resolved.pricingError != nil {
+		return
+	}
+	if resolved.deepseekCalendar != nil && customTime {
+		card := *resolved.channelPricing
+		card.TimePricing = nil
+		resolved.channelPricing = &card
+	}
+	resolved.BasePricing = freezeNativeDeepseekCalendar(base, resolved.deepseekCalendar)
+}
+
+// nil means the official schedule does not apply. A channel lookup error is not an off-peak quote.
+func (r *ModelPricingResolver) deepSeekCalendarForGroup(ctx context.Context, in PricingInput, manual bool) (*deepseekHolidayCalendar, error) {
+	pricing := r.billingService.pricingService
+	policy := DeepSeekPeakPolicy{}
+	if snapshot := RequestPricingSnapshotFromContext(ctx); snapshot != nil {
+		policy = snapshot.deepseekPeak
+	} else {
+		policy = pricing.deepSeekPeakPolicy()
+	}
+	var channelID int64
+	if policy.Mode == "selected" && r.channelService != nil {
+		var gid int64
+		if in.GroupID != nil {
+			gid = *in.GroupID
+		} else if in.Group != nil {
+			gid = in.Group.ID
+		}
+		if gid != 0 {
+			lookup, err := r.channelService.lookupGroupChannel(ctx, gid)
+			if err != nil {
+				return nil, err
+			}
+			if lookup != nil {
+				channelID = lookup.channel.ID
+			}
+		}
+	}
+	if !policy.applies(channelID, manual) {
+		return nil, nil
+	}
+	return requestDeepseekCalendar(ctx, pricing, in.PricingAt), nil
 }
 
 func (r *ModelPricingResolver) resolveConfiguredPricing(config *ChannelModelPricing, model, source string, times ...time.Time) *ResolvedPricing {
@@ -164,9 +217,18 @@ func (r *ModelPricingResolver) resolveConfiguredPricing(config *ChannelModelPric
 		r.applyRequestTierOverrides(config, resolved)
 		return resolved
 	}
-	resolved.BasePricing, _ = r.billingService.getUSDModelPricingAt(model, at)
-	if config.Currency == "CNY" {
-		resolved.BasePricing = &ModelPricing{Currency: "CNY", CacheCreationPriceExplicit: true}
+	if hasManualTokenRates(config) {
+		if config.Currency != "CNY" {
+			base, err := r.billingService.getUSDModelPricingAt(model, at)
+			// 直接渠道查价只覆盖已有美元报价。分组独立价卡则由请求预检校验完整性。
+			if err != nil && source == PricingSourceChannel {
+				resolved.pricingError = err
+				return resolved
+			}
+			resolved.BasePricing = base
+		}
+	} else {
+		resolved.BasePricing, _ = r.resolveBasePricing(model, at)
 	}
 	resolved.SupportsCacheBreakdown = resolved.BasePricing != nil && resolved.BasePricing.SupportsCacheBreakdown
 	r.applyTokenOverrides(config, resolved, model)
@@ -243,10 +305,17 @@ func (r *ModelPricingResolver) applyTokenOverrides(chPricing *ChannelModelPricin
 		resolved.pricingError = err
 		return
 	}
-	// A model-only rule is an allowlist/display entry, not a currency override.
-	// Preserve native CNY pricing and unavailable pricing instead of coercing an
-	// empty USD form entry into USD rates or a zero-valued manual card.
 	if !hasChannelTokenOverrides(chPricing) {
+		return
+	}
+	// A multiplier or schedule does not select a currency or replace a price.
+	if !hasManualTokenRates(chPricing) {
+		if resolved.BasePricing != nil {
+			base := *resolved.BasePricing
+			applyTokenMultipliers(&base, chPricing)
+			resolved.BasePricing = &base
+			resolved.Intervals = filterValidIntervals(chPricing.Intervals)
+		}
 		return
 	}
 	model := ""
@@ -279,13 +348,56 @@ func (r *ModelPricingResolver) applyTokenOverrides(chPricing *ChannelModelPricin
 			break
 		}
 	}
-	resolved.BasePricing.FastMultiplier = chPricing.FastMultiplier
-	resolved.BasePricing.FlexMultiplier = chPricing.FlexMultiplier
-	resolved.BasePricing.ReasoningEffortMultipliers = maps.Clone(chPricing.ReasoningEffortMultipliers)
+	applyTokenMultipliers(resolved.BasePricing, chPricing)
 	applyChannelImagePriceOverrides(chPricing, resolved.BasePricing)
 
 	// 区间未命中时回退到上面已经应用渠道覆盖的基础价。
 	resolved.Intervals = filterValidIntervals(chPricing.Intervals)
+}
+
+func applyTokenMultipliers(p *ModelPricing, chPricing *ChannelModelPricing) {
+	p.FastMultiplier = chPricing.FastMultiplier
+	p.FlexMultiplier = chPricing.FlexMultiplier
+	p.ReasoningEffortMultipliers = maps.Clone(chPricing.ReasoningEffortMultipliers)
+}
+
+func hasManualTokenRates(p *ChannelModelPricing) bool {
+	if p == nil {
+		return false
+	}
+	if p.Currency == "CNY" || channelModelPricingHasTopLevelTokenRate(p) {
+		return true
+	}
+	for i := range p.Intervals {
+		if intervalHasConcreteTokenRate(&p.Intervals[i]) {
+			return true
+		}
+	}
+	return false
+}
+
+func channelModelPricingHasTopLevelTokenRate(chPricing *ChannelModelPricing) bool {
+	if chPricing == nil {
+		return false
+	}
+	return chPricing.InputPrice != nil ||
+		chPricing.OutputPrice != nil ||
+		chPricing.CacheWritePrice != nil ||
+		chPricing.CacheWrite1hPrice != nil ||
+		chPricing.CacheReadPrice != nil ||
+		chPricing.ImageInputPrice != nil ||
+		chPricing.ImageOutputPrice != nil
+}
+
+func intervalHasConcreteTokenRate(iv *PricingInterval) bool {
+	if iv == nil {
+		return false
+	}
+	return iv.InputPrice != nil ||
+		iv.OutputPrice != nil ||
+		iv.CacheWritePrice != nil ||
+		iv.CacheWrite1hPrice != nil ||
+		iv.CacheReadPrice != nil
 }
 
 func hasChannelTokenOverrides(p *ChannelModelPricing) bool {
@@ -339,6 +451,21 @@ func filterValidIntervals(intervals []PricingInterval) []PricingInterval {
 		}
 	}
 	return valid
+}
+
+// tokenPricingForUsage selects the native window and tier before applying the
+// channel interval. Re-reading the native card afterwards would erase its multipliers.
+func (r *ModelPricingResolver) tokenPricingForUsage(resolved *ResolvedPricing, tierTokens int, tokens UsageTokens, at time.Time) (*ModelPricing, error) {
+	if base := resolved.BasePricing; base != nil && base.NativeCard != nil && !base.manualTokenPricing {
+		priced, err := resolveNativeTokenPricing(base, tokens, at)
+		if err != nil {
+			return nil, err
+		}
+		copy := *resolved
+		copy.BasePricing = priced
+		return r.GetIntervalPricing(&copy, tierTokens), nil
+	}
+	return resolveNativeTokenPricing(r.GetIntervalPricing(resolved, tierTokens), tokens, at)
 }
 
 // GetIntervalPricing 根据 context token 数获取区间定价。

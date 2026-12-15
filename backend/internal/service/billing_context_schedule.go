@@ -50,6 +50,7 @@ type TimePricingSchedule struct {
 // 单价由真实计费函数探针得出，与扣费同源；单档表示无阶梯。
 // Tiers 为标准时段单价；TimePricing 非 nil 时，落在时段内的请求整单再乘对应倍率。
 type ContextPricingSchedule struct {
+	Currency    string
 	Basis       ContextPricingBasis
 	Tiers       []ContextPricingTier
 	TimePricing *TimePricingSchedule
@@ -107,6 +108,9 @@ func (s *BillingService) ResolveContextPricingSchedule(ctx context.Context, reso
 	if resolved == nil {
 		return nil, ErrModelPricingUnavailable
 	}
+	if resolved.pricingError != nil {
+		return nil, resolved.pricingError
+	}
 	if resolved.Mode != "" && resolved.Mode != BillingModeToken {
 		return nil, nil
 	}
@@ -123,11 +127,32 @@ func (s *BillingService) ResolveContextPricingSchedule(ctx context.Context, reso
 				}
 			}
 		}
+		if len(resolved.Intervals) > 0 {
+			plan := s.contextPricingBreakpoints(resolver, resolved, in.Model, at)
+			bounds = append(bounds, plan.bounds...)
+		}
 		sort.Ints(bounds)
-		out := &ContextPricingSchedule{Basis: ContextPricingBasisWholeRequest}
+		out := &ContextPricingSchedule{Currency: resolved.BasePricing.Currency, Basis: ContextPricingBasisWholeRequest, TimePricing: resolvedTimePricingSchedule(resolved)}
 		for _, seg := range buildContextSegments(bounds) {
-			rates := card.ratesAt(seg.min+1, at)
-			out.Tiers = append(out.Tiers, ContextPricingTier{MinTokens: seg.min, MaxTokens: seg.max, Input: nativePerToken(rates.Input), Output: nativePerToken(rates.Output), CacheRead: nativePerToken(rates.CacheRead), CacheWrite: nativePerToken(rates.CacheWrite)})
+			n := seg.min + 1
+			tierTokens := n
+			if !resolved.longContextPricingEnabled {
+				tierTokens = 1
+			}
+			price, err := resolver.tokenPricingForUsage(resolved, tierTokens, UsageTokens{InputTokens: n}, at)
+			if err != nil {
+				return nil, err
+			}
+			tier := ContextPricingTier{MinTokens: seg.min, MaxTokens: seg.max, Input: &price.InputPricePerToken, Output: &price.OutputPricePerToken}
+			// Native rate pointers distinguish an unsupported dimension from a free one.
+			rates := card.ratesAt(n, at)
+			if rates.CacheRead != nil {
+				tier.CacheRead = &price.CacheReadPricePerToken
+			}
+			if rates.CacheWrite != nil {
+				tier.CacheWrite = &price.CacheCreationPricePerToken
+			}
+			out.Tiers = append(out.Tiers, tier)
 		}
 		return out, nil
 	}
@@ -161,7 +186,11 @@ func (s *BillingService) ResolveContextPricingSchedule(ctx context.Context, reso
 	tiers = mergeEqualContextTiers(tiers)
 	applyContextTierLabels(tiers, plan)
 
-	return &ContextPricingSchedule{Basis: ContextPricingBasisWholeRequest, Tiers: tiers, TimePricing: resolvedTimePricingSchedule(resolved)}, nil
+	out := &ContextPricingSchedule{Basis: ContextPricingBasisWholeRequest, Tiers: tiers, TimePricing: resolvedTimePricingSchedule(resolved)}
+	if resolved.BasePricing != nil {
+		out.Currency = resolved.BasePricing.Currency
+	}
+	return out, nil
 }
 
 // standardPriceResolved 返回阶梯表探针专用的解析结果副本：剥掉渠道分时倍率。
@@ -273,8 +302,7 @@ func (s *BillingService) contextPricingBreakpoints(resolver *ModelPricingResolve
 	if pricing == nil {
 		return plan
 	}
-	// 此处 pricing 仅取 LongContextInputThreshold 等时间无关字段，
-	// DeepSeek pro→Flash 切换不影响断点结果；时点仍与探针保持一致。
+	// 此处仅取与时间无关的上下文阶梯断点。
 	pricing = s.applyModelSpecificPricingPolicyEx(model, pricing, true, at)
 	if pricing.LongContextInputThreshold <= 0 {
 		return plan

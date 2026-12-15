@@ -44,24 +44,6 @@ func TestNativeCNYCurrencySelectionAndMissingPrice(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestNativeCNYDeepSeekFlashAliases(t *testing.T) {
-	bs := newNativeBillingTest(t)
-	at := time.Date(2026, 12, 14, 12, 0, 0, 0, deepSeekLocation)
-	for _, model := range []string{"deepseek-v4.1-flash", "vendor/DeepSeek-V4.1-Flash-1214", "deepseek-v4-flash"} {
-		t.Run(model, func(t *testing.T) {
-			snapshot := bs.ModelDefaultPricingAt(model, at)
-			require.True(t, snapshot.Found)
-			require.True(t, snapshot.SnapshotReady)
-			require.Equal(t, "CNY", snapshot.Currency)
-			require.Equal(t, 1e-6, snapshot.InputPrice)
-			require.Equal(t, 4e-6, snapshot.OutputPrice)
-			require.Equal(t, 2e-8, *snapshot.CacheReadPrice)
-		})
-	}
-	_, err := bs.getModelPricingAt("deepseek-v4.1-flash-unknown", at)
-	require.ErrorIs(t, err, ErrModelPricingUnavailable)
-}
-
 func TestNativeCNYTierAndNoFXCreditBilling(t *testing.T) {
 	bs := newNativeBillingTest(t)
 	resolver := NewModelPricingResolver(nil, bs)

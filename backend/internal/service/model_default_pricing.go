@@ -8,6 +8,7 @@ import (
 // ModelDefaultPricing is a one-time snapshot of current base token rates.
 // Nullable cache fields distinguish unknown native CNY rates from explicit zero.
 type ModelDefaultPricing struct {
+	NativeCNY                  bool               `json:"native_cny,omitempty"`
 	Found                      bool               `json:"found"`
 	SnapshotReady              bool               `json:"snapshot_ready"`
 	Currency                   string             `json:"currency"`
@@ -22,23 +23,24 @@ type ModelDefaultPricing struct {
 	ReasoningEffortMultipliers map[string]float64 `json:"reasoning_effort_multipliers"`
 }
 
-// ModelDefaultPricingAt captures the current rate for a manual channel card.
-// Native prices already include their window. USD rates normally scale at settlement.
+// ModelDefaultPricingAt returns the channel editor's default price at the selected instant.
 func (s *BillingService) ModelDefaultPricingAt(model string, at time.Time) ModelDefaultPricing {
 	p, err := s.getModelPricingAt(model, at)
 	if err != nil {
 		return ModelDefaultPricing{}
 	}
-	if isDeepSeekFlashModel(model) {
-		if p.Currency == "USD" {
-			if tokenPriceCompletenessError(p) != nil {
-				return ModelDefaultPricing{Found: true}
-			}
-			p = scaleDeepSeekTokenPricing(p, s.deepSeekPricingPeriodAt(at).multiplier())
-		} else if card := p.NativeCard; card != nil && card.Provider == "deepseek" && card.CacheWrite == nil {
-			// Flash bills cache misses as input. Only the editable card needs
-			// an explicit zero write surcharge. nativePricingAt returns a private copy.
-			card.CacheWrite = new(float64)
+	if p.policyModel != "" {
+		model = p.policyModel
+	}
+	if p.Currency == "USD" && isDeepSeekFlashModel(model) {
+		if p.PricingSource != "catalog" {
+			return ModelDefaultPricing{}
+		}
+		// Only official mode stops applying the peak multiplier after a manual
+		// price is saved. Other modes need the base rate to avoid charging twice.
+		if s.pricingService.deepSeekPeakPolicy().Mode == "official" {
+			quote := ResolvedPricing{deepseekCalendar: s.pricingService.deepseekCalendarAt(at)}
+			p = quote.applyDeepSeekPeriod(p, at)
 		}
 	}
 	return p.DefaultPricingSnapshot()
@@ -82,6 +84,8 @@ func (p *ModelPricing) DefaultPricingSnapshot() ModelDefaultPricing {
 			result.SnapshotReady = false
 			return result
 		}
+		// 当前时段的原币价只能预览，即使不支持缓存写入也要标记。
+		result.NativeCNY = p.tokenPricingError == nil
 		result.InputPrice, result.OutputPrice = *rates.Input/1e6, *rates.Output/1e6
 		if rates.CacheRead == nil {
 			result.CacheReadPrice = nil
@@ -91,7 +95,8 @@ func (p *ModelPricing) DefaultPricingSnapshot() ModelDefaultPricing {
 		}
 		result.SnapshotReady = result.CacheReadPrice != nil && result.CacheWritePrice != nil
 	}
-	if p.tokenPricingError != nil {
+	// Missing source fields deserialize to zero; never persist them as a manual free rate.
+	if p.tokenPricingError != nil || (p.TokenPricePresence.Known && tokenPriceCompletenessError(p) != nil) {
 		result.SnapshotReady = false
 	}
 	return result

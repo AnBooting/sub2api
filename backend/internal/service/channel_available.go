@@ -81,6 +81,7 @@ func (s *ChannelService) ListAvailable(ctx context.Context) ([]AvailableChannel,
 	}
 
 	out := make([]AvailableChannel, 0, len(channels))
+	at := time.Now()
 	for i := range channels {
 		ch := &channels[i]
 		groups := make([]AvailableGroupRef, 0, len(ch.GroupIDs))
@@ -94,7 +95,7 @@ func (s *ChannelService) ListAvailable(ctx context.Context) ([]AvailableChannel,
 		ch.normalizeBillingModelSource()
 
 		supported := ch.SupportedModels()
-		fillGlobalPricingFallback(s.pricingService, supported)
+		fillGlobalPricingFallback(s.pricingService, supported, ch.ID, at)
 
 		out = append(out, AvailableChannel{
 			ID:                 ch.ID,
@@ -114,49 +115,113 @@ func (s *ChannelService) ListAvailable(ctx context.Context) ([]AvailableChannel,
 	return out, nil
 }
 
-// fillGlobalPricingFallback 对未命中渠道定价的支持模型，从全局 LiteLLM 数据合成一份
-// 展示用定价。仅用于「可用渠道」展示，不影响真实计费链路。
-//
-// 触发条件：
-//  1. Pricing == nil（渠道完全没声明该模型的定价条目）
-//  2. Pricing 非 nil 但所有价格字段为空（admin UI 建了条目但没填价格）
-//
-// 当 pricingService 为 nil（测试场景），跳过价格回落。
-// 可用渠道与模型广场共用。
-func fillGlobalPricingFallback(pricingService *PricingService, models []SupportedModel) {
+// 可用渠道和模型广场共享同一展示口径。保留对外模型名，按目录终点判定币种、档位和峰谷。
+func fillGlobalPricingFallback(ps *PricingService, models []SupportedModel, channelID int64, at time.Time) {
+	if ps == nil {
+		return
+	}
+	policy := ps.deepSeekPeakPolicy()
 	for i := range models {
-		if pricingService != nil && pricingNeedsFallback(models[i].Pricing) {
-			if pricingService.RequiresNativeCNY(models[i].Name) {
-				if price, err := pricingService.nativePricingAt(models[i].Name, time.Now()); err == nil {
-					rates := price.NativeCard.ratesAt(0, time.Now())
-					models[i].Pricing = &ChannelModelPricing{Currency: "CNY", BillingMode: BillingModeToken, InputPrice: nativePerToken(rates.Input), OutputPrice: nativePerToken(rates.Output), CacheWritePrice: nativePerToken(rates.CacheWrite), CacheReadPrice: nativePerToken(rates.CacheRead)}
-				} else {
-					models[i].Pricing = nil
-				}
+		m := &models[i]
+		model := ps.canonicalPricingModel(m.Name)
+		manual := !pricingNeedsFallback(m.Pricing)
+		customTime := m.Pricing != nil && m.Pricing.TimePricing != nil
+		deepSeek := isDeepSeekModel(model)
+		usePeak := deepSeek && policy.applies(channelID, manual || customTime)
+		if !manual && ps.RequiresNativeCNY(model) {
+			price, err := ps.nativePricingForChannelAt(model, at, channelID, customTime)
+			if err != nil || price == nil || price.NativeCard == nil {
+				m.Pricing = nil
 				continue
 			}
-			if lp := pricingService.GetModelPricing(models[i].Name); lp != nil {
-				models[i].Pricing = synthesizePricingFromLiteLLM(lp, models[i].Pricing)
+			// 原币卡已按渠道和时点定价，不能再次乘峰谷倍率。
+			rates := price.NativeCard.ratesAt(0, at)
+			p := displayPricingCopy(m.Pricing)
+			p.Currency, p.BillingMode = "CNY", BillingModeToken
+			p.InputPrice, p.OutputPrice = nativePerToken(rates.Input), nativePerToken(rates.Output)
+			p.CacheWritePrice, p.CacheReadPrice = nativePerToken(rates.CacheWrite), nativePerToken(rates.CacheRead)
+			if price.NativeCard.deepSeek && !price.NativeCard.peakDisabled {
+				p.TimePricing = nil
 			}
+			m.Pricing = p
+			continue
+		}
+
+		var overrides tokenPriceOverrides
+		if !manual {
+			lp := ps.GetModelPricing(model)
+			if lp == nil {
+				continue
+			}
+			m.Pricing = synthesizePricingFromLiteLLM(lp, m.Pricing)
+			if deepSeek && m.Pricing.BillingMode == BillingModeToken {
+				overrides = lp.priceOverrides
+				input, output, read := deepSeekUSDBaseRates(model)
+				if !overrides.input {
+					m.Pricing.InputPrice = &input
+				}
+				if !overrides.output {
+					m.Pricing.OutputPrice = &output
+				}
+				if !overrides.cacheRead {
+					m.Pricing.CacheReadPrice = &read
+				}
+			}
+		}
+		if usePeak && (m.Pricing.BillingMode == "" || m.Pricing.BillingMode == BillingModeToken) {
+			if manual {
+				m.Pricing = displayPricingCopy(m.Pricing)
+			}
+			m.Pricing.TimePricing = nil
+			scaleDisplayPrices(m.Pricing, deepseekPeakMultiplierWithCalendar(at, ps.deepseekCalendarAt(at)), overrides)
 		}
 	}
 }
 
-// pricingNeedsFallback 判定一个 ChannelModelPricing 是否需要走全局回落。
-// 价格全部缺失（无 flat 字段且无任何带价 interval）即视为未配置。
+func displayPricingCopy(original *ChannelModelPricing) *ChannelModelPricing {
+	if original == nil {
+		return &ChannelModelPricing{}
+	}
+	p := original.Clone()
+	return &p
+}
+
+// Clone 的单价指针与原卡共享，只替换指针，不就地修改金额或倍率。
+func scaleDisplayPrices(p *ChannelModelPricing, multiplier float64, overrides tokenPriceOverrides) {
+	scale := func(prices ...**float64) {
+		for _, price := range prices {
+			if *price != nil {
+				value := **price * multiplier
+				*price = &value
+			}
+		}
+	}
+	if !overrides.input {
+		scale(&p.InputPrice)
+	}
+	if !overrides.output {
+		scale(&p.OutputPrice)
+	}
+	if !overrides.cacheRead {
+		scale(&p.CacheReadPrice)
+	}
+	scale(&p.CacheWritePrice, &p.CacheWrite1hPrice, &p.ImageInputPrice, &p.ImageOutputPrice)
+	for i := range p.Intervals {
+		tier := &p.Intervals[i]
+		scale(&tier.InputPrice, &tier.OutputPrice, &tier.CacheWritePrice, &tier.CacheWrite1hPrice, &tier.CacheReadPrice)
+	}
+}
+
 func pricingNeedsFallback(p *ChannelModelPricing) bool {
+	// 手填人民币卡即使不完整，也不能用目录价替代。
 	if p == nil {
 		return true
 	}
-	if p.InputPrice != nil || p.OutputPrice != nil ||
-		p.CacheWritePrice != nil || p.CacheWrite1hPrice != nil || p.CacheReadPrice != nil ||
-		p.ImageOutputPrice != nil || p.PerRequestPrice != nil {
+	if hasManualTokenRates(p) || p.PerRequestPrice != nil {
 		return false
 	}
-	for _, iv := range p.Intervals {
-		if iv.InputPrice != nil || iv.OutputPrice != nil ||
-			iv.CacheWritePrice != nil || iv.CacheWrite1hPrice != nil || iv.CacheReadPrice != nil ||
-			iv.PerRequestPrice != nil {
+	for i := range p.Intervals {
+		if p.Intervals[i].PerRequestPrice != nil {
 			return false
 		}
 	}
@@ -172,7 +237,7 @@ func pricingNeedsFallback(p *ChannelModelPricing) bool {
 //  2. LiteLLM mode="image_generation" → image
 //  3. 默认 token
 //
-// LiteLLM 中字段 0 视为未配置，不带入展示。
+// 目录明确声明的零价与缺失单价分开展示。
 func synthesizePricingFromLiteLLM(lp *LiteLLMModelPricing, existing *ChannelModelPricing) *ChannelModelPricing {
 	if lp == nil {
 		return existing
@@ -186,27 +251,27 @@ func synthesizePricingFromLiteLLM(lp *LiteLLMModelPricing, existing *ChannelMode
 		mode = BillingModeImage
 	}
 
+	p := displayPricingCopy(existing)
+	p.BillingMode = mode
+	p.ImageOutputPrice = nonZeroPtr(lp.OutputCostPerImageToken)
+	p.InputPrice = displayTokenRate(lp.InputCostPerToken, lp.TokenPricePresence.Input || lp.priceOverrides.input)
+	p.OutputPrice = displayTokenRate(lp.OutputCostPerToken, lp.TokenPricePresence.Output || lp.priceOverrides.output)
 	if mode == BillingModeImage || mode == BillingModePerRequest {
-		return &ChannelModelPricing{
-			BillingMode:                mode,
-			PerRequestPrice:            nonZeroPtr(lp.OutputCostPerImage),
-			ImageOutputPrice:           nonZeroPtr(lp.OutputCostPerImageToken),
-			InputPrice:                 nonZeroPtr(lp.InputCostPerToken),
-			OutputPrice:                nonZeroPtr(lp.OutputCostPerToken),
-			ReasoningEffortMultipliers: reasoningEffortMultipliersFromPricing(existing),
-		}
+		p.PerRequestPrice = nonZeroPtr(lp.OutputCostPerImage)
+		return p
 	}
-	return &ChannelModelPricing{
-		BillingMode:                mode,
-		Currency:                   "USD",
-		InputPrice:                 nonZeroPtr(lp.InputCostPerToken),
-		OutputPrice:                nonZeroPtr(lp.OutputCostPerToken),
-		CacheWritePrice:            nonZeroPtr(lp.CacheCreationInputTokenCost),
-		CacheWrite1hPrice:          nonZeroPtr(lp.CacheCreationInputTokenCostAbove1hr),
-		CacheReadPrice:             nonZeroPtr(lp.CacheReadInputTokenCost),
-		ImageOutputPrice:           nonZeroPtr(lp.OutputCostPerImageToken),
-		ReasoningEffortMultipliers: reasoningEffortMultipliersFromPricing(existing),
+	p.Currency = "USD"
+	p.CacheWritePrice = displayTokenRate(lp.CacheCreationInputTokenCost, lp.TokenPricePresence.CacheWrite)
+	p.CacheWrite1hPrice = nonZeroPtr(lp.CacheCreationInputTokenCostAbove1hr)
+	p.CacheReadPrice = displayTokenRate(lp.CacheReadInputTokenCost, lp.TokenPricePresence.CacheRead || lp.priceOverrides.cacheRead)
+	return p
+}
+
+func displayTokenRate(value float64, explicit bool) *float64 {
+	if explicit {
+		return &value
 	}
+	return nonZeroPtr(value)
 }
 
 func reasoningEffortMultipliersFromPricing(pricing *ChannelModelPricing) map[string]float64 {

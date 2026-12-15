@@ -47,12 +47,13 @@ type NativeSchedule struct {
 type NativeCNYCard struct {
 	holidayCalendar *deepseekHolidayCalendar
 	NativeRates
-	Tiers     []NativeTier    `json:"tiers,omitempty"`
-	Schedule  *NativeSchedule `json:"schedule,omitempty"`
-	Provider  string          `json:"provider"`
-	Source    string          `json:"source"`
-	FetchedAt time.Time       `json:"fetched_at"`
-	deepSeek  bool
+	Tiers        []NativeTier    `json:"tiers,omitempty"`
+	Schedule     *NativeSchedule `json:"schedule,omitempty"`
+	Provider     string          `json:"provider"`
+	Source       string          `json:"source"`
+	FetchedAt    time.Time       `json:"fetched_at"`
+	deepSeek     bool
+	peakDisabled bool // Disabled and a missing holiday table must not have the same meaning.
 }
 
 func nativeModelKey(name string) string {
@@ -93,22 +94,23 @@ func isNativeCNModel(name string) bool {
 	return false
 }
 
-// Keep explicit version prices ahead of the public Flash model ID.
-func (s *PricingService) nativeCardForModel(model string) *NativeCNYCard {
+func (s *PricingService) nativeCardForModel(model string) (*NativeCNYCard, bool) {
+	name := s.canonicalPricingModel(model)
 	s.mu.RLock()
-	defer s.mu.RUnlock()
-	card := s.nativeCNYCards[nativeModelKey(model)]
-	if card == nil && isDeepSeekFlashModel(model) {
+	card := s.nativeCNYCards[nativeModelKey(name)]
+	if card == nil && isDeepSeekFlashModel(name) {
 		card = s.nativeCNYCards["deepseekflash"]
 	}
-	return card
+	s.mu.RUnlock()
+	return card, card != nil || isNativeCNModel(name)
 }
 
 func (s *PricingService) RequiresNativeCNY(model string) bool {
 	if s == nil || !s.GetControls().NativeCNYEnabled {
 		return false
 	}
-	return isNativeCNModel(model) || s.nativeCardForModel(model) != nil
+	_, required := s.nativeCardForModel(model)
+	return required
 }
 
 func validNativeRates(r NativeRates, complete bool) bool {
@@ -313,7 +315,7 @@ func (c *NativeCNYCard) ratesAt(contextTokens int, at time.Time) NativeRates {
 	rates, tiers := c.NativeRates, c.Tiers
 	deepSeek := c.deepSeek || strings.EqualFold(c.Provider, "deepseek")
 	period := DeepSeekPricingPeriod{}
-	if deepSeek {
+	if deepSeek && !c.peakDisabled {
 		period = deepseekPricingPeriodWithCalendar(at, c.holidayCalendar)
 	}
 	matchedWindow := false
@@ -499,7 +501,11 @@ func (s *PricingService) syncNativeCNY(force bool) (resultErr error) {
 }
 
 func (s *PricingService) nativePricingAt(model string, at time.Time) (*ModelPricing, error) {
-	card := s.nativeCardForModel(model)
+	return s.nativePricingForChannelAt(model, at, 0, false)
+}
+
+func (s *PricingService) nativePricingForChannelAt(model string, at time.Time, channelID int64, customTime bool) (*ModelPricing, error) {
+	card, _ := s.nativeCardForModel(model)
 	if !validNativeCard(card) {
 		return nil, fmt.Errorf("%w: no valid original CNY price for %s", ErrModelPricingUnavailable, model)
 	}
@@ -507,8 +513,9 @@ func (s *PricingService) nativePricingAt(model string, at time.Time) (*ModelPric
 		at = time.Now()
 	}
 	clone := *card
-	clone.deepSeek = isDeepSeekModel(model) || strings.EqualFold(card.Provider, "deepseek")
+	clone.deepSeek = isDeepSeekModel(s.canonicalPricingModel(model)) || strings.EqualFold(card.Provider, "deepseek")
 	if clone.deepSeek {
+		clone.peakDisabled = !s.deepSeekPeakPolicy().applies(channelID, customTime)
 		clone.holidayCalendar = s.deepseekCalendarAt(at)
 	}
 	card = &clone
@@ -540,6 +547,7 @@ func freezeNativeDeepseekCalendar(p *ModelPricing, calendar *deepseekHolidayCale
 	cloned := *p
 	card := *p.NativeCard
 	card.holidayCalendar = calendar
+	card.peakDisabled = calendar == nil
 	cloned.NativeCard = &card
 	applyNativeRates(&cloned, card.ratesAt(0, p.NativePricingAt))
 	return &cloned
@@ -564,7 +572,8 @@ func resolveNativeTokenPricing(p *ModelPricing, tokens UsageTokens, at time.Time
 		at = time.Now()
 	}
 	r := p.NativeCard.ratesAt(tokens.InputTokens+tokens.CacheReadTokens+tokens.CacheCreationTokens, at)
-	if (tokens.CacheReadTokens > 0 && r.CacheRead == nil) || ((tokens.CacheCreationTokens > 0 || tokens.CacheCreation5mTokens > 0 || tokens.CacheCreation1hTokens > 0) && r.CacheWrite == nil) {
+	hasWrite := tokens.CacheCreationTokens > 0 || tokens.CacheCreation5mTokens > 0 || tokens.CacheCreation1hTokens > 0
+	if (tokens.CacheReadTokens > 0 && r.CacheRead == nil) || (hasWrite && r.CacheWrite == nil) {
 		key := fmt.Sprintf("%s:%t:%t", p.NativeCard.Provider, r.CacheRead == nil, r.CacheWrite == nil)
 		if _, seen := missingNativeCachePriceWarned.LoadOrStore(key, struct{}{}); !seen {
 			slog.Warn("CNY pricing unavailable: usage includes cache tokens without explicit price; refusing to assume free caching",

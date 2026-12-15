@@ -520,6 +520,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/admin/channels/upstream-audit',
+    name: 'AdminUpstreamAudit',
+    component: () => import('@/views/admin/UpstreamAuditView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: true,
+      title: 'Upstream Rate Audit',
+      titleKey: 'nav.upstreamAudit',
+      descriptionKey: 'admin.upstreamAudit.description'
+    }
+  },
+  {
     path: '/admin/channels/monitor',
     name: 'AdminChannelMonitor',
     component: () => import('@/views/admin/ChannelMonitorView.vue'),
@@ -999,6 +1011,7 @@ router.beforeEach(async (to, _from, next) => {
   // 简易模式下限制访问某些页面
   if (authStore.isSimpleMode) {
     const restrictedPaths = [
+      '/admin/channels/upstream-audit',
       '/admin/subscriptions',
       '/admin/redeem',
       '/subscriptions',

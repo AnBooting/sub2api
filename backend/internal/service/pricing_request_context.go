@@ -147,10 +147,13 @@ func (p *LockedRequestPricing) Period() DeepSeekPricingPeriod {
 	if p == nil || p.request == nil {
 		return DeepSeekPricingPeriod{}
 	}
-	if !isDeepSeekModel(p.scope.BillingModel) {
+	if p.resolved == nil || !p.resolved.deepSeek {
 		return DeepSeekPricingPeriod{}
 	}
-	return p.request.billing.deepSeekPricingPeriodAt(p.request.startedAt)
+	if p.resolved.deepseekCalendar == nil {
+		return DeepSeekPricingPeriod{Label: "offpeak", Timezone: "Asia/Shanghai"}
+	}
+	return deepseekPricingPeriodWithCalendar(p.request.startedAt, p.resolved.deepseekCalendar)
 }
 func (p *LockedRequestPricing) Calculate(input CostInput) (*CostBreakdown, error) {
 	return p.calculate(input, false, 0)
@@ -421,11 +424,6 @@ func (r *RequestBillingContext) strictModelIdentified(candidate *requestBillingC
 			return true
 		}
 	}
-	if pricing := r.billing.pricingService; pricing != nil {
-		if pricing.RequiresNativeCNY(model) {
-			return pricing.nativeCardForModel(model) != nil
-		}
-	}
 	return r.billing.HasIdentifiedTokenPricing(model)
 }
 
@@ -435,6 +433,9 @@ func requestResolvedPricingAvailability(billing *BillingService, model string, r
 	}
 	if resolved == nil {
 		return missing()
+	}
+	if resolved.pricingError != nil {
+		return resolved.pricingError
 	}
 	if resolved.Mode == BillingModePerRequest || resolved.Mode == BillingModeImage || resolved.Mode == BillingModeVideo {
 		if resolved.channelPricing == nil {
