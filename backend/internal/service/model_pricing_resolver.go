@@ -46,6 +46,7 @@ type ResolvedPricing struct {
 	pricingAt                 time.Time
 	pricingError              error
 	deepseekCalendar          *deepseekHolidayCalendar
+	deepseekModel             bool
 }
 
 // ModelPricingResolver 统一模型定价解析器。
@@ -161,10 +162,15 @@ func (r *ModelPricingResolver) Resolve(ctx context.Context, input PricingInput) 
 // the official time policy is inactive, not that the default calendar should be used.
 func (r *ModelPricingResolver) applyDeepSeekPeak(ctx context.Context, input PricingInput, resolved *ResolvedPricing) {
 	base := resolved.BasePricing
+	model := input.Model
+	if r.billingService != nil && r.billingService.pricingService != nil {
+		model = r.billingService.pricingService.canonicalPricingModelName(model)
+	}
+	resolved.deepseekModel = isDeepSeekModel(model) || (base != nil && base.NativeCard != nil && strings.EqualFold(base.NativeCard.Provider, "deepseek"))
 	if resolved.Mode != BillingModeToken || base == nil || resolved.pricingError != nil {
 		return
 	}
-	if !isDeepSeekModel(input.Model) && !(base.NativeCard != nil && strings.EqualFold(base.NativeCard.Provider, "deepseek")) {
+	if !resolved.deepseekModel {
 		return
 	}
 	customTime := resolved.channelPricing != nil && resolved.channelPricing.TimePricing != nil

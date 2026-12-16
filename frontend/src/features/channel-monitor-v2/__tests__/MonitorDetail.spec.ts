@@ -18,17 +18,17 @@ const coverage = {
 }
 const latency = { sample_count: 0, p50_ms: null, p95_ms: null, avg_ms: null }
 const metrics = {
-  success_requests: 0, error_requests: 0, request_count: 0, token_count: 0, rpm: 0, tpm: 0,
-  error_rate: 0, cache_rate: 0, cache_rate_available: false, output_tps: null, cache_rate_numerator: 0, cache_rate_denominator: 0,
+  success_requests: 0, error_requests: 0, request_count: 0, has_samples: false, token_count: 0, rpm: 0, tpm: 0,
+  error_rate: 0, success_rate: 0, cache_rate: 0, cache_rate_available: false, output_tps: null, cache_rate_numerator: 0, cache_rate_denominator: 0,
   ttft: latency, duration: latency,
 }
 const health: MonitorMatrixRow['health'] = { overall: 'healthy', ttft: 'healthy', error_rate: 'healthy', minimum_sample: 20 }
 const nano: MonitorMatrixRow = {
-  platform: 'gemini', group_id: 1, group_name: 'Nano', metrics: { ...metrics, error_rate: 0.02, cache_rate_available: true, cache_rate: 0.52, output_tps: 25 }, health,
+  platform: 'gemini', group_id: 1, group_name: 'Nano', metrics: { ...metrics, error_rate: 0.02, success_rate: 0.98, request_count: 100, has_samples: true, cache_rate_available: true, cache_rate: 0.52, output_tps: 25 }, health,
   buckets: [
-    { bucket_start: start, metrics: { ...metrics, cache_rate_available: true, cache_rate: 0.75, output_tps: 30 }, health },
-    { bucket_start: '2026-12-15T00:01:00Z', metrics: { ...metrics, error_rate: 0.15 }, health: { ...health, overall: 'critical' } },
-    { bucket_start: '2026-12-15T00:03:00Z', metrics: { ...metrics, cache_rate_available: true, output_tps: 20 }, health },
+    { bucket_start: start, metrics: { ...metrics, success_rate: 1, request_count: 1, has_samples: true, cache_rate_available: true, cache_rate: 0.75, output_tps: 30 }, health },
+    { bucket_start: '2026-12-15T00:01:00Z', metrics: { ...metrics, error_rate: 0.15, success_rate: 0.85, request_count: 20, has_samples: true }, health: { ...health, overall: 'critical' } },
+    { bucket_start: '2026-12-15T00:03:00Z', metrics: { ...metrics, success_rate: 1, request_count: 1, has_samples: true, cache_rate_available: true, output_tps: 20 }, health },
   ],
 }
 const empty: MonitorMatrixRow = { platform: 'openai', group_id: 2, group_name: 'Image', metrics, health: { ...health, overall: 'unknown' }, buckets: [] }

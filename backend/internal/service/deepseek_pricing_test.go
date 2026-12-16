@@ -154,6 +154,21 @@ func TestCalculateCostUnified_DeepseekVersionedNamePeakMultiplier(t *testing.T) 
 	require.InDelta(t, offPeakTotal*2, peak.TotalCost, 1e-10)
 }
 
+func TestCalculateCostUnified_DeepSeekExplicitAliasGetsPeakMultiplier(t *testing.T) {
+	pricing := newStubPricingServiceFromJSON(t, `{
+		"deepseek-flash":{"input_cost_per_token":1e-6,"output_cost_per_token":2e-6,"cache_read_input_token_cost":1e-7,"cache_creation_input_token_cost":1e-6},
+		"flash-alias":{"alias_of":"deepseek-flash"}
+	}`)
+	billing := NewBillingService(&config.Config{}, pricing)
+	resolver := NewModelPricingResolver(nil, billing)
+	tokens := UsageTokens{InputTokens: 1000, OutputTokens: 500, CacheReadTokens: 1000}
+	low, err := billing.CalculateCostUnified(CostInput{Ctx: context.Background(), Model: "flash-alias", Tokens: tokens, RateMultiplier: 1, Resolver: resolver, PricingAt: time.Date(2026, 8, 24, 12, 0, 0, 0, time.UTC)})
+	require.NoError(t, err)
+	peak, err := billing.CalculateCostUnified(CostInput{Ctx: context.Background(), Model: "flash-alias", Tokens: tokens, RateMultiplier: 1, Resolver: resolver, PricingAt: time.Date(2026, 8, 24, 2, 0, 0, 0, time.UTC)})
+	require.NoError(t, err)
+	require.InDelta(t, low.TotalCost*2, peak.TotalCost, 1e-10)
+}
+
 func TestCalculateCostUnified_DeepseekGroupPricingIsOperatorDefined(t *testing.T) {
 	bs := newTestBillingService()
 	resolver := NewModelPricingResolver(nil, bs)

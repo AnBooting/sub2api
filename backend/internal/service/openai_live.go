@@ -1134,7 +1134,7 @@ func (s *OpenAIGatewayService) finalizeLiveCallWithRead(record *LiveCallRecord, 
 		return
 	}
 	actualCost := state.ActualCost
-	if state.SettlementMode == liveSettlementModeSimpleSkip {
+	if state.SettlementMode == liveSettlementModeSimpleSkip || state.SettlementMode == liveSettlementModeSimpleKeyOnly {
 		actualCost = 0
 	}
 	if state.Status == LiveSettlementSettled {
@@ -1158,7 +1158,7 @@ func (s *OpenAIGatewayService) finalizeLiveCallWithRead(record *LiveCallRecord, 
 
 	apiKey, policy := liveBillingAPIKey(current)
 	cost := &CostBreakdown{TotalCost: state.TotalCost, ActualCost: state.ActualCost, BillingMode: state.BillingMode}
-	usageLog := liveUsageLog(current, state, state.ActualCost)
+	usageLog := liveUsageLog(current, state, actualCost)
 	if err := s.settleLiveCallUsage(current, usageLog, cost, apiKey, policy, state.SettlementMode == liveSettlementModeSimpleKeyOnly); err != nil {
 		auditToken, auditNeeded := s.recordLiveSettlementFailure(current, token)
 		logger.FromContext(context.Background()).Warn("Live 会话扣费失败：保留待结算状态，等待重试",

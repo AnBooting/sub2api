@@ -5,7 +5,7 @@
         <h1 class="page-title text-xl">{{ t('nav.upstreamAudit') }}</h1>
         <p class="mt-1 text-sm text-ink-faint">{{ tr('description') }}</p>
       </div>
-      <form class="panel flex flex-wrap items-center gap-3" @submit.prevent="load(1)">
+      <form class="panel flex flex-wrap items-center gap-3" @submit.prevent="load(1, false, true)">
         <div class="flex min-w-0 flex-1 basis-60 gap-2">
           <input v-model.trim="query" type="search" class="input min-w-0" :placeholder="tr('search')" :aria-label="tr('search')" />
           <button class="btn btn-secondary" :disabled="busy" :aria-label="t('common.search')"><Icon name="search" /></button>
@@ -16,7 +16,7 @@
           </select>
         </label>
         <label class="flex items-center gap-2"><input v-model="alertsOnly" type="checkbox" />{{ tr('alertsOnly') }}</label>
-        <button class="btn btn-primary" type="button" :disabled="busy" @click="load(query === search ? page : 1)">
+        <button class="btn btn-primary" type="button" :disabled="busy" @click="load(query === search ? page : 1, false, true)">
           <Icon name="refresh" size="sm" :class="{ 'animate-spin': busy }" />{{ tr('reload') }}
         </button>
       </form>
@@ -170,11 +170,11 @@ const draft = ref(''), invalid = ref(''), buy = ref<number | ''>(''), sell = ref
 
 const updatedAt = ref('')
 const refreshSeconds = 5
-async function load(target: number, automatic = false) {
+async function load(target: number, automatic = false, submitSearch = false) {
   if (busy.value) return
   busy.value = true
   error.value = ''
-  if (!automatic) search.value = query.value
+  if (submitSearch) search.value = query.value
   try {
     const { data } = await apiClient.get<PaginatedResponse<AuditAccount>>('/admin/usage/upstream-audit', {
       params: { page: target, search: search.value }
