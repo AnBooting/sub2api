@@ -15,6 +15,7 @@
 - Targeted ESLint across changed Vue and TypeScript files passed.
 - go test -tags=unit ./... passed. No backend behavior changed.
 - Chrome smoke with mocked API and image responses passed at 390×844 and 1440×844. Verified theme and manual clock persist across routes; light/dark selection crosses pages; no horizontal overflow or page errors; image A succeeds, B returns HTTP 503, retry sends only B, and the generated B image is sent as a single explicit reference for C. The retry quote reflects one image. Screenshots are attached.
+- Live test-site smoke passed at 390px and 1440px for home theme and clock, docs search and model examples, and the guest canvas redirect. The served JavaScript and CSS asset checksums match the local build; the application health endpoint and binary checksum passed.
 - No real image was generated and no balance was charged. No database, group permission, or pricing configuration was changed. PowerShell and database integration checks were unavailable.
 
 The billing and monitoring observations attached during this work are separate from the canvas/theme changes and were not used to alter charging or monitoring logic.
