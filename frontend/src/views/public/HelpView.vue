@@ -1,5 +1,6 @@
 <template>
   <div class="mx-auto w-full max-w-3xl px-4 py-8">
+    <a href="/docs" class="mb-4 inline-block text-sm text-signal">← {{ t('portal.guide') }}</a>
     <h1 class="title-block-display">{{ t('help.title') }}</h1>
     <p class="lead mt-3">{{ t('help.subtitle') }}</p>
 
@@ -78,7 +79,7 @@
       </tbody>
     </table>
 
-   <details class="mt-8 rounded-lg border border-rule">
+   <details v-if="auth.isAdmin" class="mt-8 rounded-lg border border-rule">
    <summary class="cursor-pointer px-4 py-3 text-sm font-semibold text-ink">
         {{ t('help.adminTitle') }}
       </summary>
@@ -131,8 +132,10 @@
 </template>
 
 <script setup lang="ts">
+import { useAuthStore } from '@/stores/auth'
 import { useI18n } from 'vue-i18n'
 
+const auth = useAuthStore()
 const { t, tm } = useI18n()
 
 type Row = { t: string; d: string }

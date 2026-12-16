@@ -1,6 +1,48 @@
 <template>
   <AppLayout>
-    <TablePageLayout>
+    <CreativeCanvas v-if="canvas" ref="board" :api-key="canvasKey?.key || ''" :model="canvasModel" :limit="batchMode ? selectedModelReferenceLimit : 1"
+      :platform="canvasKey?.group?.platform || ''" :batch="batchMode" :pricing="directChoice" :busy="submitting" @generate="generate">
+      <div v-if="geminiApiKeys.length" class="flex gap-2">
+        <button class="btn" :class="!batchMode ? 'btn-primary':'btn-secondary'" :disabled="submitting" @click="batchMode=false">{{ t('portal.direct') }}</button>
+        <button class="btn" :class="batchMode ? 'btn-primary':'btn-secondary'" :disabled="submitting" @click="batchMode=true">{{ t('nav.batchImage') }}</button>
+      </div>
+      <template v-if="!batchMode">
+        <label class="block">API Key · {{ t('portal.group') }}
+          <select v-model="directKeyId" class="input mt-1" :disabled="loadingKeys">
+            <option disabled :value="0">{{ t('batchImage.create.selectKeyPlaceholder') }}</option>
+            <option v-for="key in directKeys" :key="key.id" :value="key.id">{{ key.name }} · {{ key.group?.name }}</option>
+          </select>
+        </label>
+        <label class="block">{{ t('portal.model') }}
+          <select v-model="directModel" class="input mt-1">
+            <option disabled value="">{{ t('batchImage.create.model') }}</option>
+            <option v-for="m in directModels" :key="m.model.name" :value="m.model.name">{{ m.model.name }}</option>
+          </select>
+        </label>
+        <p v-if="failed" role="alert">{{ t('portal.failed') }}</p>
+        <RouterLink v-else-if="!loadingKeys && !directKey" to="/keys" class="block text-signal">{{ t('portal.imageKey') }} →</RouterLink>
+        <p v-else-if="directKey && !directChoice">{{ t('portal.modelMissing') }}</p>
+      </template>
+      <template v-else>
+      <label class="block">API Key · {{ t('portal.group') }}
+        <select v-model.number="form.apiKeyId" class="input mt-1" :disabled="loadingKeys || submitting">
+          <option :value="0" disabled>{{ t('batchImage.create.selectKeyPlaceholder') }}</option>
+          <option v-for="key in geminiApiKeys" :key="key.id" :value="key.id">{{ key.name }} · {{ key.group?.name }}</option>
+        </select>
+      </label>
+      <RouterLink v-if="!loadingKeys && !geminiApiKeys.length" to="/keys" class="block text-signal">{{ t('batchImage.create.noKeysHint') }} →</RouterLink>
+      <label class="block">{{ t('portal.model') }}
+        <select v-model="form.model" class="input mt-1" :disabled="loadingModels || submitting">
+          <option value="" disabled>{{ t('batchImage.create.model') }}</option>
+          <option v-for="m in availableBatchImageModels" :key="m.value" :value="m.value">{{ m.label }}</option>
+        </select>
+      </label>
+      <p v-if="modelLoadError" role="alert">{{ modelLoadError }}</p>
+      <p v-else-if="selectedApiKey && !loadingModels && !form.model">{{ t('portal.modelMissing') }}</p>
+      </template>
+    </CreativeCanvas>
+    <h2 v-if="canvas && geminiApiKeys.length" id="jobs" class="mb-3 text-lg font-semibold">{{ t('portal.history') }}</h2>
+    <TablePageLayout v-if="!canvas || geminiApiKeys.length">
       <template #filters>
         <div class="flex flex-col gap-3">
           <div class="flex flex-col gap-3 2xl:flex-row 2xl:items-center 2xl:justify-between">
@@ -18,6 +60,7 @@
               <Select v-model="filters.downloaded" :options="downloadFilterOptions" class="w-full" @change="applyFilters" />
             </div>
             <div class="flex flex-wrap items-center justify-start gap-2 sm:justify-end 2xl:flex-shrink-0">
+              <RouterLink v-if="!canvas" to="/canvas" class="btn btn-secondary">{{ t('portal.open') }}</RouterLink>
               <button type="button" class="btn btn-secondary" :disabled="loadingJobs" @click="resetFilters">
                 {{ t('common.reset') }}
               </button>
@@ -462,6 +505,7 @@
                       <Icon name="document" size="sm" />
                     </div>
                   </div>
+                  <button v-if="canvas && canLoadItemPreview(item)" class="mt-1 text-xs text-signal" @click="importImage(item)">{{ t('portal.result') }}</button>
                 </td>
                 <td class="px-3 py-2.5 text-center">
                   <span
@@ -752,6 +796,10 @@
 </template>
 
 <script setup lang="ts">
+import { usePortalModels } from '@/components/portal/usePortalModels'
+import CreativeCanvas from '@/components/portal/CreativeCanvas.vue'
+import type { Shot } from '@/components/portal/projects'
+import { useAuthStore } from '@/stores/auth'
 import { computed, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -835,6 +883,9 @@ const BATCH_IMAGE_MAX_OUTPUTS_PER_JOB = 200
 const outputCountOptions = Array.from({ length: BATCH_IMAGE_MAX_OUTPUTS_PER_ITEM }, (_, index) => index + 1)
 const batchPageSizeOptions: SelectOption[] = [20, 50, 100].map(size => ({ value: size, label: String(size) }))
 
+const props = defineProps<{canvas?:boolean;initialModel?:string;initialGroup?:number}>()
+const board = ref<InstanceType<typeof CreativeCanvas>>()
+const auth = useAuthStore()
 const appStore = useAppStore()
 const { copyToClipboard } = useClipboard()
 const { t, locale } = useI18n()
@@ -946,6 +997,19 @@ const geminiApiKeys = computed(() =>
   ),
 )
 
+const { models, failed } = usePortalModels(() => !!props.canvas)
+const batchMode = ref(false)
+const directKeyId = ref(0)
+const directModel = ref('')
+const directKeys = computed(() => apiKeys.value.filter(k => k.status === 'active' && k.group?.allow_image_generation && ['gemini','openai'].includes(k.group.platform)))
+const directKey = computed(() => directKeys.value.find(k => k.id === directKeyId.value))
+const directModels = computed(() => models.value.filter(m => m.group.id === directKey.value?.group?.id && m.model.pricing?.billing_mode === 'image'))
+const directChoice = computed(() => directModels.value.find(m => m.model.name === directModel.value))
+const canvasKey = computed(() => batchMode.value ? selectedApiKey.value : directKey.value)
+const canvasModel = computed(() => batchMode.value ? form.model : directModel.value)
+watch(directModels, list => {
+  directModel.value = props.initialModel ? list.find(m=>m.model.name===props.initialModel)?.model.name ?? '' : list[0]?.model.name ?? ''
+})
 const selectedApiKey = computed(() =>
   geminiApiKeys.value.find((key) => key.id === Number(form.apiKeyId)) || null,
 )
@@ -1227,7 +1291,7 @@ async function handleReferenceImageFiles(event: Event) {
   referenceImageDrafts.value = [...referenceImageDrafts.value, ...next]
 }
 
-function readFileAsBase64(file: File): Promise<string> {
+function readFileAsBase64(file: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onerror = () => reject(reader.error || new Error('Failed to read file'))
@@ -1242,10 +1306,19 @@ function readFileAsBase64(file: File): Promise<string> {
 async function loadApiKeys() {
   loadingKeys.value = true
   try {
-    const response = await keysAPI.list(1, 100, { status: 'active', sort_by: 'created_at', sort_order: 'desc' })
-    apiKeys.value = response.items || []
+    const keys: ApiKey[] = []
+    for (let page=1; ;page++) {
+      const response = await keysAPI.list(page, 100, { status: 'active', sort_by: 'created_at', sort_order: 'desc' })
+      keys.push(...response.items)
+      if (!(page < response.pages)) break
+    }
+    apiKeys.value = keys
+    if (!directKey.value) {
+      directKeyId.value = (props.initialGroup ? directKeys.value.find(k => k.group?.id === props.initialGroup) : directKeys.value[0])?.id ?? 0
+      batchMode.value = !directKeys.value.length && !!geminiApiKeys.value.length
+    }
     if (!selectedApiKey.value && geminiApiKeys.value.length > 0) {
-      form.apiKeyId = geminiApiKeys.value[0].id
+      form.apiKeyId = props.initialGroup ? geminiApiKeys.value.find(k => k.group?.id === props.initialGroup)?.id ?? 0 : geminiApiKeys.value[0].id
     }
     if (filters.apiKeyId && !geminiApiKeys.value.some(key => String(key.id) === filters.apiKeyId)) {
       filters.apiKeyId = ''
@@ -1282,7 +1355,7 @@ async function loadAvailableModels() {
         return true
       })
       .map(model => ({ value: model, label: model }))
-    form.model = availableBatchImageModels.value[0]?.value || ''
+    form.model = props.initialModel ? availableBatchImageModels.value.find(m => m.value === props.initialModel)?.value ?? '' : availableBatchImageModels.value[0]?.value || ''
   } catch (error: any) {
     if (requestID !== modelRequestSeq) return
     modelLoadError.value = batchImageErrorMessage(error, batchImageText('loadModelsFailed'))
@@ -1625,6 +1698,28 @@ function validateForm(): boolean {
   return true
 }
 
+async function importImage(item: BatchImageDetailItem) {
+  const key = keyForSelectedBatch()
+  if (!key) return
+  try {
+    const blob = await getBatchImageItemContent(key.key, item.batch_id, item.custom_id)
+    const data = await readFileAsBase64(blob)
+    board.value!.add('data:' + blob.type + ';base64,' + data, item.prompt_preview || '')
+    closeDetail()
+    window.scrollTo({top:0})
+  } catch (error) {
+    appStore.showError(batchImageErrorMessage(error, batchImageText('loadPreviewFailed')))
+  }
+}
+
+async function generate(shots: Shot[], title: string) {
+  form.taskName = title
+  promptRows.value = shots
+  await submitJob()
+  resetCreateDraft()
+  await auth.refreshUser()
+}
+
 async function submitJob() {
   if (submitting.value) return
   if (promptDraft.value.trim()) addPromptRow()
@@ -1670,7 +1765,10 @@ async function refreshSelected() {
     const job = await getBatchImageJob(key.key, selectedBatchId.value)
     currentJob.value = job
     upsertJob(job)
-    if (TERMINAL_STATUSES.has(job.status)) stopPolling()
+    if (TERMINAL_STATUSES.has(job.status)) {
+      stopPolling()
+      if (props.canvas) await auth.refreshUser()
+    }
   } catch (error: any) {
     appStore.showError(batchImageErrorMessage(error, batchImageText('refreshFailed')))
   } finally {

@@ -111,6 +111,12 @@
                 {{ t('modelPlaza.table.reasoningMultiplierBadge', { effort, multiplier }) }}
               </span>
             </div>
+            <div v-if="groupId && !period && m.pricing" class="mt-2 flex flex-wrap gap-3 text-xs font-medium text-signal">
+              <RouterLink v-for="key in ['api','start']" :key="key" :to="{ path: '/docs', query: { chapter: key, model: m.name, protocol: protocolFor(m) } }">
+                {{ t(key === 'api' ? 'portal.example' : 'portal.guide') }}
+              </RouterLink>
+              <RouterLink v-if="m.pricing.billing_mode === 'image' && ['gemini','openai'].includes(m.platform)" :to="{ path:'/canvas',query:{model:m.name,group:groupId} }">{{ t('portal.open') }}</RouterLink>
+            </div>
           </td>
 
           <!-- token 计费:输入 / 输出 / 缓存(写/读),有阶梯时每档一行;档位标签只放输入列,其余列按行对齐 -->
@@ -312,6 +318,7 @@
 </template>
 
 <script setup lang="ts">
+import { protocolFor } from '@/components/portal/examples'
 import GroupPricingStateBadge from '@/components/user/GroupPricingStateBadge.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -337,6 +344,7 @@ function reasoningEffortMultipliers(model: PlazaModel): [string, number][] {
 }
 
 const props = defineProps<{
+  groupId?: number
   models: PlazaModel[]
   /** 分组平台;实付分区底色随平台着色,未知平台回退品牌青。 */
   platform?: string

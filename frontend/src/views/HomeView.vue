@@ -94,9 +94,10 @@
           <span class="brand-name min-w-0 truncate">{{ siteName }}</span>
         </router-link>
 
-        <div class="mr-auto hidden items-center gap-6 pl-5 text-sm lg:flex">
+        <div class="mr-auto hidden items-center gap-5 pl-4 text-sm xl:flex">
           <a href="#features">{{ t('home.productFeatures') }}</a>
           <a href="#connection">{{ t('home.patch.title') }}</a>
+          <a href="#resources">{{ t('portal.resources') }}</a>
           <a href="#providers">{{ t('home.providers.title') }}</a>
         </div>
         <div class="flex shrink-0 items-center gap-1">
@@ -138,6 +139,7 @@
 
     <main class="min-w-0 flex-1">
       <section class="gateway-hero">
+        <HomeScene v-model:paused="paused" />
         <div class="gateway-width">
           <p class="gateway-kicker">{{ siteSubtitle }}</p>
           <h1>{{ t('home.heroSubtitle') }}</h1>
@@ -149,7 +151,11 @@
             <router-link v-if="showModelPlazaEntry" to="/model-plaza" class="btn gateway-secondary">
               {{ t('nav.modelPlaza') }}
             </router-link>
-            <a v-else href="#providers" class="btn gateway-secondary">{{ t('home.viewModels') }}</a>
+            <router-link to="/docs" class="btn gateway-secondary">{{ t('portal.guide') }}</router-link>
+          </div>
+          <div class="mt-5 inline-flex max-w-full items-center gap-3 rounded-lg border border-white/30 bg-[#022340]/70 px-3 py-2 text-sm">
+            <code class="break-all">{{ endpoint }}</code>
+            <button class="shrink-0" @click="copyToClipboard(endpoint)">{{ t(copied ? 'portal.copied' : 'portal.copy') }}</button>
           </div>
         </div>
       </section>
@@ -157,12 +163,14 @@
         <div class="gateway-width flex items-center gap-5 overflow-x-auto whitespace-nowrap sm:gap-10">
           <a href="#features">{{ t('home.productFeatures') }}</a>
           <a href="#connection">{{ t('home.patch.title') }}</a>
+          <a href="#resources">{{ t('portal.resources') }}</a>
           <a href="#providers">{{ t('home.providers.title') }}</a>
           <router-link :to="startPath" class="btn btn-primary ml-auto hidden md:inline-flex">
             {{ isAuthenticated ? t('home.goToDashboard') : t('home.getStarted') }}
           </router-link>
         </div>
       </nav>
+      <DeveloperResources :paused="paused" />
       <section id="features" class="gateway-features">
         <div class="gateway-width">
           <h2>{{ t('home.spec.title') }}</h2>
@@ -307,7 +315,11 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted } from 'vue'
+import { computed, onMounted, ref } from 'vue'
+import HomeScene from '@/components/portal/HomeScene.vue'
+import DeveloperResources from '@/components/portal/DeveloperResources.vue'
+import { gatewayRoot } from '@/components/portal/examples'
+import { useClipboard } from '@/composables/useClipboard'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore, useAppStore } from '@/stores'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
@@ -318,6 +330,8 @@ import { isDarkTheme, toggleTheme as toggleThemeState, initTheme } from '@/compo
 
 const { t } = useI18n()
 
+const paused = ref(false)
+const { copied, copyToClipboard } = useClipboard()
 const authStore = useAuthStore()
 const appStore = useAppStore()
 
@@ -367,6 +381,7 @@ type LineState = 'live' | 'warn' | 'broken' | 'idle'
 const apiBaseUrl = computed(
   () => appStore.cachedPublicSettings?.api_base_url || appStore.apiBaseUrl || '',
 )
+const endpoint = computed(() => gatewayRoot(apiBaseUrl.value) + '/v1')
 const siteVersion = computed(
   () => appStore.cachedPublicSettings?.version || appStore.siteVersion || '',
 )
@@ -482,7 +497,10 @@ onMounted(() => {
 .gateway-home section { scroll-margin-top: 4rem; }
 .gateway-hero {
   padding-block: clamp(4rem, 6vw, 7rem);
-  background: rgb(var(--gateway-navy)) url('/gateway/hero.webp') center / cover no-repeat;
+  position: relative;
+  isolation: isolate;
+  overflow: hidden;
+  padding-bottom: max(6rem, 7vw);
   color: rgb(var(--gateway-white));
   overflow-wrap: anywhere;
 }
@@ -519,9 +537,7 @@ onMounted(() => {
 @media (max-width: 767px) {
   .gateway-hero {
     padding: 3rem 0 10rem;
-    background-image: linear-gradient(to bottom, rgb(var(--gateway-navy)) 0% 53%, transparent 88%), url('/gateway/hero.webp');
-    background-position: center, right bottom;
-    background-size: cover, 115% auto;
+
   }
   .gateway-hero h1, .gateway-summary, .gateway-kicker { max-width: 100%; }
   .gateway-hero h1 { font-size: clamp(1.9rem, 8.6vw, 2.75rem); }

@@ -7,6 +7,13 @@
       </header>
       <div v-if="loading" class="flex items-center justify-center py-12"><LoadingSpinner /></div>
       <template v-else-if="stats && authStore.user">
+        <nav v-if="!authStore.isSimpleMode" class="panel flex flex-wrap items-center gap-4 p-4 text-sm" :aria-label="t('portal.steps')">
+          <strong>{{ t('portal.steps') }}</strong>
+          <RouterLink v-for="(step,i) in steps" :key="step.path" :to="step.path" class="flex items-center gap-2 font-medium text-signal hover:underline">
+            <span class="grid h-6 w-6 place-items-center rounded-full bg-signal/10">{{ step.done ? '✓' : i+1 }}</span>{{ t('portal.'+step.key) }}
+          </RouterLink>
+          <RouterLink class="ml-auto text-signal" to="/docs">{{ t('portal.guide') }} ↗</RouterLink>
+        </nav>
         <UserDashboardStats :stats="stats" :balance="authStore.user.balance" :frozen-balance="authStore.user.frozen_balance" :is-simple="authStore.isSimpleMode" :platform-quotas="platformQuotas" />
         <p v-if="quotaFailed" role="alert" class="text-sm text-danger-600">{{ t('dashboard.quotaFailed') }}</p>
       </template>
@@ -26,7 +33,7 @@
 
 <script setup lang="ts">
 import { useI18n } from 'vue-i18n'
-import { ref, watch, onMounted } from 'vue'
+import { computed, ref, watch, onMounted } from 'vue'
 import { useAuthStore } from '@/stores/auth'
 import { usageAPI, type UserDashboardStats as UserStatsType } from '@/api/usage'
 import AppLayout from '@/components/layout/AppLayout.vue'
@@ -41,6 +48,11 @@ import { formatDateLocalInput } from '@/utils/format'
 const { t } = useI18n()
 const authStore = useAuthStore()
 const stats = ref<UserStatsType | null>(null)
+const steps = computed(() => [
+  {key:'keys', path:'/keys', done:!!stats.value?.active_api_keys},
+  {key:'first', path:'/docs?chapter=api', done:!!stats.value?.total_requests},
+  {key:'check', path:'/usage', done:!!stats.value?.total_requests && localStorage.getItem('sub2.reviewed.'+authStore.user?.id)==='yes'}
+])
 const loading = ref(true)
 const platformQuotas = ref<PlatformQuotaItem[] | null>(null)
 const quotaFailed = ref(false)

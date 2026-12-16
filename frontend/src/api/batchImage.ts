@@ -134,6 +134,17 @@ function authHeaders(apiKey: string, extra?: HeadersInit): HeadersInit {
   }
 }
 
+export async function quoteBatchImage(apiKey: string, model: string, signal: AbortSignal): Promise<{price:number;hold:number}> {
+  const response = await fetch(buildGatewayUrl('/v1/images/batches/quote'), {
+    method: 'POST',
+    headers: authHeaders(apiKey, {'Content-Type':'application/json'}),
+    body: JSON.stringify({model}),
+    signal,
+  })
+  if (!response.ok) throw await parseBatchImageError(response)
+  return response.json()
+}
+
 export async function submitBatchImageJob(
   apiKey: string,
   payload: BatchImageSubmitRequest,
