@@ -35,6 +35,7 @@
         <RouterLink v-if="enabled" class="ml-auto hidden text-sm md:inline" to="/model-plaza">{{
           t('nav.modelPlaza')
         }}</RouterLink>
+        <ScenePicker />
         <LocaleSwitcher />
         <RouterLink class="btn btn-primary ml-auto md:ml-0" to="/dashboard">{{
           t('home.dashboard')
@@ -59,6 +60,7 @@
         >
       </nav>
       <article class="min-w-0">
+        <div v-if="scene!=='blue'" class="relative mb-5 overflow-hidden rounded-xl px-5 py-8"><HomeScene class="compact"/><strong class="relative text-white">{{t('portal.guide')}}</strong></div>
         <details class="mb-5 rounded-lg border border-rule p-3 md:hidden">
           <summary>{{ t('portal.guide') }} / {{ t('portal.toc') }}</summary>
           <RouterLink v-for="key in chapters" :key="key" :to="link(key)" class="block py-2">{{
@@ -153,6 +155,9 @@
   </div>
 </template>
 <script setup lang="ts">
+import HomeScene from '@/components/portal/HomeScene.vue'
+import { theme as scene } from '@/composables/useScene'
+import ScenePicker from '@/components/portal/ScenePicker.vue'
 import { computed, ref, watch, onMounted, onUnmounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'

@@ -15,6 +15,16 @@ const STORAGE_KEY = 'theme'
 const PAPER_LIGHT = '#fbf9f6'
 const PAPER_DARK = '#12100e'
 
+type Appearance = 'system'|'dark'|'light'
+export const appearance = ref<Appearance>('system')
+export function setAppearance(value: Appearance) {
+  if (value==='system') {
+    localStorage.removeItem(STORAGE_KEY)
+    appearance.value='system'
+    applyTheme(prefersDark(),false)
+  } else applyTheme(value==='dark')
+}
+
 export const isDarkTheme = ref(false)
 
 function prefersDark(): boolean {
@@ -36,6 +46,7 @@ export function applyTheme(dark: boolean, persist = true) {
   document.documentElement.classList.toggle('dark', dark)
   syncMeta(dark)
   if (persist) {
+    appearance.value=dark?'dark':'light'
     try {
       localStorage.setItem(STORAGE_KEY, dark ? 'dark' : 'light')
     } catch {
@@ -53,6 +64,7 @@ export function initTheme(): boolean {
   } catch {
     saved = null
   }
+  appearance.value=saved==='light'||saved==='dark'?saved:'system'
   const dark = saved === 'dark' || (saved !== 'light' && prefersDark())
   applyTheme(dark, false)
   return dark

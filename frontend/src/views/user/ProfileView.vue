@@ -22,6 +22,10 @@
    </dl>
    </div>
 
+   <section class="panel flex items-center justify-between px-4 py-2">
+     <ScenePicker expanded />
+     <span class="text-sm text-ink-soft">{{ t('portal.'+scene) }}</span>
+   </section>
    <ProfileInfoCard
    :user="user"
    :linuxdo-enabled="linuxdoOAuthEnabled"
@@ -68,6 +72,8 @@
 </template>
 
 <script setup lang="ts">
+import { theme as scene } from '@/composables/useScene'
+import ScenePicker from '@/components/portal/ScenePicker.vue'
 import { computed, onMounted, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Icon } from '@/components/icons'

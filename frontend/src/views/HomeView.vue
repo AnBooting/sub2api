@@ -139,7 +139,8 @@
 
     <main class="min-w-0 flex-1">
       <section class="gateway-hero">
-        <HomeScene v-model:paused="paused" />
+        <HomeScene />
+        <ScenePicker home />
         <div class="gateway-width">
           <p class="gateway-kicker">{{ siteSubtitle }}</p>
           <h1>{{ t('home.heroSubtitle') }}</h1>
@@ -315,7 +316,9 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted } from 'vue'
+import ScenePicker from '@/components/portal/ScenePicker.vue'
+import { paused } from '@/composables/useScene'
 import HomeScene from '@/components/portal/HomeScene.vue'
 import DeveloperResources from '@/components/portal/DeveloperResources.vue'
 import { gatewayRoot } from '@/components/portal/examples'
@@ -330,7 +333,6 @@ import { isDarkTheme, toggleTheme as toggleThemeState, initTheme } from '@/compo
 
 const { t } = useI18n()
 
-const paused = ref(false)
 const { copied, copyToClipboard } = useClipboard()
 const authStore = useAuthStore()
 const appStore = useAppStore()

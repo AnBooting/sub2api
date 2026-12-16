@@ -1,0 +1,1 @@
+Targeted ESLint passed on all changed Vue and TypeScript files.

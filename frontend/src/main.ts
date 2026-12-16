@@ -5,6 +5,7 @@ import router from './router'
 import i18n, { initI18n } from './i18n'
 import { useAppStore } from '@/stores/app'
 import { updateFavicon } from '@/utils/branding'
+import { initScene } from '@/composables/useScene'
 import { initTheme, watchSystemTheme } from '@/composables/useTheme'
 import './style.css'
 
@@ -13,6 +14,7 @@ async function bootstrap() {
   // 输入控件字号已统一 ≥16px（见 style.css 的 .input），不再需要冻结 maximum-scale，
   // 用户仍可双指放大 —— 这是可访问性要求。
   initTheme()
+  initScene()
   watchSystemTheme()
 
   const app = createApp(App)

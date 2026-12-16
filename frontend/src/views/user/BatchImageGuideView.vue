@@ -1,6 +1,6 @@
 <template>
   <AppLayout>
-    <CreativeCanvas v-if="canvas" ref="board" :api-key="canvasKey?.key || ''" :model="canvasModel" :limit="batchMode ? selectedModelReferenceLimit : 1"
+    <CreativeCanvas v-if="canvas" ref="board" :key-id="canvasKey?.id || 0" :api-key="canvasKey?.key || ''" :model="canvasModel" :limit="batchMode ? selectedModelReferenceLimit : directReferenceLimit"
       :platform="canvasKey?.group?.platform || ''" :batch="batchMode" :pricing="directChoice" :busy="submitting" @generate="generate">
       <div v-if="geminiApiKeys.length" class="flex gap-2">
         <button class="btn" :class="!batchMode ? 'btn-primary':'btn-secondary'" :disabled="submitting" @click="batchMode=false">{{ t('portal.direct') }}</button>
@@ -1004,6 +1004,7 @@ const directModel = ref('')
 const directKeys = computed(() => apiKeys.value.filter(k => k.status === 'active' && k.group?.allow_image_generation && ['gemini','openai'].includes(k.group.platform)))
 const directKey = computed(() => directKeys.value.find(k => k.id === directKeyId.value))
 const directModels = computed(() => models.value.filter(m => m.group.id === directKey.value?.group?.id && m.model.pricing?.billing_mode === 'image'))
+const directReferenceLimit = computed(() => directKey.value?.group?.platform === 'openai' ? 1 : referenceImageLimitForModel(directModel.value) || 1)
 const directChoice = computed(() => directModels.value.find(m => m.model.name === directModel.value))
 const canvasKey = computed(() => batchMode.value ? selectedApiKey.value : directKey.value)
 const canvasModel = computed(() => batchMode.value ? form.model : directModel.value)
@@ -1704,7 +1705,7 @@ async function importImage(item: BatchImageDetailItem) {
   try {
     const blob = await getBatchImageItemContent(key.key, item.batch_id, item.custom_id)
     const data = await readFileAsBase64(blob)
-    board.value!.add('data:' + blob.type + ';base64,' + data, item.prompt_preview || '')
+    await board.value!.add('data:' + blob.type + ';base64,' + data, item.prompt_preview || '')
     closeDetail()
     window.scrollTo({top:0})
   } catch (error) {

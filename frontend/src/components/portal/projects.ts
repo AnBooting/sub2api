@@ -1,5 +1,12 @@
 import type { BatchImageReferenceImage } from '@/api/batchImage'
 
+export type ImageSettings = {
+  keyId: number
+  model: string
+  size: '1K' | '2K' | '4K'
+  ratio: string
+}
+
 export type Shot = {
   localId: string
   custom_id: string
@@ -11,6 +18,7 @@ export type Shot = {
   duration: number
   picture?: string
   outputs?: string[]
+  run?: ImageSettings & { prompt: string; references: string[]; completed: number; failure?: string }
 }
 
 export interface Project {

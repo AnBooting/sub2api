@@ -1,13 +1,20 @@
-# 首页、用户指引与创作画布 · 2026-12-16
+# Canvas image workflow and site themes · December 16, 2026
 
-目标分支 develop（68e09cf1）。本次提交依赖 #28 的 4f2b85b，单独审阅本次提交即可看到新增内容。范围为测试站与 GitHub PR，不合并、不更改业务配置。
+## Changes
 
-## 本地验证
+- Split canvas image generation, storyboard canvas and project gallery into separate views. The image view shows a large preview and keeps the generate action above the mobile navigation.
+- Generation is idempotent per saved prompt, references, model, key, size and aspect ratio. Completed outputs remain recorded; retries only submit the remaining count. Blank shots do not block other shots. Failed shots are reported while later selected shots continue.
+- Generated images can be opened full size, downloaded, used as a shot cover, or explicitly added as a reference to a new or current shot. Gemini references and OpenAI edits send the selected reference pixels. Image size and aspect ratio options follow the gateway's supported size tiers.
+- The scene theme, pause state, and optional local-time preview are shared across the home page, login, docs, model plaza, profile, dashboard and application shell. Original blue is unchanged by default; theme accents are opt-in. Light, dark and system appearance persist site-wide.
 
-- Go 1.27.3：`go test -tags=unit ./...` 通过。批量报价测试覆盖无任务、无冻结、无上游提交，三张图片的金额与实际提交计算一致；缺价和未启用的分组均拒绝。
-- 别名回归：修复前 `TestBatchImageCanvasQuote` 期望上游收到 gemini-3-pro-image，实际为 nano-banana-pro；修复后通过，用户记录保留原名。
-- pnpm 9.15.9：`run test:run` 442 文件、3532 项通过；`run build` 含双语键校验、vue-tsc 和 Vite 构建，通过。生成请求测试覆盖 Gemini 参考图、OpenAI 普通与编辑请求，及 HTTP 错误显示。
-- Chrome 桌面 1440px、手机 390px：主题与时间、搜索 429、模型示例和语言切换、访客登录跳转、参考图与 2K 报价、生成结果、分镜排序/播放、保存和恢复、批量预计费用通过，无页面异常和横向溢出。浏览器本地使用模拟账户、报价和生成响应。
-- 本机没有 PowerShell，未运行完整 PowerShell 门禁及数据库集成套件。未进行真实付费生图。项目保存在当前用户的浏览器内，分镜播放不生成视频。
+## Verification
 
-回滚：切回发布前应用镜像与配置。本次无数据库迁移。
+- Added regression tests for persisted image progress, blank shots, regenerated input changes, reference forwarding to both protocols and image aspect ratios.
+- pnpm run build: i18n key checks, Vue typecheck and production build passed.
+- pnpm run test:run: 442 files, 3,534 tests passed.
+- Targeted ESLint across changed Vue and TypeScript files passed.
+- go test -tags=unit ./... passed. No backend behavior changed.
+- Chrome smoke with mocked API and image responses passed at 390×844 and 1440×844. Verified theme and manual clock persist across routes; light/dark selection crosses pages; no horizontal overflow or page errors; image A succeeds, B returns HTTP 503, retry sends only B, and the generated B image is sent as a single explicit reference for C. The retry quote reflects one image. Screenshots are attached.
+- No real image was generated and no balance was charged. No database, group permission, or pricing configuration was changed. PowerShell and database integration checks were unavailable.
+
+The billing and monitoring observations attached during this work are separate from the canvas/theme changes and were not used to alter charging or monitoring logic.

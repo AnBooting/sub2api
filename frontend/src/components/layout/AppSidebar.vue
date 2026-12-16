@@ -160,6 +160,7 @@
 
     <!-- 底部：图纸工具 -->
     <div class="mt-auto border-t border-rule p-2">
+      <ScenePicker :expanded="!sidebarCollapsed" />
       <button
         type="button"
         class="sidebar-link mb-0.5 w-full"
@@ -225,6 +226,7 @@
 </template>
 
 <script setup lang="ts">
+import ScenePicker from '@/components/portal/ScenePicker.vue'
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
