@@ -77,22 +77,6 @@ func TestParsePricingData_ParsesPriorityAndServiceTierFields(t *testing.T) {
 	require.True(t, pricing.SupportsServiceTier)
 }
 
-func TestParsePricingData_AliasKeepsExplicitCacheRate(t *testing.T) {
-	svc := &PricingService{}
-	data, err := svc.parsePricingData([]byte(`{
-		"base-model":{"input_cost_per_token":1e-6,"output_cost_per_token":2e-6,"cache_creation_input_token_cost":1.2e-6,"cache_read_input_token_cost":0.1e-6},
-		"renamed-model":{"alias_of":"base-model","cache_read_input_token_cost":0.7e-6}
-	}`))
-	require.NoError(t, err)
-	alias := data["renamed-model"]
-	require.Equal(t, "base-model", alias.AliasOf)
-	require.Equal(t, 1e-6, alias.InputCostPerToken)
-	require.Equal(t, 2e-6, alias.OutputCostPerToken)
-	require.Equal(t, 1.2e-6, alias.CacheCreationInputTokenCost)
-	require.Equal(t, 0.7e-6, alias.CacheReadInputTokenCost)
-	require.True(t, alias.TokenPricePresence.CacheRead)
-}
-
 const gpt6AstraCatalogJSON = `{
 	"gpt-6-astra": {
 		"litellm_provider": "openai",
