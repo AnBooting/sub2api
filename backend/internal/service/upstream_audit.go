@@ -56,7 +56,7 @@ SELECT p.total,p.id,p.name,p.platform,p.rate_multiplier,COALESCE(p.members,'[]')
          'sale_rate',u.rate_multiplier,'charged',u.actual_cost,'at',u.created_at) ORDER BY u.created_at DESC,u.id DESC)
         FROM (SELECT id,upstream_request_id,upstream_model,model,served_group_id,group_id,
                      account_stats_cost,total_cost,account_rate_multiplier,rate_multiplier,actual_cost,created_at
-              FROM usage_logs WHERE account_id=p.id AND billing_type=0 AND billing_mode='token'
+              FROM usage_logs WHERE account_id=p.id AND billing_type=0 AND billing_mode='token' AND actual_cost>0
               ORDER BY created_at DESC,id DESC LIMIT 50) u
         LEFT JOIN groups g ON g.id=COALESCE(u.served_group_id,u.group_id)), '[]')
 FROM page p

@@ -555,6 +555,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		usageLog.CacheReadCost = cost.CacheReadCost
 		usageLog.TotalCost = cost.TotalCost
 		usageLog.ActualCost = cost.ActualCost
+		if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
+			usageLog.ActualCost = 0
+		}
 		usageLog.LongContextBillingApplied = cost.LongContextBillingApplied
 	}
 	if result.hasFrozenVideoQuote() && result.FrozenVideoMultiplier != nil {

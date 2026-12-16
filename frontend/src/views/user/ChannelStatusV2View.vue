@@ -208,7 +208,7 @@
    >
    <MetricCell
    :label="t('channelMonitorV2.metrics.successRate')"
-   :value="formatPercent(1 - snapshot.metrics.error_rate)"
+   :value="formatSuccessRate(snapshot.metrics.has_samples, snapshot.metrics.success_rate)"
    :detail="t('channelMonitorV2.metrics.errorRateValue', { value: formatPercent(snapshot.metrics.error_rate) })"
    :state="snapshot.health.error_rate"
    />
@@ -334,7 +334,7 @@
    </div>
    </td>
    <td>
-   <span class="block">{{ formatPercent(1 - row.metrics.error_rate) }}</span>
+   <span class="block">{{ formatSuccessRate(row.metrics.has_samples, row.metrics.success_rate) }}</span>
    <small class="text-xs text-ink-faint">{{ t('channelMonitorV2.metrics.errorRateValue', { value: formatPercent(row.metrics.error_rate) }) }}</small>
    </td>
    <td>
@@ -433,7 +433,7 @@
    </strong>
    </td>
    <td>
-   <span class="block">{{ formatPercent(1 - row.metrics.error_rate) }}</span>
+   <span class="block">{{ formatSuccessRate(row.metrics.has_samples, row.metrics.success_rate) }}</span>
    <small class="text-xs text-ink-faint">{{ t('channelMonitorV2.metrics.errorRateValue', { value: formatPercent(row.metrics.error_rate) }) }}</small>
    </td>
    <td>
@@ -872,6 +872,9 @@ function exactTps(tpm: number | null | undefined) {
 }
 function formatPercent(value: number) {
   return formatMonitorPercent(value)
+}
+function formatSuccessRate(hasSamples: boolean, successRate: number) {
+  return hasSamples ? formatPercent(successRate) : '—'
 }
 function formatMs(value: number | null) {
   return formatMonitorMs(value)

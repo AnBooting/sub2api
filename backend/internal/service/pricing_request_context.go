@@ -147,7 +147,7 @@ func (p *LockedRequestPricing) Period() DeepSeekPricingPeriod {
 	if p == nil || p.request == nil {
 		return DeepSeekPricingPeriod{}
 	}
-	if !isDeepSeekModel(p.scope.BillingModel) {
+	if p.resolved == nil || !p.resolved.deepseekModel {
 		return DeepSeekPricingPeriod{}
 	}
 	if p.resolved.deepseekCalendar == nil {

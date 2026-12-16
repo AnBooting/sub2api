@@ -870,6 +870,7 @@ func (s *PricingService) parsePricingData(body []byte) (map[string]*LiteLLMModel
 
 	result := make(map[string]*LiteLLMModelPricing)
 	aliases := make(map[string]string)
+	aliasEntries := make(map[string]LiteLLMRawEntry)
 	skipped := 0
 	var orphanCacheTiers, lopsidedLadders []string
 
@@ -885,22 +886,31 @@ func (s *PricingService) parsePricingData(body []byte) (map[string]*LiteLLMModel
 			skipped++
 			continue
 		}
+		if entry.AliasOf != "" {
+			aliases[modelName] = entry.AliasOf
+			aliasEntries[modelName] = entry
+		}
 
-		// 仅展开没有独立价格的别名，保留 override_file 显式指定的价格。
-		if entry.InputCostPerToken == nil && entry.OutputCostPerToken == nil && entry.OutputCostPerImage == nil && entry.OutputCostPerImageToken == nil && entry.InputCostPerImageToken == nil {
-			if entry.AliasOf != "" {
-				aliases[modelName] = entry.AliasOf
-			}
+		// 仅展开没有独立价格字段的别名。缓存价格也是独立报价：即使
+		// input/output 缺失，也必须保留其缺价状态，让请求校验 fail closed。
+		hasExplicitPrice := entry.InputCostPerToken != nil || entry.InputCostPerTokenPriority != nil ||
+			entry.OutputCostPerToken != nil || entry.OutputCostPerTokenPriority != nil ||
+			entry.CacheCreationInputTokenCost != nil || entry.CacheCreationInputTokenCostPriority != nil || entry.CacheCreationInputTokenCostAbove1hr != nil ||
+			entry.CacheReadInputTokenCost != nil || entry.CacheReadInputTokenCostPriority != nil ||
+			entry.OutputCostPerImage != nil || entry.OutputCostPerImageToken != nil || entry.InputCostPerImageToken != nil ||
+			entry.CacheReadInputImageTokenCost != nil || entry.CacheStorageCostPerTokenPerHour != nil
+		if !hasExplicitPrice {
 			continue
 		}
 
 		pricing := &LiteLLMModelPricing{
+			AliasOf:               entry.AliasOf,
 			TokenPricePresence:    TokenPricePresence{Known: true, Input: entry.InputCostPerToken != nil, Output: entry.OutputCostPerToken != nil, CacheRead: entry.CacheReadInputTokenCost != nil, CacheWrite: entry.CacheCreationInputTokenCost != nil},
 			LiteLLMProvider:       entry.LiteLLMProvider,
 			Mode:                  entry.Mode,
 			SupportsPromptCaching: entry.SupportsPromptCaching,
 			SupportsServiceTier:   entry.SupportsServiceTier,
-			TokenPricingAbsent:    entry.InputCostPerToken == nil && entry.OutputCostPerToken == nil,
+			TokenPricingAbsent:    entry.InputCostPerToken == nil && entry.OutputCostPerToken == nil && entry.CacheReadInputTokenCost == nil && entry.CacheCreationInputTokenCost == nil,
 		}
 
 		if presence := entry.TokenPricePresence; presence != nil && presence.Known {
@@ -981,24 +991,33 @@ func (s *PricingService) parsePricingData(body []byte) (map[string]*LiteLLMModel
 
 	// Resolve only explicit catalog links. Reject a broken update rather than
 	// allowing a dangling alias to pick up an unrelated family price.
-	for alias := range aliases {
-		target := alias
-		var path []string
-		for result[target] == nil {
-			next, ok := aliases[target]
-			if !ok {
-				return nil, fmt.Errorf("invalid pricing alias %q: missing or cyclic target %q", alias, target)
+	for alias, firstTarget := range aliases {
+		target := firstTarget
+		path := []string{alias}
+		seen := map[string]bool{alias: true}
+		for {
+			if seen[target] {
+				return nil, fmt.Errorf("invalid pricing alias %q: cyclic target %q", alias, target)
 			}
+			seen[target] = true
 			path = append(path, target)
-			delete(aliases, target)
+			next, isAlias := aliases[target]
+			if !isAlias {
+				if result[target] == nil {
+					return nil, fmt.Errorf("invalid pricing alias %q: missing target %q", alias, target)
+				}
+				break
+			}
 			target = next
 		}
 		price := *result[target]
-		if price.AliasOf == "" {
+		for i := len(path) - 2; i >= 0; i-- {
+			name := path[i]
+			entry := aliasEntries[name]
+			mergeAliasPricingEntry(&price, entry)
 			price.AliasOf = target
-		}
-		for _, name := range path {
-			result[name] = &price
+			clone := price
+			result[name] = &clone
 		}
 	}
 
@@ -1013,6 +1032,81 @@ func (s *PricingService) parsePricingData(body []byte) (map[string]*LiteLLMModel
 	}
 
 	return result, nil
+}
+
+func mergeAliasPricingEntry(price *LiteLLMModelPricing, entry LiteLLMRawEntry) {
+	if entry.InputCostPerToken != nil {
+		price.InputCostPerToken = *entry.InputCostPerToken
+		price.TokenPricePresence.Input = true
+	}
+	if entry.InputCostPerTokenPriority != nil {
+		price.InputCostPerTokenPriority = *entry.InputCostPerTokenPriority
+	}
+	if entry.OutputCostPerToken != nil {
+		price.OutputCostPerToken = *entry.OutputCostPerToken
+		price.TokenPricePresence.Output = true
+	}
+	if entry.OutputCostPerTokenPriority != nil {
+		price.OutputCostPerTokenPriority = *entry.OutputCostPerTokenPriority
+	}
+	if entry.CacheCreationInputTokenCost != nil {
+		price.CacheCreationInputTokenCost = *entry.CacheCreationInputTokenCost
+		price.CacheCreationInputTokenCostExplicit = true
+		price.TokenPricePresence.CacheWrite = true
+	}
+	if entry.CacheCreationInputTokenCostPriority != nil {
+		price.CacheCreationInputTokenCostPriority = *entry.CacheCreationInputTokenCostPriority
+	}
+	if entry.CacheCreationInputTokenCostAbove1hr != nil {
+		price.CacheCreationInputTokenCostAbove1hr = *entry.CacheCreationInputTokenCostAbove1hr
+	}
+	if entry.CacheReadInputTokenCost != nil {
+		price.CacheReadInputTokenCost = *entry.CacheReadInputTokenCost
+		price.TokenPricePresence.CacheRead = true
+	}
+	if entry.CacheReadInputTokenCostPriority != nil {
+		price.CacheReadInputTokenCostPriority = *entry.CacheReadInputTokenCostPriority
+	}
+	if entry.LongContextInputTokenThreshold != nil {
+		price.LongContextInputTokenThreshold = *entry.LongContextInputTokenThreshold
+	}
+	if entry.LongContextInputCostMultiplier != nil {
+		price.LongContextInputCostMultiplier = *entry.LongContextInputCostMultiplier
+	}
+	if entry.LongContextOutputCostMultiplier != nil {
+		price.LongContextOutputCostMultiplier = *entry.LongContextOutputCostMultiplier
+	}
+	if entry.OutputCostPerImage != nil {
+		price.OutputCostPerImage = *entry.OutputCostPerImage
+	}
+	if entry.OutputCostPerImageToken != nil {
+		price.OutputCostPerImageToken = *entry.OutputCostPerImageToken
+	}
+	if entry.InputCostPerImageToken != nil {
+		price.InputCostPerImageToken = *entry.InputCostPerImageToken
+	}
+	if entry.CacheReadInputImageTokenCost != nil {
+		price.CacheReadInputImageTokenCost = *entry.CacheReadInputImageTokenCost
+	}
+	if entry.CacheStorageCostPerTokenPerHour != nil {
+		price.CacheStorageCostPerTokenPerHour = *entry.CacheStorageCostPerTokenPerHour
+	}
+	if entry.LiteLLMProvider != "" {
+		price.LiteLLMProvider = entry.LiteLLMProvider
+	}
+	if entry.Mode != "" {
+		price.Mode = entry.Mode
+	}
+	price.SupportsPromptCaching = price.SupportsPromptCaching || entry.SupportsPromptCaching
+	price.SupportsServiceTier = price.SupportsServiceTier || entry.SupportsServiceTier
+	if presence := entry.TokenPricePresence; presence != nil && presence.Known {
+		price.TokenPricePresence.Input = price.TokenPricePresence.Input && presence.Input
+		price.TokenPricePresence.Output = price.TokenPricePresence.Output && presence.Output
+		price.TokenPricePresence.CacheRead = price.TokenPricePresence.CacheRead && presence.CacheRead
+		price.TokenPricePresence.CacheWrite = price.TokenPricePresence.CacheWrite && presence.CacheWrite
+	}
+	price.TokenPricingAbsent = price.InputCostPerToken == 0 && price.OutputCostPerToken == 0 &&
+		!price.TokenPricePresence.Input && !price.TokenPricePresence.Output
 }
 
 // deriveLongContextFromAboveTierFields 把 LiteLLM 目录的 *_above_XXXk_tokens 绝对价字段
@@ -1481,6 +1575,15 @@ func (s *PricingService) GetModelPricing(modelName string) *LiteLLMModelPricing 
 	}
 
 	return nil
+}
+
+// canonicalPricingModelName resolves an explicit catalog alias for family-wide
+// pricing rules such as DeepSeek peak periods. It does not guess from a name.
+func (s *PricingService) canonicalPricingModelName(modelName string) string {
+	if pricing := s.GetModelPricing(modelName); pricing != nil && pricing.AliasOf != "" {
+		return pricing.AliasOf
+	}
+	return modelName
 }
 
 // lookupIdentifiedModelPricingLocked 只做"确定性识别"的三步查找：精确键、已知拼写

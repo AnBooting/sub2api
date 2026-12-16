@@ -85,7 +85,7 @@ const current = computed(() => props.rows.find(row => keyOf(row) === selection.v
 watch(current, row => { selection.value = row ? keyOf(row) : '' }, { immediate: true })
 const selected = ref('successRate')
 const metrics = computed(() => [
-  { key: 'successRate', value: (m: MonitorMetric) => Number(((1 - m.error_rate) * 100).toFixed(2)), color: 0 },
+  { key: 'successRate', value: (m: MonitorMetric) => m.has_samples ? Number((m.success_rate * 100).toFixed(2)) : null, color: 0 },
   { key: 'ttftP50', value: (m: MonitorMetric) => m.ttft.p50_ms, color: 0 },
   { key: 'cacheRate', value: cacheHitPercent, color: 2 },
   { key: 'outputSpeed', value: (m: MonitorMetric) => m.output_tps, color: 1 },
