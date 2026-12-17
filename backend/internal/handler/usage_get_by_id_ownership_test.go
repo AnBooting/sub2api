@@ -31,7 +31,7 @@ func (r *usageByIDRepo) GetByID(_ context.Context, id int64) (*service.UsageLog,
 func newUsageByIDRouter(records map[int64]*service.UsageLog, viewerID int64) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	usageSvc := service.NewUsageService(&usageByIDRepo{records: records}, nil, nil, nil)
-	handler := NewUsageHandler(usageSvc, nil, nil, nil)
+	handler := NewUsageHandler(usageSvc, nil, nil, nil, nil)
 	router := gin.New()
 	router.Use(func(c *gin.Context) {
 		c.Set(string(middleware2.ContextKeyUser), middleware2.AuthSubject{UserID: viewerID})

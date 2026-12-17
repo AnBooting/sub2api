@@ -1,10 +1,13 @@
 <template>
   <aside
+    id="portal-sidebar"
+    ref="sidebarRef"
     class="sidebar"
-    :class="[
-      sidebarCollapsed ? 'lg:w-[76px]' : 'lg:w-60',
-      mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
-    ]"
+    :role="drawerOpen ? 'dialog' : undefined"
+    :aria-modal="drawerOpen || undefined"
+    :aria-label="t('nav.navigation')"
+    @keydown.esc="closeMobile"
+    :class="mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'"
     :aria-hidden="sidebarVisibleToAssistiveTech ? undefined : true"
     :inert="sidebarVisibleToAssistiveTech ? undefined : true"
   >
@@ -22,10 +25,12 @@
         class="sidebar-brand"
         :class="{ 'sidebar-brand-collapsed': sidebarCollapsed }"
         :aria-hidden="sidebarCollapsed ? 'true' : 'false'"
+        :inert="sidebarCollapsed || undefined"
       >
         <router-link
           :to="homePath"
-          class="sidebar-brand-title text-[0.9375rem] font-semibold text-ink"
+          class="sidebar-brand-title text-[0.9375rem] font-semibold text-on-signal"
+          :title="siteName"
           @click="handleMenuItemClick(homePath)"
         >
           {{ siteName }}
@@ -35,7 +40,8 @@
       <!-- 移动端抽屉关闭 -->
       <button
         type="button"
-        class="btn btn-ghost btn-icon ml-auto lg:hidden"
+        ref="drawerCloseRef"
+        class="btn btn-icon ml-auto shrink-0 text-on-signal hover:bg-black/10 lg:hidden"
         :aria-label="t('common.close')"
         @click="closeMobile"
       >
@@ -92,7 +98,7 @@
             </template>
             <router-link
               v-else
-              :to="item.path"
+              :to="{ path: item.path, query: item.query }"
               class="sidebar-link mb-0.5"
               :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
               :title="sidebarCollapsed ? item.label : undefined"
@@ -124,7 +130,7 @@
           <router-link
             v-for="item in personalNavItems"
             :key="item.path"
-            :to="item.path"
+            :to="{ path: item.path, query: item.query }"
             class="sidebar-link mb-0.5"
             :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
             :title="sidebarCollapsed ? item.label : undefined"
@@ -143,7 +149,7 @@
           <router-link
             v-for="item in userNavItems"
             :key="item.path"
-            :to="item.path"
+            :to="{ path: item.path, query: item.query }"
             class="sidebar-link mb-0.5"
             :class="{ 'sidebar-link-active': isActive(item.path), 'sidebar-link-collapsed': sidebarCollapsed }"
             :title="sidebarCollapsed ? item.label : undefined"
@@ -192,27 +198,29 @@
   <transition name="dock-fade">
     <div
       v-if="mobileOpen"
-      class="fixed inset-0 z-30 bg-black/50 lg:hidden"
+      class="fixed inset-0 z-[35] bg-black/50 lg:hidden"
       @click="closeMobile"
     ></div>
   </transition>
 
   <!-- 移动端底部工具坞：桌面侧栏的同一组端口，只是换成横向编排 -->
-  <nav class="mobile-dock lg:hidden" :aria-label="t('nav.navigation')">
+  <nav class="mobile-dock lg:hidden" :inert="drawerOpen || undefined" :aria-label="t('nav.navigation')">
     <router-link
       v-for="entry in dockItems"
       :key="entry.path"
-      :to="entry.path"
-      class="mobile-dock-item"
+      :to="{ path: entry.path, query: entry.query }"
+      class="mobile-dock-item min-w-0"
       :class="{ 'mobile-dock-item-active': isActive(entry.path) }"
       @click="handleMenuItemClick(entry.path)"
     >
       <component :is="entry.icon" class="h-5 w-5" />
-      <span class="max-w-[4.5rem] truncate">{{ entry.label }}</span>
+      <span class="max-w-full truncate px-1">{{ entry.label }}</span>
     </router-link>
     <button
       type="button"
       class="mobile-dock-item"
+      aria-controls="portal-sidebar"
+      :aria-expanded="drawerOpen"
       :aria-label="t('common.toggleMenu')"
       @click="openMobileDrawer"
     >
@@ -220,6 +228,8 @@
       <span class="max-w-[4.5rem] truncate">{{ t('nav.more') }}</span>
     </button>
   </nav>
+
+  <slot :groups="serviceGroups" :shortcuts="shortcuts" :drawerOpen="drawerOpen" />
 </template>
 
 <script setup lang="ts">
@@ -235,10 +245,13 @@ import { FeatureFlags, makeSidebarFlag } from '@/utils/featureFlags'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 import { useBatchImageAccess } from '@/composables/useBatchImageAccess'
 import { isDarkTheme, toggleTheme as toggleThemeState } from '@/composables/useTheme'
+import { useFocusTrap } from '@/composables/useFocusTrap'
 
 interface NavItem {
   path: string
+  query?: Record<string, string>
   label: string
+  searchAlias?: string
   icon: unknown
   iconSvg?: string
   hideInSimpleMode?: boolean
@@ -282,7 +295,6 @@ const onboardingStore = useOnboardingStore()
 const adminSettingsStore = useAdminSettingsStore()
 const { canUseBatchImage, refreshBatchImageAccess } = useBatchImageAccess()
 
-const sidebarCollapsed = computed(() => appStore.sidebarCollapsed)
 const mobileOpen = computed(() => appStore.mobileOpen)
 
 /**
@@ -293,7 +305,27 @@ const isDesktopViewport = ref(false)
 let desktopQuery: MediaQueryList | null = null
 const syncDesktopViewport = (event?: MediaQueryListEvent) => {
   isDesktopViewport.value = event ? event.matches : Boolean(desktopQuery?.matches)
+  if (isDesktopViewport.value && mobileOpen.value) closeMobile()
 }
+
+// 收起是桌面偏好；抽屉始终展示完整标签与可展开的子菜单。
+const sidebarCollapsed = computed(() => isDesktopViewport.value && appStore.sidebarCollapsed)
+const drawerOpen = computed(() => !isDesktopViewport.value && mobileOpen.value)
+const sidebarRef = ref<HTMLElement | null>(null)
+const drawerCloseRef = ref<HTMLButtonElement | null>(null)
+let drawerOpener: HTMLElement | null = null
+useFocusTrap({ container: () => sidebarRef.value, isActive: () => drawerOpen.value })
+watch(drawerOpen, async open => {
+  if (open) {
+    drawerOpener = document.activeElement as HTMLElement | null
+    await nextTick()
+    drawerCloseRef.value?.focus()
+  } else {
+    await nextTick()
+    drawerOpener?.focus()
+    drawerOpener = null
+  }
+})
 
 const sidebarVisibleToAssistiveTech = computed(() => isDesktopViewport.value || mobileOpen.value)
 const isAdmin = computed(() => authStore.isAdmin)
@@ -530,6 +562,10 @@ const PluginIcon = {
   render: () => h(Icon, { name: 'cube' })
 }
 
+const MCPIcon = {
+  render: () => h(Icon, { name: 'mcp' })
+}
+
 const BellIcon = {
   render: () =>
     h(
@@ -735,6 +771,8 @@ const HelpIcon = {
     )
 }
 
+const MediaCanvasIcon = { render: () => h(Icon, { name: 'sparkles' }) }
+
 const VideoTasksIcon = {
   render: () =>
     h(
@@ -787,6 +825,7 @@ const purchaseNavLabel = computed(() => {
 const flagAffiliate = makeSidebarFlag(FeatureFlags.affiliate)
 const flagRiskControl = makeSidebarFlag(FeatureFlags.riskControl)
 const flagPluginManagement = makeSidebarFlag(FeatureFlags.pluginManagement)
+const flagMCP = makeSidebarFlag(FeatureFlags.mcp)
 const flagOpsMonitoring = () => adminSettingsStore.opsMonitoringEnabled
 const flagAdminPayment = () => adminSettingsStore.paymentEnabled
 const flagBatchImageAccess = () => canUseBatchImage.value
@@ -808,7 +847,7 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
     { path: '/usage', label: t('nav.usage'), icon: ChartIcon, hideInSimpleMode: true },
     { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
-    { path: '/model-plaza', label: t('nav.priceCard'), icon: PriceTagIcon, hideInSimpleMode: true, featureFlag: flagModelPlaza },
+    { path: '/model-plaza', label: t('nav.priceCard'), searchAlias: t('nav.modelPlaza'), icon: PriceTagIcon, query: { embedded: '1' }, hideInSimpleMode: true, featureFlag: flagModelPlaza },
     { path: '/monitor', label: t('nav.channelStatus'), icon: SignalIcon, featureFlag: flagChannelMonitor },
     { path: '/subscriptions', label: t('nav.mySubscriptions'), icon: CreditCardIcon, hideInSimpleMode: true, featureFlag: flagSubscription },
     { path: '/purchase', label: purchaseNavLabel.value, icon: RechargeSubscriptionIcon, hideInSimpleMode: true, featureFlag: flagPayment },
@@ -816,9 +855,11 @@ function buildSelfNavItems(withDashboard: boolean): NavItem[] {
     { path: '/orders', label: t('nav.myOrders'), icon: OrderListIcon, hideInSimpleMode: true, featureFlag: flagPayment },
     { path: '/redeem', label: t('nav.redeem'), icon: GiftIcon, hideInSimpleMode: true },
     { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
+    { path: '/media-canvas', label: t('mediaCanvas.title'), icon: MediaCanvasIcon, hideInSimpleMode: true },
     { path: '/video-tasks', label: t('videoTasks.title'), icon: VideoTasksIcon, hideInSimpleMode: true },
     { path: '/help', label: t('nav.help'), icon: HelpIcon },
     { path: '/profile', label: t('nav.profile'), icon: UserIcon },
+    { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },
     ...customMenuItemsForUser.value.map((item): NavItem => ({
       path: `/custom/${item.id}`,
       label: item.label,
@@ -931,6 +972,7 @@ const adminNavItems = computed((): NavItem[] => {
   if (authStore.isSimpleMode) {
     const filtered = visible.filter(item => !item.hideInSimpleMode)
     filtered.push({ path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon })
+    if (flagMCP()) filtered.push({ path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon })
     filtered.push({ path: '/admin/settings', label: t('nav.settings'), icon: CogIcon })
     for (const cm of customMenuItemsForAdmin.value) {
       filtered.push({ path: `/custom/${cm.id}`, label: cm.label, icon: null, iconSvg: cm.icon_svg })
@@ -953,33 +995,37 @@ function openMobileDrawer() {
   appStore.setMobileOpen(true)
 }
 
-/**
- * 移动端底部工具坞：桌面侧栏那组端口的横向编排。
- * 取「最常用的 4 个入口」，其余一律走"更多"打开抽屉 ——
- * 手机上不是把侧栏压扁，而是换一种编排方式呈现同一张图。
- */
-const DOCK_PATHS: Array<{ path: string; labelKey: string; icon: unknown }> = [
-  { path: '/dashboard', labelKey: 'nav.dashboard', icon: DashboardIcon },
-  { path: '/keys', labelKey: 'nav.apiKeys', icon: KeyIcon },
-  { path: '/usage', labelKey: 'nav.usage', icon: ChartIcon },
-  { path: '/profile', labelKey: 'nav.profile', icon: UserIcon }
-]
-
-const ADMIN_DOCK_PATHS: Array<{ path: string; labelKey: string; icon: unknown }> = [
-  { path: '/admin/dashboard', labelKey: 'nav.dashboard', icon: DashboardIcon },
-  { path: '/admin/accounts', labelKey: 'nav.accounts', icon: GlobeIcon },
-  { path: '/admin/groups', labelKey: 'nav.groups', icon: FolderIcon },
-  { path: '/admin/users', labelKey: 'nav.users', icon: UsersIcon }
-]
-
-const dockItems = computed(() => {
-  const source = isAdmin.value ? ADMIN_DOCK_PATHS : DOCK_PATHS
-  return source.map((entry) => ({
-    path: entry.path,
-    label: t(entry.labelKey),
-    icon: entry.icon
-  }))
+// 目录、首页和移动端均从已过滤的侧栏链接中取项，分组按钮本身不参与导航。
+const serviceGroups = computed(() => {
+  if (!isAdmin.value && appStore.backendModeEnabled) return []
+  const groups: { label: string; items: NavItem[] }[] = []
+  if (isAdmin.value) {
+    groups.push({
+      label: t('nav.management'),
+      items: adminNavItems.value.flatMap(item => item.children ?? [item])
+    })
+  }
+  if (!isAdmin.value || !authStore.isSimpleMode) {
+    groups.push({ label: t('nav.myAccount'), items: isAdmin.value ? personalNavItems.value : userNavItems.value })
+  }
+  return groups
 })
+
+function visibleLinks(paths: string[]) {
+  const items = serviceGroups.value.flatMap(group => group.items)
+  return paths.map(path => items.find(item => item.path === path)).filter((item): item is NavItem => !!item)
+}
+
+// 新服务先在侧栏声明可见性，再按需加入此处，不产生占位链接。
+const shortcuts = computed(() => visibleLinks(isAdmin.value
+  ? ['/admin/accounts', '/admin/groups', '/admin/users', '/admin/channels/pricing', '/admin/usage', '/admin/ops', '/admin/settings', '/keys', '/batch-image']
+  : ['/keys', '/usage', '/batch-image', '/model-plaza', '/monitor', '/subscriptions', '/redeem', '/help', '/profile']
+))
+
+const dockItems = computed(() => visibleLinks(isAdmin.value
+  ? ['/admin/dashboard', '/admin/accounts', '/admin/groups', '/admin/users']
+  : ['/dashboard', '/keys', '/usage', '/profile']
+))
 
 function toggleTheme() {
   isDark.value = toggleThemeState()
@@ -990,11 +1036,7 @@ function closeMobile() {
 }
 
 function handleMenuItemClick(itemPath: string) {
-  if (mobileOpen.value) {
-    setTimeout(() => {
-      appStore.setMobileOpen(false)
-    }, 150)
-  }
+  if (mobileOpen.value) closeMobile()
 
   // Map paths to tour selectors
   const pathToSelector: Record<string, string> = {
@@ -1030,13 +1072,17 @@ function toggleGroup(item: NavItem) {
 
 /**
  * Click handler for collapsible parent items.
- * - When sidebar is collapsed: do nothing (children are not visible).
+ * - When collapsed, reveal the group without navigating.
  * - When `expandOnly` is true: only toggle expand state.
  * - Otherwise (default, e.g. /admin/orders): navigate to the parent path
  *   (router-link semantics) and ensure the group is expanded.
  */
 function handleGroupClick(item: NavItem) {
-  if (sidebarCollapsed.value) return
+  if (sidebarCollapsed.value) {
+    toggleSidebar()
+    groupExpandOverrides.value.set(item.path, true)
+    return
+  }
   if (item.expandOnly) {
     toggleGroup(item)
     return
@@ -1096,8 +1142,9 @@ onBeforeUnmount(() => {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  flex: 0 0 2.25rem;
-  min-width: 2.25rem;
+  flex: 0 0 30px;
+  width: 30px;
+  height: 30px;
 }
 
 /* 移动端：品牌 logo 是触控入口，撑到 44×44 */
@@ -1112,11 +1159,19 @@ onBeforeUnmount(() => {
 
 .sidebar-header-collapsed {
   gap: 0;
-  padding-left: 1.125rem;
-  padding-right: 1.125rem;
+  justify-content: center;
+  padding-inline: 0;
+}
+
+.sidebar-brand :deep(> div > span) {
+  color: rgb(var(--on-signal));
 }
 
 .sidebar-brand {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
   min-width: 0;
   flex: 1 1 auto;
   white-space: nowrap;
@@ -1125,6 +1180,18 @@ onBeforeUnmount(() => {
     opacity 0.14s ease,
     transform 0.14s ease;
   max-width: 12rem;
+}
+
+@media (max-width: 639px) {
+  /* The translated drawer forms the containing block for the legacy badge popover. */
+  .sidebar-brand :deep(> div > .dropdown) {
+    position: fixed;
+    top: var(--portal-header-height);
+    left: 0.5rem;
+    max-width: calc(100% - 1rem);
+    max-height: calc(100dvh - 4rem);
+    overflow-y: auto;
+  }
 }
 
 .sidebar-brand-collapsed {
@@ -1137,6 +1204,7 @@ onBeforeUnmount(() => {
 
 .sidebar-brand-title {
   display: block;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1144,8 +1212,8 @@ onBeforeUnmount(() => {
 
 .sidebar-link-collapsed {
   gap: 0;
-  padding-left: 0.875rem;
-  padding-right: 0.875rem;
+  justify-content: center;
+  padding-inline: 0;
 }
 
 .sidebar-section-title {

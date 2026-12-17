@@ -30,7 +30,11 @@ func TestEmbeddingsAndAlphaSearchBudgetRejectStopsBeforeSwitch(t *testing.T) {
 			// 预算耗尽必须在 failover 分支最前面拦截，交给预算错误出口。
 			require.Contains(t, body, "failoverErr.Reason == service.RequestAttemptBudgetReason || requestAttemptBudgetExhausted(c.Request.Context()")
 			require.Contains(t, body, "h.handleFailoverExhausted(c, service.NewRequestAttemptBudgetFailoverError(), false)")
-			require.Contains(t, body, "if failoverErr.ShouldRetryNextAccount() {", "账号调度上报只能对可重试错误进行")
+			reportGuard := "if failoverErr.ShouldRetryNextAccount() {"
+			if tc.name == "alpha_search" {
+				reportGuard = "if failoverErr.ShouldRetryNextAccount() && failoverErr.Reason != service.OpenAIAlphaSearchRejectedReason {"
+			}
+			require.Contains(t, body, reportGuard, "账号调度上报只能对可重试错误进行，且排除 Alpha Search 业务拒绝")
 
 			budgetIdx := strings.Index(body, "预算耗尽立即终止")
 			require.GreaterOrEqual(t, budgetIdx, 0, "必须有预算耗尽注释块")
@@ -40,6 +44,11 @@ func TestEmbeddingsAndAlphaSearchBudgetRejectStopsBeforeSwitch(t *testing.T) {
 			failedIdx := strings.Index(body, "failedAccountIDs[account.ID] = struct{}{}")
 
 			require.True(t, returnIdx >= 0, "must contain budget failover return")
+			require.Less(t, budgetIdx, returnIdx)
+			// 锁定预算分支真正返回，且调度上报位于重试守卫内。
+			branch := strings.Join(strings.Fields(body[returnIdx:]), " ")
+			require.True(t, strings.HasPrefix(branch, "h.handleFailoverExhausted(c, service.NewRequestAttemptBudgetFailoverError(), false) return } "+reportGuard+" h.gatewayService.ReportOpenAIAccountScheduleResult("),
+				"预算拒绝必须先返回，账号调度上报必须位于可重试分支内")
 			require.True(t, switchIdx >= 0, "must contain account switch")
 			require.True(t, failedIdx >= 0, "must contain failedAccountIDs update")
 			require.Less(t, returnIdx, switchIdx, "预算拒绝 return 必须先于换号")

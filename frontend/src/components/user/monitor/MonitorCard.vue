@@ -91,7 +91,7 @@ import MonitorAvailabilityRow from './MonitorAvailabilityRow.vue'
 import MonitorTimeline from './MonitorTimeline.vue'
 import MonitorQuotaView from '@/components/common/MonitorQuotaView.vue'
 
-// 图标配色与 utils/platformColors.ts 的平台色对齐（新 4 家）。
+// 图标配色与 utils/platformColors.ts 的平台色对齐（新 4 家 + ollama_cloud）。
 const PROVIDER_TINT: Record<string, string> = {
   openai: 'text-success-600 dark:text-success-300',
   anthropic: 'text-warning-600 dark:text-warning-300',
@@ -102,6 +102,7 @@ const PROVIDER_TINT: Record<string, string> = {
   zhipu: 'text-primary-600 dark:text-primary-300',
   deepseek: 'text-success-600 dark:text-success-300',
   opencode_go: 'text-warning-700 dark:text-warning-300',
+  ollama_cloud: 'text-stone-600 dark:text-stone-300',
 }
 
 const props = defineProps<{

@@ -162,8 +162,24 @@ export default {
     }
   },
 
+  portal: {
+    usageOverview: 'Usage overview',
+    usageSummary: 'Review requests, tokens, spending and recent activity.',
+    platformOverview: 'Platform overview',
+    platformSummary: 'Review users, accounts, requests and spending trends.',
+    loadFailed: 'Could not load the dashboard. Please try again.',
+    chartsFailed: 'Could not load chart data. Please try again.',
+    recentFailed: 'Could not load recent usage. Please try again.',
+    quotaFailed: 'Platform quotas are temporarily unavailable.'
+  },
+
   // Navigation
   nav: {
+    quickAccess: 'Quick access',
+    allServices: 'All services',
+    searchServices: 'Search services',
+    noServices: 'No matching services',
+    management: 'Administration',
     navigation: 'Main navigation',
     more: 'More',
     dashboard: 'Dashboard',
@@ -254,6 +270,7 @@ export default {
     loginFailed: 'Login failed. Please check your credentials and try again.',
     errors: {
       USER_NOT_ACTIVE: 'Account has been disabled.',
+      EMAIL_BLOCKED: 'This email address is not allowed. Please use a different one.',
     },
     registrationFailed: 'Registration failed. Please try again.',
     emailDomainRegistrationLimit:

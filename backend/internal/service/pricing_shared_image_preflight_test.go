@@ -63,3 +63,30 @@ func TestSharedImagePreflightNormalizesDefaultAndRejectsOtherModes(t *testing.T)
 	require.ErrorIs(t, err, ErrModelPricingUnavailable)
 	require.Nil(t, f.ledger.lastCmd)
 }
+
+func TestLockedSharedImageCountBillingUsesFrozenTier(t *testing.T) {
+	f := newSharedLockedFixture(t, true, false)
+	price := 0.25
+	f.group.ImageCountBilling = true
+	f.group.ImageRateIndependent = true
+	f.group.ImageRateMultiplier = 3
+	f.group.ImagePrice1K = &price
+	ctx := f.lockedContext(t, "claude-sonnet-4")
+	bundle := GatewayRequestBillingFromContext(ctx)
+	scope, err := bundle.ScopeFor(f.group.ID, "claude-sonnet-4", "")
+	require.NoError(t, err)
+	price = 99
+	f.group.ImageRateMultiplier = 99
+	require.NoError(t, bundle.ValidateSharedImagePricing(scope, "1K"))
+	require.ErrorIs(t, bundle.ValidateSharedImagePricing(scope, "4K"), ErrModelPricingUnavailable)
+	result := sharedLockedResult("claude-sonnet-4")
+	result.ImageCount, result.ImageSize, result.ImageEndpoint = 2, "1K", true
+	cost, _, _, err := f.svc.calculateLockedSharedGatewayUsageCost(ctx, bundle, result, f.account)
+	require.NoError(t, err)
+	require.Equal(t, string(BillingModeImage), cost.BillingMode)
+	require.InDelta(t, 1.5, cost.ActualCost, 1e-12)
+	result.ImageEndpoint = false
+	cost, _, _, err = f.svc.calculateLockedSharedGatewayUsageCost(ctx, bundle, result, f.account)
+	require.NoError(t, err)
+	require.Equal(t, string(BillingModeToken), cost.BillingMode)
+}

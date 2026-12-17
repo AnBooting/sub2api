@@ -1,39 +1,37 @@
 <template>
-  <header class="sticky top-0 z-30 border-b border-rule bg-surface/95 backdrop-blur-sm">
-    <div class="flex h-14 items-center justify-between gap-2 px-3 sm:h-[3.75rem] sm:px-5 lg:px-7">
-      <!-- 左：图签。移动端只留一行业务标题，不重复侧栏已表达的信息 -->
-      <div class="flex min-w-0 shrink items-center gap-2">
+  <header class="portal-header sticky top-0 z-30">
+    <div class="flex h-full items-center justify-between gap-1 px-2 sm:gap-2 sm:px-5 lg:gap-3 lg:px-[25px]">
+      <div class="flex min-w-0 items-center gap-1 text-on-signal sm:w-1/5">
         <button
+          type="button"
+          aria-controls="portal-sidebar"
+          :aria-expanded="appStore.mobileOpen"
           @click="toggleMobileSidebar"
-          class="btn btn-ghost btn-icon lg:hidden"
+          class="btn btn-icon shrink-0 hover:bg-black/10 lg:hidden"
           :aria-label="t('common.toggleMenu')"
         >
           <Icon name="menu" size="md" />
         </button>
 
         <div class="min-w-0">
-          <!-- 用 div 而不是 h1：页面正文已有唯一的 h1（图签标题），
-               吸顶栏这里是重复的同一句话，再给 h1 会让读屏读出两个同名一级标题。
-               移动端直接不显示 —— 图签标题就在正下方 16px 处，
-               同一句话连排两遍既挤占首屏，也削弱了衬线标题该有的分量。 -->
-          <div class="hidden truncate text-[0.9375rem] font-semibold text-ink sm:block sm:text-base">
-            {{ pageTitle }}
-          </div>
-          <p
-            v-if="pageDescription"
-            class="hidden truncate text-xs text-ink-soft sm:block"
-          >
-            {{ pageDescription }}
-          </p>
-          <!-- 移动端吸顶栏只留站名，位置固定，不随页面变动 -->
-          <div class="truncate font-display text-[0.9375rem] font-medium text-ink sm:hidden">
-            {{ siteName }}
-          </div>
+          <div class="hidden truncate text-[0.9375rem] font-semibold sm:block" :title="pageDescription || pageTitle">{{ pageTitle }}</div>
+          <div class="truncate text-sm font-semibold sm:hidden">{{ siteName }}</div>
         </div>
       </div>
 
-      <!-- 右：读数与操作。按重要度从左到右：文档 → 语言 → 订阅 → 余额 → 用户 -->
-      <div class="flex min-w-0 items-center gap-0.5 sm:gap-1.5">
+      <button
+        v-if="hasServices"
+        type="button"
+        aria-haspopup="dialog"
+        :aria-label="t('nav.searchServices')"
+        class="flex h-11 w-11 shrink-0 items-center justify-center gap-2 text-sm text-on-signal hover:bg-black/10 sm:h-8 sm:w-auto sm:min-w-32 sm:max-w-md sm:flex-1 sm:justify-start sm:rounded-sm sm:bg-on-signal sm:px-3 sm:text-primary-800 sm:hover:bg-primary-50"
+        @click="emit('search')"
+      >
+        <Icon name="search" size="md" />
+        <span class="hidden truncate sm:block">{{ t('nav.searchServices') }}</span>
+      </button>
+
+      <div class="portal-tools flex shrink-0 items-center sm:gap-0.5">
         <AnnouncementBell v-if="user" />
 
         <a
@@ -41,46 +39,47 @@
           :href="docUrl"
           target="_blank"
           rel="noopener noreferrer"
-          class="btn btn-ghost hidden sm:inline-flex"
+          class="btn hidden px-2 text-[0.8125rem] text-on-signal hover:bg-black/10 sm:inline-flex"
+          :aria-label="t('nav.docs')"
           :title="t('nav.docs')"
         >
           <Icon name="book" size="sm" />
-          <span class="hidden md:inline">{{ t('nav.docs') }}</span>
+          <span class="hidden xl:inline">{{ t('nav.docs') }}</span>
         </a>
 
         <router-link
-          v-if="user && modelPlazaEnabled"
+          v-if="user && hasServices && modelPlazaEnabled"
           :to="{ path: '/model-plaza', query: { embedded: '1' } }"
           :title="t('nav.modelPlaza')"
           :aria-label="t('nav.modelPlaza')"
-          class="btn btn-ghost hidden sm:inline-flex"
+          class="btn hidden px-2 text-[0.8125rem] text-on-signal hover:bg-black/10 sm:inline-flex"
         >
           <Icon name="grid" size="sm" />
-          <span class="hidden md:inline">{{ t('nav.modelPlaza') }}</span>
+          <span class="hidden xl:inline">{{ t('nav.modelPlaza') }}</span>
         </router-link>
 
         <LocaleSwitcher />
 
-        <SubscriptionProgressMini v-if="user && subscriptionFeatureEnabled" />
+        <SubscriptionProgressMini v-if="user && hasServices && !authStore.isSimpleMode && subscriptionFeatureEnabled" />
 
         <!-- 余额：读数，不是装饰。等宽数字 + 痕量线框 -->
         <div
           v-if="user"
-          class="group relative hidden items-center gap-1.5 border border-rule px-2.5 py-1 sm:flex"
-          style="border-radius: var(--radius-cut)"
+          tabindex="0"
+          class="group relative hidden items-center gap-1.5 whitespace-nowrap rounded-sm border border-on-signal/40 px-2.5 py-1 md:flex"
         >
-          <span class="font-read text-[0.6875rem] text-ink-faint">{{ balanceAvailableText }}</span>
-          <span class="font-read text-[0.8125rem] font-semibold text-ink">
+          <span class="hidden font-read text-[0.6875rem] text-on-signal lg:block">{{ balanceAvailableText }}</span>
+          <span class="max-w-32 truncate font-read text-xs font-semibold text-on-signal">
             {{ formatHeaderMoney(availableBalance) }}
           </span>
           <span
             v-if="frozenBalance > 0"
-            class="badge badge-warning"
+            class="badge badge-warning hidden 2xl:inline-flex"
           >
             {{ balanceFrozenLabel }}
           </span>
           <div
-            class="pointer-events-none absolute right-0 top-full z-50 mt-1.5 hidden w-56 border border-rule-strong bg-surface p-3 text-xs group-hover:block"
+            class="pointer-events-none absolute right-0 top-full z-50 mt-1.5 hidden w-56 border border-rule-strong bg-surface p-3 text-xs group-hover:block group-focus:block"
             style="border-radius: var(--radius-cut); box-shadow: 0 18px 40px -24px rgb(58 53 48 / 0.42)"
           >
             <div class="flex items-center justify-between gap-3">
@@ -99,15 +98,17 @@
         </div>
 
         <!-- 用户菜单 -->
-        <div v-if="user" class="relative" ref="dropdownRef">
+        <div v-if="user" class="relative" ref="dropdownRef" @keydown.esc="dismissDropdown">
           <button
+            ref="userButtonRef"
+            type="button"
             @click="toggleDropdown"
-            class="flex min-h-[44px] min-w-[44px] items-center gap-2 p-1 transition-colors hover:bg-paper-inset sm:min-h-0 sm:min-w-0"
+            class="flex min-h-11 min-w-11 items-center justify-center gap-2 p-1 transition-colors hover:bg-black/10 xl:min-w-0"
             style="border-radius: var(--radius-cut)"
             :aria-label="t('common.userMenu')"
             :aria-expanded="dropdownOpen"
           >
-            <span class="flex h-7 w-7 items-center justify-center overflow-hidden bg-primary-600 font-read text-[0.6875rem] font-semibold text-on-signal" style="border-radius: var(--radius-cut)">
+            <span class="flex h-7 w-7 items-center justify-center overflow-hidden rounded-sm bg-primary-800 font-read text-[0.6875rem] font-semibold text-on-signal">
               <img
                 v-if="avatarUrl"
                 :src="avatarUrl"
@@ -116,16 +117,16 @@
               >
               <span v-else>{{ userInitials }}</span>
             </span>
-            <span class="hidden text-left md:block">
-              <span class="block max-w-[9rem] truncate text-[0.8125rem] font-medium text-ink">
+            <span class="hidden text-left xl:block">
+              <span class="block max-w-[6rem] truncate text-[0.8125rem] font-medium text-on-signal">
                 {{ displayName }}
               </span>
             </span>
-            <Icon name="chevronDown" size="sm" class="hidden text-ink-faint md:block" />
+            <Icon name="chevronDown" size="sm" class="hidden text-on-signal xl:block" />
           </button>
 
           <transition name="dropdown">
-            <div v-if="dropdownOpen" class="dropdown right-0 mt-1.5 w-60">
+            <div v-if="dropdownOpen" class="dropdown right-0 mt-1.5 max-h-[calc(100dvh-4rem)] w-60 overflow-y-auto overscroll-contain">
               <div class="border-b border-rule px-3 py-2.5">
                 <div class="truncate text-[0.8125rem] font-medium text-ink">{{ displayName }}</div>
                 <div class="truncate font-read text-[0.6875rem] text-ink-faint">{{ user.email }}</div>
@@ -135,7 +136,7 @@
               </div>
 
               <!-- 移动端：余额在这里也可见 -->
-              <div class="border-b border-rule px-3 py-2 sm:hidden">
+              <div class="border-b border-rule px-3 py-2 md:hidden">
                 <div class="font-read text-[0.6875rem] text-ink-faint">{{ balanceAvailableText }}</div>
                 <div class="font-read text-[0.9375rem] font-semibold text-ink">
                   {{ formatHeaderMoney(availableBalance) }}
@@ -146,12 +147,16 @@
               </div>
 
               <div class="py-1">
-                <router-link to="/profile" @click="closeDropdown" class="dropdown-item">
+                <a v-if="docUrl" :href="docUrl" target="_blank" rel="noopener noreferrer" class="dropdown-item sm:hidden" @click="closeDropdown">
+                  <Icon name="book" size="sm" />
+                  {{ t('nav.docs') }}
+                </a>
+                <router-link v-if="hasServices" to="/profile" @click="closeDropdown" class="dropdown-item">
                   <Icon name="user" size="sm" />
                   {{ t('nav.profile') }}
                 </router-link>
 
-                <router-link to="/keys" @click="closeDropdown" class="dropdown-item">
+                <router-link v-if="hasServices" to="/keys" @click="closeDropdown" class="dropdown-item">
                   <Icon name="key" size="sm" />
                   {{ t('nav.apiKeys') }}
                 </router-link>
@@ -224,6 +229,9 @@ import { FeatureFlags, isFeatureFlagEnabled } from '@/utils/featureFlags'
 import { resolveRouteMetaKeys } from '@/router/title'
 import { resolveSiteBillingMode } from '@/utils/siteBillingMode'
 
+defineProps<{ hasServices: boolean }>()
+const emit = defineEmits<{ search: [] }>()
+
 const router = useRouter()
 const route = useRoute()
 const { t } = useI18n()
@@ -235,6 +243,7 @@ const onboardingStore = useOnboardingStore()
 const user = computed(() => authStore.user)
 const dropdownOpen = ref(false)
 const dropdownRef = ref<HTMLElement | null>(null)
+const userButtonRef = ref<HTMLButtonElement | null>(null)
 const contactInfo = computed(() => appStore.contactInfo)
 /** 移动端吸顶栏显示站名（与侧栏品牌同名），桌面显示当前页标题 */
 const siteName = computed(() => appStore.siteName)
@@ -317,6 +326,11 @@ function closeDropdown() {
   dropdownOpen.value = false
 }
 
+function dismissDropdown() {
+  closeDropdown()
+  userButtonRef.value?.focus()
+}
+
 async function handleLogout() {
   closeDropdown()
   try {
@@ -353,6 +367,15 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+/* Only recolor the bell and language triggers, not their dropdown contents. */
+.portal-tools :deep(> div > button.h-11),
+.portal-tools :deep(> div > button.h-11 svg),
+.portal-tools :deep(> div > button.h-11:hover) {
+  color: rgb(var(--on-signal));
+}
+.portal-tools :deep(> div > button.h-11:hover) { background: rgb(0 0 0 / .1); }
+.portal-tools :deep(> div > button.h-11 .bg-signal) { background: rgb(var(--on-signal)); }
+
 .dropdown-enter-active,
 .dropdown-leave-active {
   transition: all 0.2s ease;

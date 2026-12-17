@@ -132,6 +132,18 @@ func TestSecurityHeaders(t *testing.T) {
 		assert.Equal(t, 1, countDirectiveValue(csp, "worker-src", TencentCaptchaWorkerSource))
 	})
 
+	t.Run("custom_media_policy_is_not_widened", func(t *testing.T) {
+		cfg := config.CSPConfig{Enabled: true, Policy: "default-src 'self'; media-src 'none'"}
+		w := httptest.NewRecorder()
+		c, _ := gin.CreateTestContext(w)
+		c.Request = httptest.NewRequest(http.MethodGet, "/media-canvas", nil)
+		SecurityHeaders(cfg, nil)(c)
+		csp := w.Header().Get("Content-Security-Policy")
+		assert.Equal(t, 1, countDirectiveValue(csp, "media-src", "'none'"))
+		assert.Zero(t, countDirectiveValue(csp, "media-src", "blob:"))
+		assert.Zero(t, countDirectiveValue(csp, "media-src", "'self'"))
+	})
+
 	t.Run("old_custom_policy_dynamically_allows_same_origin_frames", func(t *testing.T) {
 		cfg := config.CSPConfig{
 			Enabled: true,
@@ -212,6 +224,7 @@ func TestSecurityHeaders(t *testing.T) {
 		assert.NotEmpty(t, csp)
 		// Default policy should contain these elements
 		assert.Contains(t, csp, "default-src 'self'")
+		assert.Contains(t, csp, "media-src 'self' blob:;")
 		assert.Contains(t, csp, TencentCaptchaDomain)
 	})
 

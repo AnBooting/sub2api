@@ -205,10 +205,10 @@ func scaleDisplayPrices(p *ChannelModelPricing, multiplier float64, overrides to
 	if !overrides.cacheRead {
 		scale(&p.CacheReadPrice)
 	}
-	scale(&p.CacheWritePrice, &p.CacheWrite1hPrice, &p.ImageInputPrice, &p.ImageOutputPrice)
+	scale(&p.CacheWritePrice, &p.CacheWrite1hPrice, &p.CacheWrite12hPrice, &p.ImageInputPrice, &p.ImageOutputPrice)
 	for i := range p.Intervals {
 		tier := &p.Intervals[i]
-		scale(&tier.InputPrice, &tier.OutputPrice, &tier.CacheWritePrice, &tier.CacheWrite1hPrice, &tier.CacheReadPrice)
+		scale(&tier.InputPrice, &tier.OutputPrice, &tier.CacheWritePrice, &tier.CacheWrite1hPrice, &tier.CacheWrite12hPrice, &tier.CacheReadPrice)
 	}
 }
 

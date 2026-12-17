@@ -17,6 +17,7 @@ type ModelDefaultPricing struct {
 	OutputPrice                float64            `json:"output_price"`
 	CacheWritePrice            *float64           `json:"cache_write_price"`
 	CacheWrite1hPrice          *float64           `json:"cache_write_1h_price"`
+	CacheWrite12hPrice         *float64           `json:"cache_write_12h_price"`
 	CacheReadPrice             *float64           `json:"cache_read_price"`
 	ImageInputPrice            float64            `json:"image_input_price"`
 	ImageOutputPrice           float64            `json:"image_output_price"`
@@ -54,7 +55,8 @@ func (p *ModelPricing) DefaultPricingSnapshot() ModelDefaultPricing {
 		Found: true, SnapshotReady: true, Currency: p.Currency, PricingSource: p.PricingSource,
 		InputPrice: p.InputPricePerToken, OutputPrice: p.OutputPricePerToken,
 		CacheWritePrice: &p.CacheCreationPricePerToken, CacheReadPrice: &p.CacheReadPricePerToken,
-		ImageInputPrice: p.ImageInputPricePerToken, ImageOutputPrice: p.ImageOutputPricePerToken,
+		CacheWrite12hPrice: p.CacheCreation12hPricePerToken,
+		ImageInputPrice:    p.ImageInputPricePerToken, ImageOutputPrice: p.ImageOutputPricePerToken,
 		ReasoningEffortMultipliers: maps.Clone(p.ReasoningEffortMultipliers),
 	}
 	if result.Currency == "" {

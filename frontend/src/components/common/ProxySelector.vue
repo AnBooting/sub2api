@@ -85,13 +85,6 @@
             <div class="min-w-0 flex-1">
               <div class="flex items-center gap-2">
                 <span class="truncate font-medium">{{ proxy.name }}</span>
-                <!-- Account count badge -->
-                <span
-                  v-if="proxy.account_count !== undefined"
-                  class="inline-flex shrink-0 items-center border border-rule bg-paper-inset px-1.5 py-0.5 font-read text-[0.6875rem] text-ink-soft"
-                >
-                  {{ proxy.account_count }}
-                </span>
                 <!-- Test result badges -->
                 <template v-if="testResults[proxy.id]">
                   <span
@@ -117,6 +110,16 @@
                 {{ proxy.protocol }}://{{ proxy.host }}:{{ proxy.port }}
               </div>
             </div>
+
+            <!-- Account count: accounts currently bound to this proxy -->
+            <span
+              v-if="proxy.account_count !== undefined"
+              class="account-count-badge"
+              :title="t('admin.proxies.selectorAccountCountTitle')"
+              data-test="proxy-account-count"
+            >
+              {{ t('admin.proxies.selectorAccountCount', proxy.account_count) }}
+            </span>
 
             <!-- Individual test button -->
             <button
@@ -224,10 +227,10 @@ const selectedLabel = computed(() => {
 })
 
 const filteredProxies = computed(() => {
-  if (!searchQuery.value) {
+  const query = searchQuery.value.trim().toLowerCase()
+  if (!query) {
     return props.proxies
   }
-  const query = searchQuery.value.toLowerCase()
   return props.proxies.filter((proxy) => {
     const name = proxy.name.toLowerCase()
     const host = proxy.host.toLowerCase()
@@ -392,6 +395,11 @@ onUnmounted(() => {
 
 .select-empty {
   @apply px-4 py-8 text-center text-sm text-ink-faint;
+}
+
+.account-count-badge {
+  @apply inline-flex shrink-0 items-center whitespace-nowrap border border-rule bg-paper-inset px-1.5 py-0.5;
+  @apply font-read text-[0.6875rem] tabular-nums text-ink-soft;
 }
 
 .test-btn {

@@ -31,6 +31,7 @@ export type Platform =
   | 'typesafe'
   | 'command_code'
   | 'cline'
+  | 'ollama_cloud'
   | 'composite'
 
 /** 分类色族：只表达「属于哪一类」，不表达状态。 */
@@ -60,6 +61,7 @@ const HUE_BY_PLATFORM: Record<Platform, PlatformHue> = {
   typesafe: 'azure',
   command_code: 'azure',
   cline: 'azure',
+  ollama_cloud: 'azure',
   composite: 'azure',
 }
 

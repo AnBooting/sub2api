@@ -10,6 +10,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+func TestUnknownModelDoesNotBorrowCatalogGPTPrice(t *testing.T) {
+	bs := newTestBillingService()
+	bs.pricingService = newStubPricingServiceFromJSON(t, `{"gpt-5.4":{"input_cost_per_token":0.000001,"output_cost_per_token":0.000002}}`)
+	for _, model := range []string{"gpt-unknown-model", "gpt-unknown-model:latest"} {
+		require.Nil(t, bs.pricingService.GetModelPricing(model))
+		_, err := bs.GetModelPricing(model)
+		require.ErrorIs(t, err, ErrModelPricingUnavailable)
+	}
+}
+
 func TestManualCNYMissingPricesRejectedAtBilling(t *testing.T) {
 	bs := newNativeBillingTest(t)
 	r := NewModelPricingResolver(nil, bs)
@@ -61,6 +71,17 @@ func TestManualCNYIncompleteForeignModelRejectedBeforeUpstream(t *testing.T) {
 	require.ErrorIs(t, err, ErrModelPricingUnavailable)
 }
 
+func TestCacheWriteTTLItemsReconcileWithCharge(t *testing.T) {
+	long := 7e-6
+	pricing := &ModelPricing{CacheCreationPricePerToken: 2e-6, CacheCreation12hPricePerToken: &long}
+	tokens := UsageTokens{CacheCreationTokens: 100, CacheCreation30mTokens: 30, CacheCreation12hTokens: 70}
+	cost := newTestBillingService().computeTokenBreakdown(pricing, tokens, 2, "", false)
+	require.Len(t, cost.PricingItems, 2)
+	require.Equal(t, "cache_write_12h", cost.PricingItems[1].Kind)
+	require.InDelta(t, 7, cost.PricingItems[1].BaseCreditPrice, 1e-12)
+	require.InDelta(t, cost.CacheCreationCost, cost.PricingItems[0].Subtotal+cost.PricingItems[1].Subtotal, 1e-12)
+}
+
 func TestManualUSDUsesRequestTimeForInheritedDeepseekRates(t *testing.T) {
 	bs := newTestBillingService()
 	r := NewModelPricingResolver(nil, bs)
@@ -73,6 +94,15 @@ func TestManualUSDUsesRequestTimeForInheritedDeepseekRates(t *testing.T) {
 		p, err := bs.getModelPricingWithChannelAt("deepseek-v4-pro", &card, at)
 		require.NoError(t, err)
 		require.Equal(t, want, p.OutputPricePerToken)
+		require.Equal(t, price, p.InputPricePerToken)
+		official, err := bs.CalculateCostUnified(CostInput{Ctx: context.Background(), Model: "deepseek-v4-pro",
+			Tokens: UsageTokens{OutputTokens: 100}, Resolver: r, RateMultiplier: 1, PricingAt: at})
+		require.NoError(t, err)
+		multiplier := 1.0
+		if at.Before(boundary) {
+			multiplier = 2
+		}
+		require.InDelta(t, want*100*multiplier, official.OutputCost, 1e-12)
 		cost, err := bs.CalculateCostUnified(CostInput{Ctx: context.Background(), Model: "deepseek-v4-pro", Group: group,
 			Tokens: UsageTokens{OutputTokens: 100}, Resolver: r, RateMultiplier: 1, PricingAt: at})
 		require.NoError(t, err)

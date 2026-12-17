@@ -292,14 +292,13 @@ func (r *usageCleanupRepository) DeleteUsageLogsBatch(ctx context.Context, filte
 	}
 	args = append(args, limit)
 	if db, ok := r.sql.(*sql.DB); ok {
-		return r.deleteUsageLogsBatchWithRollupInvalidation(ctx, db, whereClause, args, filters.EndTime)
+		return r.deleteUsageLogsBatchWithRollupInvalidation(ctx, db, whereClause, args)
 	}
-	// 非事务执行器无法保证「推进完整性边界 + 隔离 + 删除」的原子性，
-	// 直接删除会让已发布日桶被静默破坏，故 fail-closed。
+	// 删除和触发器标记失效必须同成同败。
 	return 0, fmt.Errorf("cannot manually clean usage statistics without a database transaction")
 }
 
-func (r *usageCleanupRepository) deleteUsageLogsBatchWithRollupInvalidation(ctx context.Context, db *sql.DB, whereClause string, args []any, windowEnd time.Time) (int64, error) {
+func (r *usageCleanupRepository) deleteUsageLogsBatchWithRollupInvalidation(ctx context.Context, db *sql.DB, whereClause string, args []any) (int64, error) {
 	tx, err := db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -312,28 +311,25 @@ func (r *usageCleanupRepository) deleteUsageLogsBatchWithRollupInvalidation(ctx 
 	if _, err := tx.ExecContext(ctx, "LOCK TABLE ONLY usage_logs IN ROW EXCLUSIVE MODE"); err != nil {
 		return rollback(err)
 	}
-	if err := lockGroupUsageRollupState(ctx, tx); err != nil {
-		return rollback(err)
-	}
+	// 分组失效由行级触发器按实际删除的记录标记，无需独占汇总状态行。
 	// 人工删除刻意不推进全局 raw_safe_from：
 	//   1) 推进等于宣称「该日之前的明细都不可信」，会让被删当日永久失去重算能力，
 	//      已发布的日桶/分组桶就会一直保留被删掉的请求与金额（P1-18）；
 	//   2) 空匹配或未来窗口的删除若也推进，会把正常历史全部打成不可证明（P1-17）。
 	// 正确路径：由 usage_logs 上的 260 触发器把受影响日原子置 dirty（原本已不可证明
 	// 完整的日则置 sticky quarantine），再由持久脏日队列按剩余明细重算，
-	// 使已发布统计与删除后的真实数据保持一致。windowEnd 仅保留用于调用方语义说明。
-	_ = windowEnd
+	// 使已发布统计与删除后的真实数据保持一致。
 
 	query := fmt.Sprintf(`
 		WITH target AS (
-			SELECT id
+			SELECT tableoid, ctid
 			FROM usage_logs
 			WHERE %s
 			ORDER BY created_at ASC, id ASC
 			LIMIT $%d
 		)
 		DELETE FROM usage_logs
-		WHERE id IN (SELECT id FROM target)
+		WHERE (tableoid, ctid) IN (SELECT tableoid, ctid FROM target)
 		RETURNING created_at
 	`, whereClause, len(args))
 	rows, err := tx.QueryContext(ctx, query, args...)
@@ -362,6 +358,7 @@ func (r *usageCleanupRepository) deleteUsageLogsBatchWithRollupInvalidation(ctx 
 	}
 	return deleted, nil
 }
+
 func buildUsageCleanupWhere(filters service.UsageCleanupFilters) (string, []any) {
 	conditions := make([]string, 0, 8)
 	args := make([]any, 0, 8)
