@@ -33,16 +33,8 @@ func TestGroupSchedulingStrategyMigration(t *testing.T) {
 	require.NotRegexp(t, regexp.MustCompile(" UPDATE GROUPS "), body)
 }
 
-// 迁移编号必须紧接在既有最新迁移之后，且不改写已有文件。
-//
-// 253 是 TS-02 C-4 引入该列的迁移；后续 PRD-04/PRD-06 在其之后追加了
-// 254（groups.allow_high_availability）与 255（groups.video_price_plans）。
-// 本用例因此不再断言「253 恒为最新」（新迁移合法地推进迁移头），改为断言：
-// 253 文件本身未被改写，且从 251 起编号连续、无缺号，最新迁移与磁盘一致。
-//
-// 0.2.17 上游同步：原 243–250 与上游 243/244/245（gemini_cached_contents 系列）
-// 撞号，已整体重编号到 251–258（映射表见 project-docs/上游同步说明.md）。
-// 246–250 被刻意留空，以免上游后续从 246 继续发号时再次撞号。
+// 迁移器按完整文件名排序和校验。上游已使用预留的 246–250，且与 fork 在 251、252 同号。
+// 保留每个历史文件，防止只检查编号时漏掉同号文件被覆盖、改名或删除。
 func TestSchedulingStrategyMigrationNumbering(t *testing.T) {
 	content, err := FS.ReadFile("253_group_scheduling_strategy.sql")
 	require.NoError(t, err)
@@ -53,47 +45,36 @@ func TestSchedulingStrategyMigrationNumbering(t *testing.T) {
 	entries, err := FS.ReadDir(".")
 	require.NoError(t, err)
 
-	seen := make(map[string]bool)
-	allNumbers := make(map[string]bool)
-	latest := ""
+	var names []string
 	for _, entry := range entries {
 		name := entry.Name()
-		if entry.IsDir() || !strings.HasSuffix(name, ".sql") {
-			continue
-		}
-		if len(name) < 3 {
-			continue
-		}
-		allNumbers[name[:3]] = true
-		if name[:3] < "251" {
-			continue
-		}
-		seen[name[:3]] = true
-		if name > latest {
-			latest = name
+		if !entry.IsDir() && strings.HasSuffix(name, ".sql") && name >= "246" {
+			names = append(names, name)
 		}
 	}
-
-	// 251 之后每个编号都必须存在，防止跳号（252 建 api_key_group_links，
-	// 253 引入 scheduling_strategy，254/255 随 PRD-04/PRD-06 追加，
-	// 256 随 TS-03 白标充值中心追加，257 随 TS-06 视频任务表追加，
-	// 258 修正 api_key_group_links 的授权 CHECK 与写入契约矛盾）。
-	require.True(t, seen["251"], "251_native_currency_pricing.sql 必须仍然存在")
-	require.True(t, seen["252"], "252 迁移缺失：编号必须连续")
-	require.True(t, seen["253"], "253_group_scheduling_strategy.sql 必须仍然存在")
-	require.True(t, seen["254"], "254 迁移缺失：编号必须连续")
-	require.True(t, seen["255"], "255 迁移缺失：编号必须连续")
-	require.True(t, seen["256"], "256 迁移缺失：编号必须连续")
-	require.True(t, seen["257"], "257 迁移缺失：编号必须连续")
-	require.True(t, seen["258"], "258 迁移缺失：编号必须连续")
-	require.True(t, seen["259"] && seen["260"] && seen["262"] && seen["263"] && seen["264"], "必须保留计费、用量和审计迁移（261 由 develop 使用）")
-	require.Equal(t, "264_cyber_security_events.sql", latest,
-		"最新迁移必须与磁盘上的最高编号一致")
-
-	// 246–250 必须保持为空档：0.2.17 同步把本 fork 的迁移整体后移到 251 起，
-	// 空出来的号留给上游后续继续发号，避免再次撞号。
-	for _, reserved := range []string{"246", "247", "248", "249", "250"} {
-		require.False(t, allNumbers[reserved],
-			"%s 必须留空：0.2.17 同步后本 fork 的迁移从 251 起号", reserved)
-	}
+	require.Equal(t, []string{
+		"246_enable_gemini_image_generation_groups.sql",
+		"247_scoped_admin_api_keys.sql",
+		"248_group_image_count_billing.sql",
+		"249_add_usage_logs_api_key_cost_index_notx.sql",
+		"249_mcp_oauth.sql",
+		"250_openai_cache_write_ttl.sql",
+		"251_group_force_openai_ultrafast.sql",
+		"251_group_usage_rollup_nonblocking_build.sql",
+		"251_native_currency_pricing.sql",
+		"252_api_key_group_links.sql",
+		"252_channel_pricing_ultrafast_multiplier.sql",
+		"253_group_scheduling_strategy.sql",
+		"254_group_high_availability.sql",
+		"255_group_video_price_plans.sql",
+		"256_yunmao_orders.sql",
+		"257_video_tasks.sql",
+		"258_relax_group_link_authorization_check.sql",
+		"259_live_settlements.sql",
+		"260_usage_stats_repair.sql",
+		"261_merge_group_usage_rollup_invalidation.sql",
+		"262_usage_probes.sql",
+		"263_fresh_usage_stats_boundary.sql",
+		"264_cyber_security_events.sql",
+	}, names)
 }

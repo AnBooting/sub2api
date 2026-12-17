@@ -1,20 +1,17 @@
 <template>
-  <div class="min-h-screen text-ink" :class="portal ? 'bg-surface' : 'bg-paper'">
-    <AppSidebar v-slot="{ groups, shortcuts }">
-      <div
-        class="relative min-h-screen transition-[margin] duration-200 ease-cut"
-        :class="sidebarCollapsed ? 'lg:ml-[76px]' : 'lg:ml-60'"
-      >
+  <div class="portal-layout min-h-screen bg-paper text-ink" :class="{ 'portal-collapsed': sidebarCollapsed }">
+    <AppSidebar v-slot="{ groups, shortcuts, drawerOpen }">
+      <div class="portal-content relative min-h-screen transition-[margin] duration-200 ease-cut" :inert="drawerOpen || undefined">
         <AppHeader :has-services="groups.length > 0" @search="directoryOpen = true" />
-        <main class="px-3 pt-4 pb-dock sm:px-5 sm:pt-5 lg:px-7 lg:py-6" :class="{ 'mx-auto max-w-screen-2xl': portal }">
-          <div v-if="scene!=='blue'" class="scene-strip" :class="{wide:portal}">
+        <main class="px-3 pt-4 pb-dock sm:px-5 sm:pt-5 lg:px-[25px] lg:py-[22px]" :class="{ 'mx-auto max-w-screen-2xl': portal }">
+          <div v-if="scene !== 'blue'" class="scene-strip" :class="{ wide: portal }">
             <HomeScene class="compact" />
-            <span class="relative text-sm font-medium text-white">{{t('portal.'+scene)}}</span>
+            <span class="relative text-sm font-medium text-white">{{ t('portal.' + scene) }}</span>
           </div>
-          <nav v-if="portal && shortcuts.length" class="portal-services" :aria-label="t('nav.quickAccess')">
-            <h2 class="text-xl font-semibold">{{ t('nav.quickAccess') }}</h2>
+          <nav v-if="portal && shortcuts.length" class="portal-services card mb-5 p-4 shadow-none" :aria-label="t('nav.quickAccess')">
+            <p class="text-xl font-semibold">{{ t('nav.quickAccess') }}</p>
             <div class="mt-3 flex flex-wrap">
-              <router-link v-for="item in shortcuts" :key="item.path" :to="item.path">
+              <router-link v-for="item in shortcuts" :key="item.path" :to="{ path: item.path, query: item.query }">
                 <component :is="item.icon" class="h-7 w-7" aria-hidden="true" />
                 {{ item.label }}
               </router-link>
@@ -70,16 +67,17 @@ defineExpose({ replayTour })
 </script>
 
 <style scoped>
-.scene-strip {position:relative;display:flex;align-items:end;isolation:isolate;overflow:hidden;border-radius:1rem;padding:.8rem 1.25rem;margin-bottom:1rem;min-height:4rem;}
-.scene-strip.wide {min-height:clamp(7rem,11vw,11rem);padding:1.5rem;}
-@media(max-width: 700px){.scene-strip:not(.wide){min-height:2.75rem;padding:.5rem 1rem;margin-bottom:.5rem;}}
-
-.portal-services {
-  @apply mb-5 border-b border-rule pb-4;
+.scene-strip {
+  @apply relative isolate mb-4 flex min-h-16 items-end overflow-hidden rounded-2xl px-5 py-3;
 }
+.scene-strip.wide {
+  min-height: clamp(7rem, 11vw, 11rem);
+}
+
 .portal-services :is(a, button) {
-  @apply flex w-1/3 justify-start flex-col items-center gap-2 px-1 py-3 text-center text-[0.8125rem] leading-tight hover:bg-paper-inset hover:text-signal;
-  @apply sm:w-1/6 md:w-[10%];
+  @apply flex min-w-0 w-1/3 flex-col items-center gap-2 rounded px-1 py-3 text-center text-[0.8125rem] leading-tight hover:bg-paper-inset hover:text-signal;
+  overflow-wrap: anywhere;
+  @apply sm:w-1/6 md:w-1/5 xl:w-[10%];
 }
 .portal-services a :deep(svg) { color: rgb(var(--signal)); }
 .portal-services a:nth-child(3n+2) :deep(svg) { @apply text-success-600 dark:text-success-400; }

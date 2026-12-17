@@ -20,10 +20,10 @@ export default {
   ...dashboard,
   ...channelMonitorV2,
   ...batchImage,
-  ...mediaCanvas,
+  mediaCanvas,
   admin,
   ...misc,
   ...shop,
   ...help,
-  portal,
+  portal: { ...common.portal, ...portal },
 }
