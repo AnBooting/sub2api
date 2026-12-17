@@ -34,7 +34,7 @@ func (s *BillingService) CalculateTokenCostForRequest(req TokenCostRequest) (*Co
 	if req.Resolver != nil && req.Group != nil {
 		return s.CalculateCostUnified(s.tokenCostInput(req, resolved))
 	}
-	if req.ReasoningEffort != "" {
+	if req.ReasoningEffort != "" || isDeepSeekModel(s.pricingService.canonicalPricingModel(req.Model)) {
 		return s.CalculateCostUnified(s.tokenCostInput(req, resolved))
 	}
 	if RequestPricingSnapshotFromContext(req.Ctx) != nil {

@@ -61,6 +61,16 @@
       </button>
     </div>
 
+    <p v-if="preview" class="mt-2 text-xs text-ink-soft">
+      {{ t('admin.channels.form.nativePricing') }} · {{ t('admin.channels.form.inputPrice') }} ¥{{ perTokenToMTok(preview.input_price) }}
+      · {{ t('admin.channels.form.outputPrice') }} ¥{{ perTokenToMTok(preview.output_price) }}
+      <span v-if="preview.cache_read_price != null"> · {{ t('admin.channels.form.cacheReadPrice') }} ¥{{ perTokenToMTok(preview.cache_read_price) }}</span>
+      <span v-if="preview.cache_write_price != null"> · {{ t('admin.channels.form.cacheWrite5mPrice') }} ¥{{ perTokenToMTok(preview.cache_write_price) }}</span>
+      <span v-if="preview.cache_write_1h_price != null"> · {{ t('admin.channels.form.cacheWrite1hPrice') }} ¥{{ perTokenToMTok(preview.cache_write_1h_price) }}</span>
+      / MTok
+    </p>
+    <p v-if="lookupError" role="alert" class="mt-2 text-xs text-danger-600">{{ lookupError }}</p>
+
     <!-- Expandable content with transition -->
     <div
       class="collapsible-content"
@@ -101,7 +111,7 @@
 
         <!-- Token mode -->
         <label class="mt-3 block text-xs text-gray-500">
-          {{ t('admin.settings.pricing.currency') }}
+          {{ t(preview ? 'admin.channels.form.manualCurrency' : 'admin.settings.pricing.currency') }}
           <select :value="entry.currency || 'USD'" class="input ml-2 w-24" @change="emit('update', { ...entry, currency: ($event.target as HTMLSelectElement).value as 'USD' | 'CNY' })">
             <option value="USD">USD ($)</option>
             <option v-if="allowNativeCurrency" value="CNY">CNY (¥)</option>
@@ -318,7 +328,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -330,6 +340,7 @@ import { perTokenToMTok, getPlatformTagClass, isValidPositiveMultiplier, validat
 import { REASONING_EFFORT_LEVELS, type ReasoningEffortLevel } from '@/constants/channel'
 import type { BillingMode } from '@/api/admin/channels'
 import channelsAPI from '@/api/admin/channels'
+import { applyPriceSnapshot, canAutoPrice } from '@/utils/channelPricingSnapshot'
 
 const { t } = useI18n()
 
@@ -430,44 +441,33 @@ function removeInterval(idx: number) {
   emit('update', { ...props.entry, intervals })
 }
 
+const preview = computed(() => canAutoPrice(props.entry) && props.entry.nativePreview)
+const lookupError = ref('')
+let lookupId = 0
+
 async function onModelsUpdate(newModels: string[]) {
+  const id = ++lookupId
+  lookupError.value = ''
   const oldModels = props.entry.models
-  emit('update', { ...props.entry, models: newModels })
+  const entry = { ...props.entry, models: newModels, nativePreview: undefined }
+  emit('update', entry)
+  // Only the first model in a new entry may supply a default price.
+  if (oldModels.length || newModels.length !== 1 || !canAutoPrice(entry) || newModels[0].includes('*')) return
 
-  // 仅在「空条目首次加入单个模型」时自动填充默认价：
-  // 条目已有模型时（即使价格留空、按各模型的官方默认价回退）追加模型不应改写整条价格，
-  // 一次加入多个模型也不应把第一个模型的价格套用到整条，否则条目内所有模型都会被静默改价。
-  const addedModels = newModels.filter(m => !oldModels.includes(m))
-  if (oldModels.length !== 0 || addedModels.length !== 1) return
-
-  // 检查是否所有价格字段都为空
-  const e = props.entry
-  const hasPrice = e.input_price != null || e.output_price != null ||
-                   e.cache_write_price != null || e.cache_write_1h_price != null || e.cache_write_12h_price != null || e.cache_read_price != null
-  if (hasPrice) return
-
-  // 查询第一个新增模型的默认价格
+  const model = newModels[0]
+  const isCurrent = () => id === lookupId && props.entry.models.length === 1 &&
+    props.entry.models[0] === model && canAutoPrice(props.entry)
   try {
-    const result = await channelsAPI.getModelDefaultPricing(addedModels[0])
-    if (result.found && result.snapshot_ready !== false &&
-        (result.currency !== 'CNY' || (result.cache_write_price != null && result.cache_read_price != null))) {
-      emit('update', {
-        ...props.entry,
-        models: newModels,
-        currency: result.currency || 'USD',
-        input_price: perTokenToMTok(result.input_price ?? null),
-        output_price: perTokenToMTok(result.output_price ?? null),
-        cache_write_price: perTokenToMTok(result.cache_write_price ?? null),
-        cache_write_1h_price: perTokenToMTok(result.cache_write_1h_price ?? null),
-        cache_write_12h_price: perTokenToMTok(result.cache_write_12h_price ?? null),
-        cache_read_price: perTokenToMTok(result.cache_read_price ?? null),
-        image_input_price: perTokenToMTok(result.image_input_price ?? null),
-        image_output_price: perTokenToMTok(result.image_output_price ?? null),
-        reasoning_effort_multipliers: props.entry.reasoning_effort_multipliers ?? result.reasoning_effort_multipliers ?? null,
-      })
-    }
+    const price = await channelsAPI.getModelDefaultPricing(model)
+    // Wait for the parent to propagate any pending manual edits before applying the quote.
+    await nextTick()
+    if (!isCurrent()) return
+    const updated = applyPriceSnapshot(props.entry, price)
+    if (updated) emit('update', updated)
+    else lookupError.value = t('admin.channels.form.autoPricingMissing', { models: model })
   } catch {
-    // 查询失败不影响用户操作
+    await nextTick()
+    if (isCurrent()) lookupError.value = t('admin.channels.form.autoPricingError')
   }
 }
 </script>

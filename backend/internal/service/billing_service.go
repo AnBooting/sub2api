@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"log"
-	"maps"
 	"math"
 	"strings"
 	"sync"
@@ -97,6 +96,8 @@ type BillingCache interface {
 
 // ModelPricing 模型价格配置（per-token价格，与LiteLLM格式一致）
 type ModelPricing struct {
+	policyModel        string // Explicit catalog alias target, frozen with the quote.
+	priceOverrides     tokenPriceOverrides
 	TokenPricePresence TokenPricePresence
 	Currency           string
 	PricingSource      string
@@ -115,7 +116,6 @@ type ModelPricing struct {
 	CacheCreationPricePerToken         float64 // 缓存创建每token价格 (USD)
 	CacheCreationPricePerTokenPriority float64 // priority service tier 下缓存创建每token价格 (USD)
 	CacheCreationPriceExplicit         bool    // 是否由渠道/区间定价显式设定（为 true 时即使 == 0 也不回退）
-	priceOverrides                     tokenPriceOverrides
 	CacheReadPricePerToken             float64            // 缓存读取每token价格 (USD)
 	CacheReadPricePerTokenPriority     float64            // priority service tier 下缓存读取每token价格 (USD)
 	FastMultiplier                     *float64           // 渠道显式 Fast/priority 倍率；nil 时沿用模型目录行为
@@ -355,12 +355,8 @@ func resolvedChannelTimeMultiplier(resolved *ResolvedPricing, at time.Time) floa
 var ErrModelPricingUnavailable = errors.New("pricing not found")
 
 // ---- DeepSeek 官方低谷价（$/token）----
-// 2026-09-10 官方公告：DeepSeek-V4.1-Flash（新名 deepseek-flash）大幅降价，
-// Flash 低谷价降为 $0.15/$0.60/$0.003 per MTok（输入缓存未命中/输出/缓存命中）；
-// 官方后续确认 2026-09-14 后继续提供 deepseek-v4-pro，计费方式保持不变。
-// Source: https://api-docs.deepseek.com/updates/
-//
-//	https://api-docs.deepseek.com/quick_start/pricing
+// Pro 与 Flash 按各自的官方档位计价，不因历史路由公告跨档。
+// Source: https://api-docs.deepseek.com/quick_start/pricing
 //
 // 高峰价 = 2× 低谷价；高峰时段 01:00–04:00 与 06:00–10:00 UTC（仅工作日），
 // 北京时间周六/周日全天低谷。时段判定见 deepseekPeakMultiplierWithCalendar。
@@ -395,10 +391,18 @@ func isDeepSeekModel(model string) bool {
 	return strings.HasPrefix(key, "deepseek-")
 }
 
-// isDeepSeekProModel 仅按模型名判断 Pro 档，保留版本化名称（如 deepseek-v4-pro-0813）。
+// isDeepSeekProModel 判断模型名是否归入 deepseek-v4-pro 档（含版本化名称，
+// 如 deepseek-v4-pro-0813）。
 func isDeepSeekProModel(model string) bool {
 	name := lastSegment(strings.ToLower(strings.TrimSpace(model)))
 	return name == "deepseek-pro-latest" || strings.Contains(name, "deepseek-v4-pro")
+}
+
+func deepSeekUSDBaseRates(model string) (input, output, cacheRead float64) {
+	if isDeepSeekProModel(model) {
+		return deepseekProOffPeakInputPrice, deepseekProOffPeakOutputPrice, deepseekProOffPeakCacheRead
+	}
+	return deepseekFlashOffPeakInputPrice, deepseekFlashOffPeakOutputPrice, deepseekFlashOffPeakCacheRead
 }
 
 // BillingService 计费服务
@@ -1711,6 +1715,11 @@ func (s *BillingService) HasIdentifiedTokenPricing(model string) bool {
 		return false
 	}
 	if s.pricingService != nil {
+		if s.pricingService.GetControls().NativeCNYEnabled {
+			if card, required := s.pricingService.nativeCardForModel(model); required {
+				return validNativeCard(card)
+			}
+		}
 		// 仅有图片价的条目不能用于 token 计费，口径与 GetModelPricing 保持一致。
 		if pricing := s.pricingService.GetIdentifiedModelPricing(model); pricing != nil && !pricing.TokenPricingAbsent {
 			return true
@@ -1757,8 +1766,7 @@ func (s *BillingService) CacheStoragePricePerTokenHour(model string) float64 {
 	return builtinGeminiCacheStoragePrice(model)
 }
 
-// getModelPricingAt 保留带计费时点的内部调用接口。DeepSeek 默认低谷价
-// 仅由模型决定，峰谷倍率由统一计费入口按请求时点处理。
+// getModelPricingAt 使用显式计费时点解析价卡，供展示、预估和历史补账共用。
 //
 // 两级查价：字面名完整跑一遍查找链（LiteLLM → fallback），未命中且名含
 // ":tag" 时用剥 tag 名重查一次（pricingAt 原样传递）。字面优先：bedrock
@@ -1822,6 +1830,9 @@ func (s *BillingService) getModelPricingAtOnce(model string, pricingAt time.Time
 			litellmPricing = nil
 		}
 		if litellmPricing != nil {
+			if litellmPricing.AliasOf != "" {
+				model = litellmPricing.AliasOf
+			}
 			// 启用 5m/1h 分类计费的条件：
 			// 1. 存在 1h 价格
 			// 2. 1h 价格 > 5m 价格（防止 LiteLLM 数据错误导致少收费）
@@ -1832,6 +1843,7 @@ func (s *BillingService) getModelPricingAtOnce(model string, pricingAt time.Time
 				Currency:                           "USD",
 				TokenPricePresence:                 litellmPricing.TokenPricePresence,
 				PricingSource:                      "catalog",
+				policyModel:                        litellmPricing.AliasOf,
 				priceOverrides:                     litellmPricing.priceOverrides,
 				InputPricePerToken:                 litellmPricing.InputCostPerToken,
 				InputPricePerTokenPriority:         litellmPricing.InputCostPerTokenPriority,
@@ -1892,27 +1904,15 @@ func (s *BillingService) getModelPricingWithChannelAt(model string, channelPrici
 	if !hasChannelTokenOverrides(channelPricing) {
 		return s.getModelPricingAt(model, pricingAt)
 	}
-	pricing, err := s.getUSDModelPricingAt(model, pricingAt)
-	if channelPricing.Currency == "CNY" {
-		pricing = &ModelPricing{Currency: "CNY", CacheCreationPriceExplicit: true}
-		err = nil
+	resolver := NewModelPricingResolver(nil, s)
+	resolved := resolver.resolveConfiguredPricing(channelPricing, model, PricingSourceChannel, pricingAt)
+	if resolved.pricingError != nil {
+		return nil, resolved.pricingError
 	}
-	if err != nil {
-		return nil, err
+	if resolved.BasePricing == nil {
+		return nil, ErrModelPricingUnavailable
 	}
-	if channelPricing == nil {
-		return pricing, nil
-	}
-	// 防止修改 fallbackPrices 中的共享指针
-	cloned := *pricing
-	pricing = &cloned
-	applyChannelTokenPriceOverrides(pricing, channelPricing)
-	pricing.FastMultiplier = channelPricing.FastMultiplier
-	pricing.FlexMultiplier = channelPricing.FlexMultiplier
-	pricing.UltrafastMultiplierOverride = channelPricing.UltrafastMultiplier
-	pricing.ReasoningEffortMultipliers = maps.Clone(channelPricing.ReasoningEffortMultipliers)
-	applyChannelImagePriceOverrides(channelPricing, pricing)
-	return pricing, nil
+	return resolved.BasePricing, nil
 }
 
 // channelTierOverridePrice applies a Standard-tier override while preserving
@@ -2013,7 +2013,7 @@ type CostInput struct {
 // CalculateCostUnified 统一计费入口，支持三种计费模式。
 // 使用 ModelPricingResolver 解析定价，然后根据 BillingMode 分发计算。
 func (s *BillingService) CalculateCostUnified(input CostInput) (*CostBreakdown, error) {
-	if input.Resolver == nil && (input.Resolved != nil || RequestPricingSnapshotFromContext(input.Ctx) != nil) {
+	if input.Resolver == nil && (input.Resolved != nil || RequestPricingSnapshotFromContext(input.Ctx) != nil || isDeepSeekModel(s.pricingService.canonicalPricingModel(input.Model))) {
 		input.Resolver = NewModelPricingResolver(nil, s)
 	}
 	if input.Resolver == nil {
@@ -2090,12 +2090,7 @@ func (s *BillingService) calculateTokenCost(resolved *ResolvedPricing, input Cos
 		// 选择最低档；未命中时自然回退到渠道基础价。
 		pricingContext = 1
 	}
-	pricing := input.Resolver.GetIntervalPricing(resolved, pricingContext)
-	if pricing == nil {
-		return nil, fmt.Errorf("no pricing available for model: %s: %w", input.Model, ErrModelPricingUnavailable)
-	}
-
-	// 峰谷计费时点：优先请求级 PricingAt，零值回退当前时刻。
+	// 优先使用请求的计费时点，其次使用解析时的快照，最后才使用当前时刻。
 	pricingAt := input.PricingAt
 	if pricingAt.IsZero() {
 		pricingAt = resolved.pricingAt
@@ -2104,38 +2099,15 @@ func (s *BillingService) calculateTokenCost(resolved *ResolvedPricing, input Cos
 		pricingAt = timezone.Now()
 	}
 
-	// 默认价卡（Source=LiteLLM）应用 DeepSeek 官方价强制覆盖（幂等，GetModelPricing
-	var nativeErr error
-	pricing, nativeErr = resolveNativeTokenPricing(pricing, input.Tokens, pricingAt)
-	if nativeErr != nil {
-		return nil, nativeErr
+	pricing, err := input.Resolver.tokenPricingForUsage(resolved, pricingContext, input.Tokens, pricingAt)
+	if err != nil {
+		return nil, fmt.Errorf("model %s: %w", input.Model, err)
 	}
-	// 内部已强制过）；分组/渠道自定义定价保留运营者配置，不强制覆盖官方价。
-	pricing = s.applyModelSpecificPricingPolicyEx(input.Model, pricing, resolved.Source == PricingSourceLiteLLM, pricingAt)
-
-	// DeepSeek 模型默认价卡按官方峰谷口径调整：高峰时段（01:00–04:00 与
-	// 06:00–10:00 UTC，仅工作日；北京时间周末全天低谷）按 2× 低谷价计费。
-	// 仅作用于默认价卡（Source=LiteLLM，无分组/渠道自定义定价）——分组/渠道
-	// 自定义定价及 override_file 显式覆盖的字段不叠加。先克隆再乘，避免污染共享价卡。
-	if pricing.Currency != "CNY" && resolved.Source == PricingSourceLiteLLM && isDeepSeekModel(input.Model) {
-		calendar := resolved.deepseekCalendar
-		if calendar == nil {
-			calendar = requestDeepseekCalendar(input.Ctx, s.pricingService, pricingAt)
-		}
-		if mult := deepseekPeakMultiplierWithCalendar(pricingAt, calendar); mult > 1 {
-			peak := scaleDeepSeekTokenPricing(pricing, mult)
-			if pricing.priceOverrides.input {
-				peak.InputPricePerToken = pricing.InputPricePerToken
-			}
-			if pricing.priceOverrides.output {
-				peak.OutputPricePerToken = pricing.OutputPricePerToken
-			}
-			if pricing.priceOverrides.cacheRead {
-				peak.CacheReadPricePerToken = pricing.CacheReadPricePerToken
-			}
-			pricing = peak
-		}
+	if pricing == nil {
+		return nil, fmt.Errorf("no pricing available for model: %s: %w", input.Model, ErrModelPricingUnavailable)
 	}
+	pricing = s.applyModelSpecificPricingPolicyEx(input.Model, pricing, false, pricingAt)
+	pricing = resolved.applyDeepSeekPeriod(pricing, pricingAt)
 
 	// 官方长上下文阶梯仅在无区间定价时应用（区间定价已包含上下文分层）。
 	applyLongCtx := len(resolved.Intervals) == 0 && contextTierPricingEnabled && !input.DisableModelLongContextPricing
@@ -2537,6 +2509,15 @@ func (s *BillingService) calculateCostInternalWithPolicy(
 	channelPricing *ChannelModelPricing,
 	longContextBillingEnabled bool,
 ) (*CostBreakdown, error) {
+	if isDeepSeekModel(s.pricingService.canonicalPricingModel(model)) {
+		resolver := NewModelPricingResolver(nil, s)
+		in := CostInput{Model: model, Tokens: tokens, RateMultiplier: rateMultiplier, ServiceTier: serviceTier, Resolver: resolver, PricingAt: timezone.Now(), DisableModelLongContextPricing: !longContextBillingEnabled}
+		if channelPricing != nil {
+			in.Resolved = resolver.resolveConfiguredPricing(channelPricing, model, PricingSourceChannel, in.PricingAt)
+			resolver.applyDeepSeekPeak(nil, PricingInput{Model: model, PricingAt: in.PricingAt}, in.Resolved)
+		}
+		return s.CalculateCostUnified(in)
+	}
 	var pricing *ModelPricing
 	var err error
 	if channelPricing != nil {
@@ -2559,17 +2540,13 @@ func (s *BillingService) calculateCostInternalWithPolicy(
 // 强制覆盖；GPT-5.6 缺 cache_write 价时按官方规则补 1.25 倍输入价；Fast/priority
 // 档按业务倍率改写（本地/远程目录的 priority 价可能沿用官方旧口径）。长上下文
 // 阶梯不在此处补齐：一律由目录数据（above_XXXk 折算或显式 long_context_* 字段）
-// 驱动。分组/渠道自定义定价用 applyModelSpecificPricingPolicyEx 关闭
-// DeepSeek 官方价强制覆盖，保留运营者配置。
+// 驱动。渠道/分组的自定义价和已冻结的请求不重新套用官方价。
 func (s *BillingService) applyModelSpecificPricingPolicy(model string, pricing *ModelPricing) *ModelPricing {
 	return s.applyModelSpecificPricingPolicyEx(model, pricing, true, time.Time{})
 }
 
 // applyModelSpecificPricingPolicyEx 与 applyModelSpecificPricingPolicy 相同，
-// 但由调用方控制是否强制 DeepSeek 官方价（forceDeepSeekRates）。
-// GPT-6.2 Ultrafast 按请求时点计算。
-// calculateTokenCost 对分组/渠道自定义定价（Source 非 LiteLLM）传 false：
-// 强制覆盖会把运营者配置的售价盖回官方价，违反自定义定价语义。
+// 但仅在选择基础价卡时应用 DeepSeek 官方档位，不覆盖渠道和请求快照。
 func (s *BillingService) applyModelSpecificPricingPolicyEx(model string, pricing *ModelPricing, forceDeepSeekRates bool, pricingAt time.Time) *ModelPricing {
 	if pricing != nil && pricing.Currency == "CNY" {
 		return pricing
@@ -2577,21 +2554,14 @@ func (s *BillingService) applyModelSpecificPricingPolicyEx(model string, pricing
 	if pricing == nil {
 		return nil
 	}
-	// DeepSeek 模型：目录/回退数据使用官方低谷价；override_file 显式覆盖的字段保留。
-	// （Flash 三档为 2026-09-10 官方降价后口径）。这是覆盖远端旧价的关键——远端
-	// 仓库不可改，生产会先拉到旧价，必须在此兜底修正；克隆后再覆盖，避免污染
-	// 共享 fallbackPrices 指针。
-	// 档位判定：deepseek-pro-latest 和 deepseek-v4-pro（含版本化名称）归 Pro 档，
-	// 其余 deepseek-*（含已停服的 chat/reasoner 与未知型号）统一归 flash 档。
-	// 官方后续保留了 Pro 服务及其计费方式，Pro 不按日期切换成 Flash 价。
-	// 高峰时段倍率不在本函数处理，由 calculateTokenCost 按 deepseekPeakMultiplierWithCalendar
-	// 对默认价卡另行叠加（分组/渠道自定义定价不叠加）。
+	if pricing.policyModel != "" {
+		model = pricing.policyModel
+	}
+	// Pro 与 Flash 都保留独立档位。仅修正未被运营者显式覆盖的基础价，
+	// 预扣和结算在解析完渠道、手填价后按请求快照应用峰谷。
 	if forceDeepSeekRates && isDeepSeekModel(model) {
 		cloned := *pricing
-		inputPrice, outputPrice, cacheReadPrice := deepseekFlashOffPeakInputPrice, deepseekFlashOffPeakOutputPrice, deepseekFlashOffPeakCacheRead
-		if isDeepSeekProModel(model) {
-			inputPrice, outputPrice, cacheReadPrice = deepseekProOffPeakInputPrice, deepseekProOffPeakOutputPrice, deepseekProOffPeakCacheRead
-		}
+		inputPrice, outputPrice, cacheReadPrice := deepSeekUSDBaseRates(model)
 		if !cloned.priceOverrides.input {
 			cloned.InputPricePerToken = inputPrice
 		}

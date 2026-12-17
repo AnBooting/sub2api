@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	infraerrors "github.com/Wei-Shaw/sub2api/internal/pkg/errors"
@@ -622,13 +623,12 @@ func (h *ChannelHandler) GetModelDefaultPricing(c *gin.Context) {
 		return
 	}
 
-	pricing, err := h.billingService.GetModelPricing(model)
-	if err != nil {
-		// 模型不在定价列表中
+	pricing := h.billingService.ModelDefaultPricingAt(model, time.Now())
+	if !pricing.Found {
 		response.Success(c, gin.H{"found": false})
 		return
 	}
-	response.Success(c, pricing.DefaultPricingSnapshot())
+	response.Success(c, pricing)
 }
 
 // SyncPricingModels 返回 LiteLLM 定价目录中指定平台的最新模型列表

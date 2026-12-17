@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -606,10 +607,14 @@ func TestDeepseekOverrideFileTokenPrices(t *testing.T) {
 			require.InDelta(t, tc.offPeak.input, pricing.InputPricePerToken, 1e-15)
 			require.InDelta(t, tc.offPeak.output, pricing.OutputPricePerToken, 1e-15)
 			require.InDelta(t, tc.offPeak.cacheRead, pricing.CacheReadPricePerToken, 1e-15)
-			estimate, err := billing.CalculateCost(tc.model, tokens, 1)
-			require.NoError(t, err)
-			want := 1000*tc.offPeak.input + 500*tc.offPeak.output + 2000*tc.offPeak.cacheRead
-			require.InDelta(t, want, estimate.TotalCost, 1e-12)
+			// CalculateCost supplies the current instant; pin it in a synctest bubble
+			// so this override-specific legacy estimate remains off-peak and stable.
+			synctest.Test(t, func(t *testing.T) {
+				estimate, err := billing.CalculateCost(tc.model, tokens, 1)
+				require.NoError(t, err)
+				want := 1000*tc.offPeak.input + 500*tc.offPeak.output + 2000*tc.offPeak.cacheRead
+				require.InDelta(t, want, estimate.TotalCost, 1e-12)
+			})
 		})
 	}
 }
