@@ -11,7 +11,7 @@ import (
 func TestUsageProbeTemplates(t *testing.T) {
 	claude, err := createTestPayload("claude")
 	require.NoError(t, err)
-	for _, v := range []any{claude, createOpenAITestPayload("gpt", false), createOpenAITestPayload("gpt", true), createOpenAIChatCompletionsTestPayload("gpt", ""), createOpenAICompactProbePayload("gpt", true)} {
+	for _, v := range []any{claude, createOpenAITestPayload("gpt", false), createOpenAITestPayload("gpt", true), createOpenAICompactProbePayload("gpt", true)} {
 		b, err := json.Marshal(v)
 		require.NoError(t, err)
 		require.True(t, IsUsageProbe(b))
@@ -25,12 +25,12 @@ func TestUsageProbeTemplates(t *testing.T) {
 }
 
 func TestUsageProbeBoundaries(t *testing.T) {
-	for _, body := range []string{`{"messages":[{"role":"user","content":" hi "}]}`,
+	for _, body := range []string{`{"input":"hello"}`, `{"input":"ping"}`, `{"messages":[{"role":"user","content":" hi "}]}`,
 		`{"input":[{"role":"user","content":"hi"}]}`,
 		`{"input":"你好"}`,
 		`{"contents":[{"parts":[{"text":"hi"}]}]}`,
 		`{"messages":[{"role":"user","content":[{"type":"text","text":"HI"}]}]}`} {
-		require.True(t, IsUsageProbe([]byte(body)), body)
+		require.False(t, IsUsageProbe([]byte(body)), body)
 	}
 	for _, body := range []string{`{"messages":[{"role":"user","content":"hello"},{"role":"assistant","content":"hi"},{"role":"user","content":"hi"}]}`,
 		`{"messages":[{"role":"system","content":"x"},{"role":"user","content":"你好"}]}`,

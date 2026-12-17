@@ -17,7 +17,7 @@ func TestUsageProbePolicy(t *testing.T) {
 		c, _ := gin.CreateTestContext(w)
 		c.Request = httptest.NewRequest("POST", "/v1/chat/completions", nil)
 		key := &service.APIKey{Group: &service.Group{BlockProbes: blocked}}
-		marked, stop := applyUsageProbePolicy(c, key, []byte(`{"messages":[{"role":"user","content":"hi"}]}`))
+		marked, stop := applyUsageProbePolicy(c, key, []byte(`{"model":"example","max_tokens":50,"messages":[{"role":"user","content":"Calculate and respond with ONLY the number, nothing else.\n\nQ: 3 + 5 = ?\nA: 8\n\nQ: 12 - 7 = ?\nA: 5\n\nQ: 4 + 2 = ?\nA:"}]}`))
 		require.True(t, marked.IsProbe)
 		require.False(t, key.IsProbe)
 		require.Equal(t, blocked, stop)
@@ -41,7 +41,7 @@ func TestBlockedProbeStopsBeforeForwarding(t *testing.T) {
 		t.Run(path, func(t *testing.T) {
 			w := httptest.NewRecorder()
 			c, _ := gin.CreateTestContext(w)
-			c.Request = httptest.NewRequest("POST", path, strings.NewReader(`{"model":"example","messages":[{"role":"user","content":"你好"}]}`))
+			c.Request = httptest.NewRequest("POST", path, strings.NewReader(`{"model":"example","max_tokens":50,"messages":[{"role":"user","content":"Calculate and respond with ONLY the number, nothing else.\n\nQ: 3 + 5 = ?\nA: 8\n\nQ: 12 - 7 = ?\nA: 5\n\nQ: 4 + 2 = ?\nA:"}]}`))
 			c.Set(string(middleware.ContextKeyAPIKey), &service.APIKey{Group: &service.Group{BlockProbes: true}})
 			c.Set(string(middleware.ContextKeyUser), middleware.AuthSubject{UserID: 1})
 			serve(c)

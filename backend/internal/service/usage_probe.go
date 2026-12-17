@@ -103,10 +103,6 @@ func IsUsageProbe(body []byte) bool {
 			return false
 		}
 	}
-	switch strings.ToLower(strings.TrimSpace(text)) {
-	case "hi", "hello", "你好", "ping":
-		return true
-	}
 	return monitorProbePattern.MatchString(text) &&
 		(r.Get("max_tokens").Int() == monitorChallengeMaxTokens || r.Get("generationConfig.maxOutputTokens").Int() == monitorChallengeMaxTokens)
 }

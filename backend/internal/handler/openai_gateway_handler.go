@@ -3258,18 +3258,19 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	}
 	cyberBlockedThisConn := false
 	cyberBlockPendingAfterFailover := false
-	var cyberTurnBodiesMu sync.Mutex
+	var turnBodiesMu sync.Mutex
+	probeTurns := map[int]bool{1: firstTurnProbe}
 	cyberTurnBodies := map[int][]byte{1: append([]byte(nil), firstMessage...)}
 	setCyberTurnBody := func(turn int, payload []byte) {
-		cyberTurnBodiesMu.Lock()
+		turnBodiesMu.Lock()
 		cyberTurnBodies[turn] = append([]byte(nil), payload...)
-		cyberTurnBodiesMu.Unlock()
+		turnBodiesMu.Unlock()
 	}
 	takeCyberTurnBody := func(turn int) []byte {
-		cyberTurnBodiesMu.Lock()
+		turnBodiesMu.Lock()
 		body := cyberTurnBodies[turn]
 		delete(cyberTurnBodies, turn)
-		cyberTurnBodiesMu.Unlock()
+		turnBodiesMu.Unlock()
 		return body
 	}
 
@@ -3962,6 +3963,19 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				}
 				c.Set(securityAuditWSTurnContextKey, turn)
 				service.BeginOpsStreamTurn(c, turn)
+				// The initial frame is checked before scheduling; subsequent frames
+				// need the same policy before they reach an upstream connection.
+				turnBodiesMu.Lock()
+				if service.IsUsageProbe(payload) {
+					probeTurns[turn] = true
+				}
+				isProbe := probeTurns[turn]
+				turnBodiesMu.Unlock()
+				c.Set("is_probe", isProbe)
+				if isProbe && apiKey.Group != nil && apiKey.Group.BlockProbes {
+					service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalPolicyDenied)
+					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, probeBlockedMessage, nil)
+				}
 				setCyberTurnBody(turn, payload)
 				// 连接级 cyber session gate 也在 BeforeRequest 先执行，使 native 与
 				// passthrough ingress 都能在 BeforeTurn 及上游写入前无副作用地拒绝。
@@ -4196,6 +4210,12 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				observeSent(service.RequestAttemptBudgetFromContext(attemptCtx), account.ID)
 				turnStart := getTurnStart(turn)
 				cyberBlockBody := takeCyberTurnBody(turn)
+				turnBodiesMu.Lock()
+				isProbe := probeTurns[turn]
+				if turnErr == nil {
+					delete(probeTurns, turn)
+				}
+				turnBodiesMu.Unlock()
 				// 每次 attempt 都清 cyber mark；failover 链结束前保留 recorded guard，
 				// 避免同一逻辑 turn 换号后重复落风控。CyberBlocked 必须在 submit 前
 				// 同步预捕获（task 闭包由 worker 池异步执行，届时 mark 已清除）。
@@ -4303,7 +4323,7 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 					delete(sentByBudget, budget)
 					sentMu.Unlock()
 				}
-				if turn == 1 && firstTurnProbe {
+				if isProbe {
 					marked := *input.APIKey
 					marked.IsProbe = true
 					input.APIKey = &marked
