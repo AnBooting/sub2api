@@ -1,7 +1,7 @@
 <template>
   <AppLayout>
     <CreativeCanvas v-if="canvas" ref="board" :key-id="canvasKey?.id || 0" :api-key="canvasKey?.key || ''" :model="canvasModel" :limit="batchMode ? selectedModelReferenceLimit : directReferenceLimit"
-      :platform="canvasKey?.group?.platform || ''" :batch="batchMode" :pricing="directChoice" :busy="submitting" @generate="generate">
+      :platform="canvasKey?.group?.platform || ''" :batch="batchMode" :subscription="canvasKey?.group?.subscription_type === 'subscription'" :pricing="directChoice" :busy="submitting" @generate="generate">
       <div v-if="geminiApiKeys.length" class="flex gap-2">
         <button class="btn" :class="!batchMode ? 'btn-primary':'btn-secondary'" :disabled="submitting" @click="batchMode=false">{{ t('portal.direct') }}</button>
         <button class="btn" :class="batchMode ? 'btn-primary':'btn-secondary'" :disabled="submitting" @click="batchMode=true">{{ t('nav.batchImage') }}</button>

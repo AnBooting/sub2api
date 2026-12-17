@@ -399,6 +399,7 @@ const props = defineProps<{
   busy: boolean
   platform: string
   batch: boolean
+  subscription: boolean
   pricing?: { group: ModelPlazaGroup; model: PlazaModel }
 }>()
 const emit = defineEmits<{ generate: [shots: Shot[], title: string] }>()
@@ -748,9 +749,11 @@ watch(
   },
   { immediate: true }
 )
-const amounts = computed(() => {
-  const balance = auth.user!.balance
+const usesWallet = computed(() => props.batch || !props.subscription)
+const amounts = computed<{ balance?: number; estimate?: number; hold?: number; remaining?: number }>(() => {
   const estimate = quote.value && quote.value.price * count.value
+  if (!usesWallet.value) return { estimate }
+  const balance = auth.user!.balance
   return {
     balance,
     estimate,
@@ -758,9 +761,10 @@ const amounts = computed(() => {
     remaining: estimate === undefined ? undefined : balance - estimate
   }
 })
-const insufficient = computed(
-  () => amounts.value.balance < (amounts.value.hold ?? amounts.value.estimate ?? 0)
-)
+const insufficient = computed(() => {
+  const { balance, hold, estimate } = amounts.value
+  return balance !== undefined && balance < (hold ?? estimate ?? 0)
+})
 </script>
 <style scoped>
 .tab {

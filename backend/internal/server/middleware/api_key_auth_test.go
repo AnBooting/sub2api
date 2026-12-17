@@ -1792,3 +1792,40 @@ func (r *stubUserSubscriptionRepo) IncrementUsage(ctx context.Context, id int64,
 func (r *stubUserSubscriptionRepo) BatchUpdateExpiredStatus(ctx context.Context) (int64, error) {
 	return 0, errors.New("not implemented")
 }
+
+func TestZeroBalanceBatchImageQuote(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	cfg := &config.Config{RunMode: config.RunModeStandard}
+	now := time.Now()
+	keyRepo := &stubApiKeyRepo{getByKey: func(_ context.Context, token string) (*service.APIKey, error) {
+		key := &service.APIKey{ID: 1, Key: token, Status: service.StatusActive,
+			User: &service.User{ID: 1, Status: service.StatusActive}}
+		if token == "expired" {
+			key.ExpiresAt = &now
+		}
+		return key, nil
+	}}
+	keys := service.NewAPIKeyService(keyRepo, nil, nil, nil, nil, nil, cfg)
+	router := gin.New()
+	router.Use(gin.HandlerFunc(NewAPIKeyAuthMiddleware(keys, nil, cfg)))
+	router.Any("/v1/images/batches/quote", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	router.POST("/v1/images/batches", func(c *gin.Context) { c.Status(http.StatusNoContent) })
+	for _, tc := range []struct {
+		name, method, path, token string
+		status                    int
+	}{
+		{"quote", http.MethodPost, "/v1/images/batches/quote", "active", http.StatusNoContent},
+		{"unauthenticated quote", http.MethodPost, "/v1/images/batches/quote", "", http.StatusUnauthorized},
+		{"expired key", http.MethodPost, "/v1/images/batches/quote", "expired", http.StatusForbidden},
+		{"submission", http.MethodPost, "/v1/images/batches", "active", http.StatusForbidden},
+		{"other method", http.MethodGet, "/v1/images/batches/quote", "active", http.StatusForbidden},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := httptest.NewRequest(tc.method, tc.path, nil)
+			req.Header.Set("x-api-key", tc.token)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			require.Equal(t, tc.status, w.Code, w.Body.String())
+		})
+	}
+}

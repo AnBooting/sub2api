@@ -162,11 +162,24 @@ func TestCalculateCostUnified_DeepSeekExplicitAliasGetsPeakMultiplier(t *testing
 	billing := NewBillingService(&config.Config{}, pricing)
 	resolver := NewModelPricingResolver(nil, billing)
 	tokens := UsageTokens{InputTokens: 1000, OutputTokens: 500, CacheReadTokens: 1000}
-	low, err := billing.CalculateCostUnified(CostInput{Ctx: context.Background(), Model: "flash-alias", Tokens: tokens, RateMultiplier: 1, Resolver: resolver, PricingAt: time.Date(2026, 8, 24, 12, 0, 0, 0, time.UTC)})
-	require.NoError(t, err)
-	peak, err := billing.CalculateCostUnified(CostInput{Ctx: context.Background(), Model: "flash-alias", Tokens: tokens, RateMultiplier: 1, Resolver: resolver, PricingAt: time.Date(2026, 8, 24, 2, 0, 0, 0, time.UTC)})
-	require.NoError(t, err)
-	require.InDelta(t, low.TotalCost*2, peak.TotalCost, 1e-10)
+	for _, tc := range []struct {
+		name       string
+		hourUTC    int
+		multiplier float64
+	}{
+		{"morning peak", 2, 2},
+		{"afternoon peak", 7, 2},
+		{"off peak", 12, 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := billing.CalculateCostUnified(CostInput{
+				Ctx: context.Background(), Model: "flash-alias", Tokens: tokens, RateMultiplier: 1,
+				Resolver: resolver, PricingAt: time.Date(2026, 8, 24, tc.hourUTC, 0, 0, 0, time.UTC),
+			})
+			require.NoError(t, err)
+			require.InDelta(t, 0.000453*tc.multiplier, got.TotalCost, 1e-10)
+		})
+	}
 }
 
 func TestCalculateCostUnified_DeepseekGroupPricingIsOperatorDefined(t *testing.T) {
