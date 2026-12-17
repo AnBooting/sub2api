@@ -6,8 +6,9 @@
 
   <!-- 独立形态:自带导航条(logo/站名 + 登录/回后台) -->
   <div v-else class="min-h-screen bg-[#f5f6f8] dark:bg-paper">
-    <PlazaNavBar />
+    <PlazaNavBar><ScenePicker /></PlazaNavBar>
     <main class="mx-auto max-w-[1480px] px-4 py-6 sm:px-6 lg:px-10">
+      <div v-if="scene !== 'blue'" class="relative mb-5 h-28 overflow-hidden rounded-xl"><HomeScene class="compact" /></div>
       <ModelPlazaContent :response="data" :loading="loading" :error="loadFailed" @retry="load" />
     </main>
   </div>
@@ -17,6 +18,9 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useRoute } from 'vue-router'
+import HomeScene from '@/components/portal/HomeScene.vue'
+import ScenePicker from '@/components/portal/ScenePicker.vue'
+import { theme as scene } from '@/composables/useScene'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import PlazaNavBar from '@/components/modelPlaza/PlazaNavBar.vue'
 import ModelPlazaContent from '@/components/modelPlaza/ModelPlazaContent.vue'

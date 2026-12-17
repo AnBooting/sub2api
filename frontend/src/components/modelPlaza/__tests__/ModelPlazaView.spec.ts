@@ -7,8 +7,8 @@ afterAll(() => vi.unstubAllGlobals())
 import { enableAutoUnmount, flushPromises, mount, RouterLinkStub } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
 import { createI18n } from 'vue-i18n'
-import en from '@/i18n/locales/en/dashboard'
-import zh from '@/i18n/locales/zh/dashboard'
+import en from '@/i18n/locales/en'
+import zh from '@/i18n/locales/zh'
 import { getModelPlaza, type ModelPlazaResponse } from '@/api/modelPlaza'
 import ModelPlazaView from '@/views/ModelPlazaView.vue'
 
@@ -53,7 +53,7 @@ describe('ModelPlazaView', () => {
     expect(wrapper.get('img').attributes('src')).toBe('/custom.svg')
     expect(wrapper.text()).toContain('My portal')
     expect(wrapper.get('h1').text()).toBe('模型广场')
-    expect(wrapper.get('strong').text()).toBe('计价说明')
+    expect(wrapper.get('.plaza-description strong').text()).toBe('计价说明')
     expect(wrapper.get('details').text()).toContain('不一定是最低价')
     expect(wrapper.get('details').text()).toContain('Credit')
     expect(wrapper.findAllComponents(RouterLinkStub).map(link => link.props('to'))).toContainEqual({
@@ -62,7 +62,7 @@ describe('ModelPlazaView', () => {
     i18n.global.locale.value = 'en'
     await flushPromises()
     expect(wrapper.get('h1').text()).toBe('Model Plaza')
-    expect(wrapper.get('strong').text()).toBe('Pricing')
+    expect(wrapper.get('.plaza-description strong').text()).toBe('Pricing')
     expect(wrapper.get('details').text()).toContain('not necessarily the lowest price')
   })
 

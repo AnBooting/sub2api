@@ -166,6 +166,7 @@
 
     <!-- 底部：图纸工具 -->
     <div class="mt-auto border-t border-rule p-2">
+      <ScenePicker :expanded="!sidebarCollapsed" />
       <button
         type="button"
         class="sidebar-link mb-0.5 w-full"
@@ -233,6 +234,7 @@
 </template>
 
 <script setup lang="ts">
+import ScenePicker from '@/components/portal/ScenePicker.vue'
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -836,6 +838,7 @@ function buildSelfNavItems(): NavItem[] {
   const items: NavItem[] = [
     { path: '/dashboard', label: t('dashboard.personal'), icon: DashboardIcon },
     { path: '/keys', label: t('nav.apiKeys'), icon: KeyIcon },
+    { path: '/canvas', label: t('portal.canvas'), icon: BatchImageIcon, hideInSimpleMode: true },
     { path: '/batch-image', label: t('nav.batchImage'), icon: BatchImageIcon, hideInSimpleMode: true, featureFlag: flagBatchImageAccess },
     { path: '/usage', label: t('nav.usage'), icon: ChartIcon, hideInSimpleMode: true },
     { path: '/available-channels', label: t('nav.availableChannels'), icon: ChannelIcon, hideInSimpleMode: true, featureFlag: flagAvailableChannels },
@@ -849,6 +852,7 @@ function buildSelfNavItems(): NavItem[] {
     { path: '/affiliate', label: t('nav.affiliate'), icon: UsersIcon, hideInSimpleMode: true, featureFlag: flagAffiliate },
     { path: '/media-canvas', label: t('mediaCanvas.title'), icon: MediaCanvasIcon, hideInSimpleMode: true },
     { path: '/video-tasks', label: t('videoTasks.title'), icon: VideoTasksIcon, hideInSimpleMode: true },
+    { path: '/docs', label: t('portal.guide'), icon: HelpIcon },
     { path: '/help', label: t('nav.help'), icon: HelpIcon },
     { path: '/profile', label: t('nav.profile'), icon: UserIcon },
     { path: '/settings/mcp', label: t('mcp.title'), icon: MCPIcon, featureFlag: flagMCP },

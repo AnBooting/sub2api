@@ -216,6 +216,19 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/docs',
+    name: 'Docs',
+    component: () => import('@/views/public/DocsView.vue'),
+    meta: { requiresAuth: false, title: 'User guide', titleKey: 'portal.guide' }
+  },
+  {
+    path: '/canvas',
+    name: 'Canvas',
+    component: () => import('@/views/user/BatchImageGuideView.vue'),
+    props: route => ({ canvas: true, initialModel: route.query.model, initialGroup: Number(route.query.group) }),
+    meta: { requiresAuth: true, title: 'Creative canvas', titleKey: 'portal.canvas' }
+  },
+  {
     path: '/batch-image',
     name: 'BatchImageGuide',
     alias: '/docs/batch-image',
@@ -837,6 +850,9 @@ const router = createRouter({
     // Scroll to saved position when using browser back/forward
     if (savedPosition) {
       return savedPosition
+    }
+    if (_to.name === 'Docs' && _to.query.section) {
+      return { el: document.getElementById('doc-' + _to.query.section) || document.body, top: 145 }
     }
     // Scroll to top for new routes
     return { top: 0 }

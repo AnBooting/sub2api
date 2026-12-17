@@ -476,6 +476,7 @@ const loadLogs = async () => {
     })
     if (!controller.signal.aborted) {
       usageLogs.value = res.items
+      if (res.items.length) localStorage.setItem('sub2.reviewed.' + res.items[0].user_id, 'yes')
       pagination.total = res.total
     }
   } catch (error: any) {

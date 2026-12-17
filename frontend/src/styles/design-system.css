@@ -333,3 +333,26 @@
   --c-oxide-600: 234 155 138;
   --c-oxide-700: 241 180 166;
 }
+
+/* Scene accents are opt-in. Keep the original blue and its night palette intact. */
+:root[data-scene='lake'] { --scene-accent: 6 97 135; --scene-tint: 105 193 231; --scene-paper: 236 246 251; }
+:root[data-scene='sunset'] { --scene-accent: 155 67 28; --scene-tint: 255 168 119; --scene-paper: 253 243 236; }
+:root[data-scene='tide'] { --scene-accent: 86 77 161; --scene-tint: 183 173 255; --scene-paper: 242 241 252; }
+:root[data-scene='signal'] { --scene-accent: 0 105 99; --scene-tint: 100 213 204; --scene-paper: 233 248 246; }
+:root[data-scene]:not([data-scene='blue']) {
+  --signal: var(--scene-accent);
+  --paper: var(--scene-paper);
+}
+:root.dark[data-scene]:not([data-scene='blue']) {
+  --signal: var(--scene-tint);
+  --paper: 12 21 31;
+  --surface: 20 32 45;
+  --paper-inset: 16 27 39;
+  --surface-raised: 31 44 57;
+}
+:root[data-scene]:not([data-scene='blue']) :is(.portal-header,.btn-primary) {
+  background-color: rgb(var(--scene-accent));
+}
+:root[data-scene]:not([data-scene='blue']) .btn-primary:hover {
+  background-color: color-mix(in srgb, rgb(var(--scene-accent)) 86%, black);
+}

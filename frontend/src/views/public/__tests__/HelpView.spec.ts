@@ -13,9 +13,13 @@ import HelpView from '../HelpView.vue'
 import en from '@/i18n/locales/en'
 import zh from '@/i18n/locales/zh'
 
+const auth = vi.hoisted(() => ({ isAdmin: false }))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
+
 type HelpLocale = typeof zh.help
 
-function mountHelp(locale: 'zh' | 'en') {
+function mountHelp(locale: 'zh' | 'en', admin = false) {
+  auth.isAdmin = admin
   const i18n = createI18n({
     legacy: false,
     locale,
@@ -179,8 +183,14 @@ describe('HelpView', () => {
     expect(text).toContain(zh.help.user.contact.note)
   })
 
-  it('keeps the admin guide collapsed by default while its content stays in the DOM', () => {
+  it('excludes administrator instructions from the user page', () => {
     const wrapper = mountHelp('zh')
+    expect(wrapper.find('details').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain(zh.help.admin.pricing.title)
+  })
+
+  it('keeps the admin guide collapsed by default while its content stays in the DOM', () => {
+    const wrapper = mountHelp('zh', true)
     const details = wrapper.find('details')
 
     expect(details.exists()).toBe(true)
@@ -198,7 +208,7 @@ describe('HelpView', () => {
   })
 
   it('renders the English copy when the active locale is en', () => {
-    const wrapper = mountHelp('en')
+    const wrapper = mountHelp('en', true)
 
     expect(wrapper.get('h1').text()).toBe(en.help.title)
     expect(wrapper.text()).toContain(en.help.user.faq.items.q1.q)

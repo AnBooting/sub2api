@@ -496,6 +496,50 @@ func TestBatchImagePublicService_List(t *testing.T) {
 	require.False(t, got.HasMore)
 }
 
+func TestBatchImageCanvasQuote(t *testing.T) {
+	ctx := context.Background()
+	svc, repo, queue, provider, _ := newTestBatchImagePublicService(true)
+	gid := int64(7)
+	price := 0.4
+	group := &Group{ID: gid, Platform: PlatformGemini, AllowBatchImageGeneration: true, ImagePrice1K: &price,
+		RateMultiplier: 2, BatchImageDiscountMultiplier: 0.5, BatchImageHoldMultiplier: 0.6}
+	svc.GroupRepo = &publicBatchImageGroupRepo{groups: map[int64]*Group{gid: group}}
+	owner := BatchImageOwner{UserID: 11, APIKeyID: 22, GroupID: &gid}
+	svc.Pricing = &fakeBatchImagePricingResolver{missingModels: map[string]bool{"nano-banana-pro": true, "gemini-text": true}}
+	svc.AccountRepo.(*publicBatchImageAccountRepo).accounts = []Account{testBatchImageMappedAccount(303, AccountTypeAPIKey, map[string]any{
+		"nano-banana-pro": "gemini-3-pro-image", "gemini-text": "gemini-text",
+	})}
+	models, err := svc.ListModels(ctx, owner)
+	require.NoError(t, err)
+	require.NotEmpty(t, models.Data)
+	for _, model := range models.Data {
+		require.Equal(t, "nano-banana-pro", model.ID)
+	}
+	quote, err := svc.Quote(ctx, owner, "nano-banana-pro")
+	require.NoError(t, err)
+	require.InDelta(t, 0.4, quote.Price, 1e-9)
+	require.InDelta(t, 0.48, quote.Hold, 1e-9)
+	require.Empty(t, repo.jobs)
+	require.Empty(t, provider.submits)
+	require.Empty(t, queue.enqueued)
+	require.Empty(t, svc.BillingRepo.(*fakeBatchImageBillingRepo).reserves)
+	req := validBatchImageSubmitRequest()
+	req.Model = "nano-banana-pro"
+	req.Items[0].OutputCount = 2
+	got, err := svc.Submit(ctx, owner, req, "")
+	require.NoError(t, err)
+	require.Equal(t, "gemini-3-pro-image", provider.submits[0].Model)
+	require.Equal(t, req.Model, got.Model)
+	require.InDelta(t, quote.Price*3, got.EstimatedCost, 1e-9)
+	require.InDelta(t, quote.Hold*3, got.HoldAmount, 1e-9)
+	group.ImagePrice1K = nil
+	_, err = svc.Quote(ctx, owner, req.Model)
+	require.ErrorIs(t, err, ErrBatchImageSettlementPricingMissing)
+	group.AllowBatchImageGeneration = false
+	_, err = svc.Quote(ctx, owner, req.Model)
+	require.ErrorIs(t, err, ErrBatchImageGroupDisabled)
+}
+
 func TestBatchImagePublicService_ListModels(t *testing.T) {
 	ctx := context.Background()
 

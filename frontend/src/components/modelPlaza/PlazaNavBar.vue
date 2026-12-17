@@ -19,6 +19,7 @@
         </template>
       </RouterLink>
 
+      <div class="ml-auto"><slot /></div>
       <!-- 右:登录 / 回到后台 -->
       <RouterLink
         v-if="isAuthenticated"

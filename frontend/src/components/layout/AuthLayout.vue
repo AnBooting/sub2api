@@ -1,5 +1,5 @@
 <template>
-  <div class="flex min-h-screen flex-col bg-surface text-ink" :class="{ 'login-space': login }">
+  <div class="flex min-h-screen flex-col bg-surface text-ink" :class="{ 'login-space': login, scenic:scene !== 'blue', paused }">
     <header class="auth-width flex items-center justify-between gap-4 py-2">
       <router-link to="/home" class="flex min-w-0 items-center gap-2.5">
         <img :src="siteLogo || '/logo.svg'" alt="" class="h-8 w-8 shrink-0 object-contain" />
@@ -9,9 +9,13 @@
         {{ siteSubtitle }}
       </span>
 
-      <div :class="{ 'dark': login }"><LocaleSwitcher /></div>
+      <div class="flex items-center gap-2" :class="{ 'text-white': login }">
+        <ScenePicker />
+        <div :class="{ 'dark': login }"><LocaleSwitcher /></div>
+      </div>
     </header>
     <main class="auth-backdrop flex flex-1 items-center py-10">
+      <HomeScene v-if="scene !== 'blue'" class="compact" />
       <div class="auth-width flex justify-center lg:justify-end" :class="{ 'login-grid': login }">
         <section v-if="login" class="login-intro">
           <h2>{{ t('auth.orbitTitle') }}</h2>
@@ -36,6 +40,9 @@
 </template>
 
 <script setup lang="ts">
+import HomeScene from '@/components/portal/HomeScene.vue'
+import { theme as scene, paused } from '@/composables/useScene'
+import ScenePicker from '@/components/portal/ScenePicker.vue'
 import { computed, onMounted } from 'vue'
 import { useI18n } from 'vue-i18n'
 import LocaleSwitcher from '@/components/common/LocaleSwitcher.vue'
@@ -60,6 +67,12 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.scene.compact {z-index:0;}
+.auth-backdrop > :not(.scene) {position:relative;z-index:1;}
+.scenic .auth-backdrop::before, .scenic .login-intro::before {content:none;}
+.scenic .login-intro p {color:white;}
+.paused .login-intro::before {animation-play-state:paused;}
+
 .auth-width {
   width: min(90%, 84rem);
   margin-inline: auto;
@@ -90,7 +103,7 @@ onMounted(() => {
 @media (max-width: 639px) {
   .auth-backdrop::before { background-position: 77% center; }
 }
-.login-space, .login-space .auth-backdrop { background: #000; }
+.login-space:not(.scenic), .login-space:not(.scenic) .auth-backdrop { background: #000; }
 .login-space header { padding-block: 1.1rem; border-bottom: 1px solid #ffffff20; }
 .login-space footer { color: #a7afbb; }
 .login-space .auth-backdrop::before { content: none; }

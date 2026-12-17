@@ -4,6 +4,10 @@
       <div class="portal-content relative min-h-screen transition-[margin] duration-200 ease-cut" :inert="drawerOpen || undefined">
         <AppHeader :has-services="groups.length > 0" @search="directoryOpen = true" />
         <main class="px-3 pt-4 pb-dock sm:px-5 sm:pt-5 lg:px-[25px] lg:py-[22px]" :class="{ 'mx-auto max-w-screen-2xl': portal }">
+          <div v-if="scene !== 'blue'" class="scene-strip" :class="{ wide: portal }">
+            <HomeScene class="compact" />
+            <span class="relative text-sm font-medium text-white">{{ t('portal.' + scene) }}</span>
+          </div>
           <nav v-if="portal && shortcuts.length" class="portal-services card mb-5 p-4 shadow-none" :aria-label="t('nav.quickAccess')">
             <p class="text-xl font-semibold">{{ t('nav.quickAccess') }}</p>
             <div class="mt-3 flex flex-wrap">
@@ -26,6 +30,8 @@
 </template>
 
 <script setup lang="ts">
+import HomeScene from '@/components/portal/HomeScene.vue'
+import { theme as scene } from '@/composables/useScene'
 import '@/styles/onboarding.css'
 import { computed, onMounted, ref } from 'vue'
 import { useAppStore } from '@/stores'
@@ -61,6 +67,13 @@ defineExpose({ replayTour })
 </script>
 
 <style scoped>
+.scene-strip {
+  @apply relative isolate mb-4 flex min-h-16 items-end overflow-hidden rounded-2xl px-5 py-3;
+}
+.scene-strip.wide {
+  min-height: clamp(7rem, 11vw, 11rem);
+}
+
 .portal-services :is(a, button) {
   @apply flex min-w-0 w-1/3 flex-col items-center gap-2 rounded px-1 py-3 text-center text-[0.8125rem] leading-tight hover:bg-paper-inset hover:text-signal;
   overflow-wrap: anywhere;

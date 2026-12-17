@@ -1,5 +1,6 @@
 import adminAccessKeys from './adminAccessKeys'
 import mcp from './mcp'
+import portal from './portal'
 import landing from './landing'
 import common from './common'
 import dashboard from './dashboard'
@@ -24,4 +25,5 @@ export default {
   ...misc,
   ...shop,
   ...help,
+  portal: { ...common.portal, ...portal },
 }

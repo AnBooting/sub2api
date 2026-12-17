@@ -139,6 +139,27 @@ func (h *BatchImageHandler) List(c *gin.Context) {
 	c.JSON(http.StatusOK, got)
 }
 
+func (h *BatchImageHandler) Quote(c *gin.Context) {
+	owner, ok := batchImageOwnerFromContext(c)
+	if !ok {
+		batchImageError(c, infraerrors.New(http.StatusUnauthorized, "API_KEY_REQUIRED", "API key is required"))
+		return
+	}
+	var req struct {
+		Model string `json:"model"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil || strings.TrimSpace(req.Model) == "" {
+		batchImageError(c, service.ErrBatchImageInvalidModel)
+		return
+	}
+	quote, err := h.service.Quote(c.Request.Context(), owner, strings.TrimSpace(req.Model))
+	if err != nil {
+		batchImageError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, quote)
+}
+
 func (h *BatchImageHandler) Models(c *gin.Context) {
 	owner, ok := batchImageOwnerFromContext(c)
 	if !ok {

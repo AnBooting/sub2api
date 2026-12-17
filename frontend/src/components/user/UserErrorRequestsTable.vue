@@ -39,9 +39,11 @@
         </template>
 
         <template #cell-status="{ row }">
-          <span class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium" :class="statusClass(row.status_code)">
-            {{ row.status_code || '-' }}
-          </span>
+          <a v-if="row.status_code" :href="'/docs?chapter=errors&section=' + row.status_code" :title="t('portal.errors')"
+             class="inline-flex items-center rounded px-2 py-0.5 text-xs font-medium underline" :class="statusClass(row.status_code)" @click.stop>
+            {{ row.status_code }}
+          </a>
+          <span v-else>—</span>
         </template>
 
         <template #cell-category="{ row }">
