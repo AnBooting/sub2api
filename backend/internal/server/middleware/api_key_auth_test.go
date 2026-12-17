@@ -1878,12 +1878,14 @@ func (r *stubUserSubscriptionRepo) BatchUpdateExpiredStatus(ctx context.Context)
 func TestZeroBalanceBatchImageQuote(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	cfg := &config.Config{RunMode: config.RunModeStandard}
-	now := time.Now()
+	// 过期时刻必须明确早于当前时间：若用 time.Now()，同一测试进程内重复运行
+	// （-count>1）或相邻用例消耗时间后，time.Now().After(ExpiresAt) 会翻转。
+	expiredAt := time.Now().Add(-time.Hour)
 	keyRepo := &stubApiKeyRepo{getByKey: func(_ context.Context, token string) (*service.APIKey, error) {
 		key := &service.APIKey{ID: 1, Key: token, Status: service.StatusActive,
 			User: &service.User{ID: 1, Status: service.StatusActive}}
 		if token == "expired" {
-			key.ExpiresAt = &now
+			key.ExpiresAt = &expiredAt
 		}
 		return key, nil
 	}}
