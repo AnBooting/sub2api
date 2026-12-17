@@ -17,10 +17,34 @@ type ModelDefaultPricing struct {
 	OutputPrice                float64            `json:"output_price"`
 	CacheWritePrice            *float64           `json:"cache_write_price"`
 	CacheWrite1hPrice          *float64           `json:"cache_write_1h_price"`
+	CacheWrite12hPrice         *float64           `json:"cache_write_12h_price"`
 	CacheReadPrice             *float64           `json:"cache_read_price"`
 	ImageInputPrice            float64            `json:"image_input_price"`
 	ImageOutputPrice           float64            `json:"image_output_price"`
 	ReasoningEffortMultipliers map[string]float64 `json:"reasoning_effort_multipliers"`
+}
+
+// ModelDefaultPricingAt returns the channel editor's default price at the selected instant.
+func (s *BillingService) ModelDefaultPricingAt(model string, at time.Time) ModelDefaultPricing {
+	p, err := s.getModelPricingAt(model, at)
+	if err != nil {
+		return ModelDefaultPricing{}
+	}
+	if p.policyModel != "" {
+		model = p.policyModel
+	}
+	if p.Currency == "USD" && isDeepSeekFlashModel(model) {
+		if p.PricingSource != "catalog" {
+			return ModelDefaultPricing{}
+		}
+		// Only official mode stops applying the peak multiplier after a manual
+		// price is saved. Other modes need the base rate to avoid charging twice.
+		if s.pricingService.deepSeekPeakPolicy().Mode == "official" {
+			quote := ResolvedPricing{deepseekCalendar: s.pricingService.deepseekCalendarAt(at)}
+			p = quote.applyDeepSeekPeriod(p, at)
+		}
+	}
+	return p.DefaultPricingSnapshot()
 }
 
 func (p *ModelPricing) DefaultPricingSnapshot() ModelDefaultPricing {
@@ -31,7 +55,8 @@ func (p *ModelPricing) DefaultPricingSnapshot() ModelDefaultPricing {
 		Found: true, SnapshotReady: true, Currency: p.Currency, PricingSource: p.PricingSource,
 		InputPrice: p.InputPricePerToken, OutputPrice: p.OutputPricePerToken,
 		CacheWritePrice: &p.CacheCreationPricePerToken, CacheReadPrice: &p.CacheReadPricePerToken,
-		ImageInputPrice: p.ImageInputPricePerToken, ImageOutputPrice: p.ImageOutputPricePerToken,
+		CacheWrite12hPrice: p.CacheCreation12hPricePerToken,
+		ImageInputPrice:    p.ImageInputPricePerToken, ImageOutputPrice: p.ImageOutputPricePerToken,
 		ReasoningEffortMultipliers: maps.Clone(p.ReasoningEffortMultipliers),
 	}
 	if result.Currency == "" {
@@ -61,6 +86,7 @@ func (p *ModelPricing) DefaultPricingSnapshot() ModelDefaultPricing {
 			result.SnapshotReady = false
 			return result
 		}
+		// 当前时段的原币价只能预览，即使不支持缓存写入也要标记。
 		result.NativeCNY = p.tokenPricingError == nil
 		result.InputPrice, result.OutputPrice = *rates.Input/1e6, *rates.Output/1e6
 		if rates.CacheRead == nil {
@@ -71,7 +97,8 @@ func (p *ModelPricing) DefaultPricingSnapshot() ModelDefaultPricing {
 		}
 		result.SnapshotReady = result.CacheReadPrice != nil && result.CacheWritePrice != nil
 	}
-	if p.tokenPricingError != nil {
+	// Missing source fields deserialize to zero; never persist them as a manual free rate.
+	if p.tokenPricingError != nil || (p.TokenPricePresence.Known && tokenPriceCompletenessError(p) != nil) {
 		result.SnapshotReady = false
 	}
 	return result

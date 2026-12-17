@@ -46,7 +46,7 @@ type ResolvedPricing struct {
 	pricingAt                 time.Time
 	pricingError              error
 	deepseekCalendar          *deepseekHolidayCalendar
-	deepseekModel             bool
+	deepSeek                  bool
 }
 
 // ModelPricingResolver 统一模型定价解析器。
@@ -153,40 +153,39 @@ func (r *ModelPricingResolver) Resolve(ctx context.Context, input PricingInput) 
 		resolved.channelPricing = chPricing
 		r.applyTokenOverrides(chPricing, resolved, input.Model)
 	}
-
 	r.applyDeepSeekPeak(ctx, input, resolved)
 	return resolved
 }
 
-// Resolve scope after group/channel overrides. A nil calendar on the result means
-// the official time policy is inactive, not that the default calendar should be used.
-func (r *ModelPricingResolver) applyDeepSeekPeak(ctx context.Context, input PricingInput, resolved *ResolvedPricing) {
+// Resolve the channel scope only after choosing the customer card. Explicit
+// aliases select the provider policy but never change the public billing model.
+func (r *ModelPricingResolver) applyDeepSeekPeak(ctx context.Context, in PricingInput, resolved *ResolvedPricing) {
 	base := resolved.BasePricing
-	model := input.Model
-	if r.billingService != nil && r.billingService.pricingService != nil {
-		model = r.billingService.pricingService.canonicalPricingModelName(model)
-	}
-	resolved.deepseekModel = isDeepSeekModel(model) || (base != nil && base.NativeCard != nil && strings.EqualFold(base.NativeCard.Provider, "deepseek"))
-	if resolved.Mode != BillingModeToken || base == nil || resolved.pricingError != nil {
+	if base == nil || resolved.Mode != BillingModeToken || resolved.pricingError != nil {
 		return
 	}
-	if !resolved.deepseekModel {
+	pricing := r.billingService.pricingService
+	resolved.deepSeek = isDeepSeekModel(pricing.canonicalPricingModel(in.Model)) || (base.NativeCard != nil && base.NativeCard.deepSeek)
+	if !resolved.deepSeek {
 		return
 	}
 	customTime := resolved.channelPricing != nil && resolved.channelPricing.TimePricing != nil
-	resolved.deepseekCalendar, resolved.pricingError = r.deepSeekCalendarForGroup(ctx, input, base.manualTokenPricing || customTime)
+	resolved.deepseekCalendar, resolved.pricingError = r.deepSeekCalendarForGroup(ctx, in, hasManualTokenRates(resolved.channelPricing) || customTime)
+	if resolved.pricingError != nil {
+		return
+	}
 	if resolved.deepseekCalendar != nil && customTime {
-		// Only the request copy loses its custom time multiplier.
-		copy := *resolved.channelPricing
-		copy.TimePricing = nil
-		resolved.channelPricing = &copy
+		card := *resolved.channelPricing
+		card.TimePricing = nil
+		resolved.channelPricing = &card
 	}
 	resolved.BasePricing = freezeNativeDeepseekCalendar(base, resolved.deepseekCalendar)
 }
 
-func (r *ModelPricingResolver) deepSeekCalendarForGroup(ctx context.Context, input PricingInput, manual bool) (*deepseekHolidayCalendar, error) {
+// nil means the official schedule does not apply. A channel lookup error is not an off-peak quote.
+func (r *ModelPricingResolver) deepSeekCalendarForGroup(ctx context.Context, in PricingInput, manual bool) (*deepseekHolidayCalendar, error) {
 	pricing := r.billingService.pricingService
-	var policy DeepSeekPeakPolicy
+	policy := DeepSeekPeakPolicy{}
 	if snapshot := RequestPricingSnapshotFromContext(ctx); snapshot != nil {
 		policy = snapshot.deepseekPeak
 	} else {
@@ -195,25 +194,25 @@ func (r *ModelPricingResolver) deepSeekCalendarForGroup(ctx context.Context, inp
 	var channelID int64
 	if policy.Mode == "selected" && r.channelService != nil {
 		var gid int64
-		if input.GroupID != nil {
-			gid = *input.GroupID
-		} else if input.Group != nil {
-			gid = input.Group.ID
+		if in.GroupID != nil {
+			gid = *in.GroupID
+		} else if in.Group != nil {
+			gid = in.Group.ID
 		}
 		if gid != 0 {
-			lk, err := r.channelService.lookupGroupChannel(ctx, gid)
+			lookup, err := r.channelService.lookupGroupChannel(ctx, gid)
 			if err != nil {
 				return nil, err
 			}
-			if lk != nil {
-				channelID = lk.channel.ID
+			if lookup != nil {
+				channelID = lookup.channel.ID
 			}
 		}
 	}
-	if policy.applies(channelID, manual) {
-		return requestDeepseekCalendar(ctx, pricing, input.PricingAt), nil
+	if !policy.applies(channelID, manual) {
+		return nil, nil
 	}
-	return nil, nil
+	return requestDeepseekCalendar(ctx, pricing, in.PricingAt), nil
 }
 
 func (r *ModelPricingResolver) resolveConfiguredPricing(config *ChannelModelPricing, model, source string, times ...time.Time) *ResolvedPricing {
@@ -230,13 +229,17 @@ func (r *ModelPricingResolver) resolveConfiguredPricing(config *ChannelModelPric
 		r.applyRequestTierOverrides(config, resolved)
 		return resolved
 	}
-	switch {
-	case config.Currency == "CNY":
-		resolved.BasePricing = &ModelPricing{Currency: "CNY", CacheCreationPriceExplicit: true}
-	case overridesTokenCard(config, model):
-		resolved.BasePricing, _ = r.billingService.getUSDModelPricingAt(model, at)
-	default:
-		// Model-only group rules retain the original currency and time-based rates.
+	if hasManualTokenRates(config) {
+		if config.Currency != "CNY" {
+			base, err := r.billingService.getUSDModelPricingAt(model, at)
+			// 直接渠道查价只覆盖已有美元报价。分组独立价卡则由请求预检校验完整性。
+			if err != nil && source == PricingSourceChannel {
+				resolved.pricingError = err
+				return resolved
+			}
+			resolved.BasePricing = base
+		}
+	} else {
 		resolved.BasePricing, _ = r.resolveBasePricing(model, at)
 	}
 	resolved.SupportsCacheBreakdown = resolved.BasePricing != nil && resolved.BasePricing.SupportsCacheBreakdown
@@ -244,10 +247,40 @@ func (r *ModelPricingResolver) resolveConfiguredPricing(config *ChannelModelPric
 	return resolved
 }
 
+// normalizePricingModelNameForLookup 返回模型名的第二级查价备选：剥掉最后一个
+// ":tag" 后缀（如 "deepseek-v4-flash:0731" → "deepseek-v4-flash"）。ok=false 表示
+// 没有可用备选（不含 ":"、":" 在首/末位或剥后为空）。
+//
+// 只作字面名 miss 后的第二级 fallback，调用方必须先完成字面查找；严禁把本函数
+// 接入 normalizeChannelPricingModelName 之类的 cache key 归一化——bedrock 的
+// canonical key（如 us.anthropic.claude-sonnet-4-5-20250929-v1:0）本身含 ":0"，
+// 字面名与剥 tag 名塌缩成同一 cache key 会静默互覆渠道定价。
+func normalizePricingModelNameForLookup(model string) (string, bool) {
+	trimmed := strings.TrimSpace(model)
+	idx := strings.LastIndex(trimmed, ":")
+	if idx <= 0 || idx == len(trimmed)-1 {
+		return "", false
+	}
+	return trimmed[:idx], true
+}
+
 func matchGroupModelPricing(group *Group, model string) *ChannelModelPricing {
 	if group == nil {
 		return nil
 	}
+	if cp := matchGroupModelPricingOnce(group, model); cp != nil {
+		return cp
+	}
+	// 字面名（含 ":tag"）未命中时按剥 tag 名再跑一轮。通配 "prefix*" 本就能
+	// 前缀命中带 tag 名，仅 exact 需要补；字面优先，配置名本身带 tag（如
+	// bedrock 的 "-v1:0"）时字面即命中，不会走到这里。
+	if stripped, ok := normalizePricingModelNameForLookup(model); ok {
+		return matchGroupModelPricingOnce(group, stripped)
+	}
+	return nil
+}
+
+func matchGroupModelPricingOnce(group *Group, model string) *ChannelModelPricing {
 	model = normalizeChannelPricingModelName(model)
 	var wildcard *ChannelModelPricing
 	for i := range group.ModelPricing {
@@ -354,6 +387,11 @@ func (r *ModelPricingResolver) resolveBasePricing(model string, times ...time.Ti
 //
 // 字面名优先，保证管理员对具体变体的显式配价不被基名覆盖；非 OpenAI 模型
 // normalizeKnownOpenAICodexModel 返回空串，此处天然 no-op。
+//
+// 重试顺序钉死为：字面 → Codex 归一 → 剥 ":tag"。Codex 归一是官方兜底价已
+// 承认的变体名形状，优先级高于剥 tag；剥 tag 只作最后一级（ollama 的
+// /v1/models 返回名可带 tag，如 deepseek-v4-flash:0731）。字面命中时绝不剥：
+// bedrock canonical key（us.anthropic.…-v1:0）本身含 ":0"，字面第一步即返回。
 func (r *ModelPricingResolver) lookupChannelPricingNormalized(ctx context.Context, groupID int64, model string) *ChannelModelPricing {
 	if r.channelService == nil {
 		return nil
@@ -361,11 +399,18 @@ func (r *ModelPricingResolver) lookupChannelPricingNormalized(ctx context.Contex
 	if pricing := r.channelService.GetChannelModelPricing(ctx, groupID, model); pricing != nil {
 		return pricing
 	}
+	// 第二级：OpenAI/Codex 归一重试（issue #5256，行为不变）。
 	normalized := normalizeKnownOpenAICodexModel(model)
-	if normalized == "" || strings.EqualFold(normalized, strings.TrimSpace(model)) {
-		return nil
+	if normalized != "" && !strings.EqualFold(normalized, strings.TrimSpace(model)) {
+		if pricing := r.channelService.GetChannelModelPricing(ctx, groupID, normalized); pricing != nil {
+			return pricing
+		}
 	}
-	return r.channelService.GetChannelModelPricing(ctx, groupID, normalized)
+	// 第三级：剥 ":tag" 重试（剥后名必与字面名不同，无需再去重）。
+	if stripped, ok := normalizePricingModelNameForLookup(model); ok {
+		return r.channelService.GetChannelModelPricing(ctx, groupID, stripped)
+	}
+	return nil
 }
 
 // applyTokenOverrides 应用 token 模式的渠道覆盖
@@ -376,15 +421,22 @@ func (r *ModelPricingResolver) applyTokenOverrides(chPricing *ChannelModelPricin
 		resolved.pricingError = err
 		return
 	}
-	// A model-only rule is an allowlist/display entry, not a currency override.
-	// Preserve native CNY pricing and unavailable pricing instead of coercing an
-	// empty USD form entry into USD rates or a zero-valued manual card.
+	if !hasChannelTokenOverrides(chPricing) {
+		return
+	}
+	// A multiplier or schedule does not select a currency or replace a price.
+	if !hasManualTokenRates(chPricing) {
+		if resolved.BasePricing != nil {
+			base := *resolved.BasePricing
+			applyTokenMultipliers(&base, chPricing)
+			resolved.BasePricing = &base
+			resolved.Intervals = filterValidIntervals(chPricing.Intervals)
+		}
+		return
+	}
 	model := ""
 	if len(models) > 0 {
 		model = models[0]
-	}
-	if !overridesTokenCard(chPricing, model) {
-		return
 	}
 	// Never inherit USD cache fields into a manual CNY card or vice versa.
 	if chPricing.Currency == "CNY" {
@@ -392,7 +444,23 @@ func (r *ModelPricingResolver) applyTokenOverrides(chPricing *ChannelModelPricin
 	} else if resolved.BasePricing != nil && resolved.BasePricing.Currency == "CNY" {
 		resolved.BasePricing, _ = r.billingService.getUSDModelPricingAt(model, resolved.pricingAt)
 	}
+	if chPricing.CacheWrite1hPrice != nil {
+		resolved.SupportsCacheBreakdown = true
+	}
+	for i := range chPricing.Intervals {
+		if chPricing.Intervals[i].CacheWrite1hPrice != nil {
+			resolved.SupportsCacheBreakdown = true
+			break
+		}
+	}
+	resolved.Intervals = filterValidIntervals(chPricing.Intervals)
+
 	if resolved.BasePricing == nil {
+		// 基础目录无价且渠道/分组卡片未显式填写任何顶层单价（例如仅配置 "*" 峰谷或推理倍率）时，
+		// 保持 BasePricing 为 nil，避免把未定价模型伪装成 $0 已定价条目绕过预检与缺价告警。
+		if !channelModelPricingHasTopLevelTokenRate(chPricing) {
+			return
+		}
 		resolved.BasePricing = &ModelPricing{}
 	} else {
 		// 防止修改 fallbackPrices 中的共享指针
@@ -401,41 +469,64 @@ func (r *ModelPricingResolver) applyTokenOverrides(chPricing *ChannelModelPricin
 	}
 
 	applyChannelTokenPriceOverrides(resolved.BasePricing, chPricing)
-	if chPricing.CacheWrite1hPrice != nil {
-		resolved.SupportsCacheBreakdown = true
+	if resolved.SupportsCacheBreakdown {
 		resolved.BasePricing.SupportsCacheBreakdown = true
 	}
-	for i := range chPricing.Intervals {
-		if chPricing.Intervals[i].CacheWrite1hPrice != nil {
-			resolved.SupportsCacheBreakdown = true
-			resolved.BasePricing.SupportsCacheBreakdown = true
-			break
-		}
-	}
-	resolved.BasePricing.FastMultiplier = chPricing.FastMultiplier
-	resolved.BasePricing.FlexMultiplier = chPricing.FlexMultiplier
-	resolved.BasePricing.ReasoningEffortMultipliers = maps.Clone(chPricing.ReasoningEffortMultipliers)
+	applyTokenMultipliers(resolved.BasePricing, chPricing)
 	applyChannelImagePriceOverrides(chPricing, resolved.BasePricing)
-
-	// 区间未命中时回退到上面已经应用渠道覆盖的基础价。
-	resolved.Intervals = filterValidIntervals(chPricing.Intervals)
 }
 
-// A time window alone changes when to bill, not the catalog currency or base price.
-func overridesTokenCard(p *ChannelModelPricing, model string) bool {
-	if p.TimePricing != nil && isDeepSeekModel(model) {
-		base := *p
-		base.TimePricing = nil
-		return hasChannelTokenOverrides(&base)
+func channelModelPricingHasTopLevelTokenRate(chPricing *ChannelModelPricing) bool {
+	if chPricing == nil {
+		return false
 	}
-	return hasChannelTokenOverrides(p)
+	return chPricing.InputPrice != nil ||
+		chPricing.OutputPrice != nil ||
+		chPricing.CacheWritePrice != nil ||
+		chPricing.CacheWrite1hPrice != nil ||
+		chPricing.CacheWrite12hPrice != nil ||
+		chPricing.CacheReadPrice != nil ||
+		chPricing.ImageInputPrice != nil ||
+		chPricing.ImageOutputPrice != nil
+}
+
+func intervalHasConcreteTokenRate(iv *PricingInterval) bool {
+	if iv == nil {
+		return false
+	}
+	return iv.InputPrice != nil ||
+		iv.OutputPrice != nil ||
+		iv.CacheWritePrice != nil ||
+		iv.CacheWrite1hPrice != nil ||
+		iv.CacheWrite12hPrice != nil ||
+		iv.CacheReadPrice != nil
+}
+
+func applyTokenMultipliers(p *ModelPricing, chPricing *ChannelModelPricing) {
+	p.FastMultiplier = chPricing.FastMultiplier
+	p.FlexMultiplier = chPricing.FlexMultiplier
+	p.UltrafastMultiplierOverride = chPricing.UltrafastMultiplier
+	p.ReasoningEffortMultipliers = maps.Clone(chPricing.ReasoningEffortMultipliers)
+}
+
+func hasManualTokenRates(p *ChannelModelPricing) bool {
+	if p == nil {
+		return false
+	}
+	if p.Currency == "CNY" || channelModelPricingHasTopLevelTokenRate(p) {
+		return true
+	}
+	for i := range p.Intervals {
+		if intervalHasConcreteTokenRate(&p.Intervals[i]) {
+			return true
+		}
+	}
+	return false
 }
 
 func hasChannelTokenOverrides(p *ChannelModelPricing) bool {
-	return p != nil && (p.InputPrice != nil || p.OutputPrice != nil ||
-		p.CacheWritePrice != nil || p.CacheWrite1hPrice != nil || p.CacheReadPrice != nil ||
-		p.ImageInputPrice != nil || p.ImageOutputPrice != nil || p.FastMultiplier != nil ||
-		p.FlexMultiplier != nil || len(p.ReasoningEffortMultipliers) > 0 ||
+	return p != nil && (channelModelPricingHasTopLevelTokenRate(p) || p.FastMultiplier != nil ||
+		p.FlexMultiplier != nil || p.UltrafastMultiplier != nil || len(p.ReasoningEffortMultipliers) > 0 ||
 		len(filterValidIntervals(p.Intervals)) > 0 || p.TimePricing != nil)
 }
 
@@ -474,7 +565,7 @@ func filterValidIntervals(intervals []PricingInterval) []PricingInterval {
 	var valid []PricingInterval
 	for _, iv := range intervals {
 		if iv.InputPrice != nil || iv.OutputPrice != nil ||
-			iv.CacheWritePrice != nil || iv.CacheWrite1hPrice != nil || iv.CacheReadPrice != nil ||
+			iv.CacheWritePrice != nil || iv.CacheWrite1hPrice != nil || iv.CacheWrite12hPrice != nil || iv.CacheReadPrice != nil ||
 			iv.PerRequestPrice != nil || iv.InputMultiplier != nil ||
 			iv.OutputMultiplier != nil || iv.CacheWriteMultiplier != nil ||
 			iv.CacheReadMultiplier != nil {
@@ -482,6 +573,21 @@ func filterValidIntervals(intervals []PricingInterval) []PricingInterval {
 		}
 	}
 	return valid
+}
+
+// tokenPricingForUsage selects the native window and tier before applying the
+// channel interval. Re-reading the native card afterwards would erase its multipliers.
+func (r *ModelPricingResolver) tokenPricingForUsage(resolved *ResolvedPricing, tierTokens int, tokens UsageTokens, at time.Time) (*ModelPricing, error) {
+	if base := resolved.BasePricing; base != nil && base.NativeCard != nil && !base.manualTokenPricing {
+		priced, err := resolveNativeTokenPricing(base, tokens, at)
+		if err != nil {
+			return nil, err
+		}
+		copy := *resolved
+		copy.BasePricing = priced
+		return r.GetIntervalPricing(&copy, tierTokens), nil
+	}
+	return resolveNativeTokenPricing(r.GetIntervalPricing(resolved, tierTokens), tokens, at)
 }
 
 // GetIntervalPricing 根据 context token 数获取区间定价。
@@ -498,8 +604,14 @@ func (r *ModelPricingResolver) GetIntervalPricing(resolved *ResolvedPricing, tot
 	if iv == nil {
 		return resolved.BasePricing
 	}
+	if resolved.BasePricing == nil && !intervalHasConcreteTokenRate(iv) {
+		return nil
+	}
 
 	pricing := intervalToModelPricing(iv, resolved.BasePricing, resolved.channelPricing)
+	if resolved.BasePricing == nil && resolved.channelPricing != nil {
+		applyTokenMultipliers(pricing, resolved.channelPricing)
+	}
 	// BasePricing 为 nil（仅配置区间）时拷贝不到该标志，从 resolved 回填，
 	// 保证 computeCacheCreationCost 的 5m/1h 分档判断不被区间路径吞掉。
 	pricing.SupportsCacheBreakdown = resolved.SupportsCacheBreakdown
@@ -545,6 +657,15 @@ func intervalToModelPricing(iv *PricingInterval, base *ModelPricing, chPricing *
 		pricing.CacheCreationPricePerTokenPriority = applyMultiplier(pricing.CacheCreationPricePerTokenPriority, iv.CacheWriteMultiplier)
 		pricing.CacheCreation5mPrice = applyMultiplier(pricing.CacheCreation5mPrice, iv.CacheWriteMultiplier)
 		pricing.CacheCreation1hPrice = applyMultiplier(pricing.CacheCreation1hPrice, iv.CacheWriteMultiplier)
+		if pricing.CacheCreation12hPricePerToken != nil {
+			price := applyMultiplier(*pricing.CacheCreation12hPricePerToken, iv.CacheWriteMultiplier)
+			pricing.CacheCreation12hPricePerToken = &price
+		}
+	}
+	if iv.CacheWrite12hPrice != nil {
+		pricing.CacheCreation12hPricePerToken = iv.CacheWrite12hPrice
+	} else if iv.CacheWritePrice != nil {
+		pricing.CacheCreation12hPricePerToken = nil
 	}
 	if iv.CacheWrite1hPrice != nil {
 		pricing.CacheCreation1hPrice = *iv.CacheWrite1hPrice

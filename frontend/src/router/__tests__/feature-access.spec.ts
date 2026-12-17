@@ -124,6 +124,25 @@ describe('feature route guard', () => {
     appStore.fetchPublicSettings.mockReset()
   })
 
+  it('keeps the canvas behind sign-in and out of simple mode', async () => {
+    const path = '/media-canvas'
+    authStore.isAuthenticated = false
+    const guest = runGuard({}, path)
+    await guest.navigation
+    expect(guest.next).toHaveBeenCalledWith({ path: '/login', query: { redirect: path } })
+
+    authStore.isAuthenticated = true
+    authStore.isSimpleMode = true
+    const simple = runGuard({}, path)
+    await simple.navigation
+    expect(simple.next).toHaveBeenCalledWith('/dashboard')
+
+    authStore.isSimpleMode = false
+    const regular = runGuard({}, path)
+    await regular.navigation
+    expect(regular.next).toHaveBeenCalledWith()
+  })
+
   it.each(['/admin/risk-control', '/admin/prompt-audit', '/admin/cyber-events'])(
     'keeps %s accessible only to admins when gateway moderation is off', async (path) => {
       appStore.publicSettingsLoaded = true

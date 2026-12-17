@@ -74,11 +74,30 @@ func (p DeepSeekPricingPeriod) multiplier() float64 {
 	return 1
 }
 
-func (r *ResolvedPricing) deepSeekTokenMultiplier(pricing *ModelPricing, at time.Time) float64 {
-	if r == nil || r.deepseekCalendar == nil || pricing.NativeCard != nil {
-		return 1
+// applyDeepSeekPeriod is the sole peak adjustment for reservations and settlement.
+// Native cards have already resolved their own absolute rates. A nil calendar
+// means the policy did not match, not that the current policy should be read.
+func (r *ResolvedPricing) applyDeepSeekPeriod(p *ModelPricing, at time.Time) *ModelPricing {
+	if r == nil || r.deepseekCalendar == nil || p == nil || p.NativeCard != nil {
+		return p
 	}
-	return deepseekPeakMultiplierWithCalendar(at, r.deepseekCalendar)
+	factor := deepseekPeakMultiplierWithCalendar(at, r.deepseekCalendar)
+	if factor == 1 {
+		return p
+	}
+	peak := scaleDeepSeekTokenPricing(p, factor)
+	if !p.manualTokenPricing {
+		if p.priceOverrides.input {
+			peak.InputPricePerToken = p.InputPricePerToken
+		}
+		if p.priceOverrides.output {
+			peak.OutputPricePerToken = p.OutputPricePerToken
+		}
+		if p.priceOverrides.cacheRead {
+			peak.CacheReadPricePerToken = p.CacheReadPricePerToken
+		}
+	}
+	return peak
 }
 
 func scaleNativeRates(rates NativeRates, multiplier float64) NativeRates {

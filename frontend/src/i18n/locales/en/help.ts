@@ -48,9 +48,9 @@ export default {
       },
 
       peak: {
-        title: 'Peak and off-peak hours: detected automatically from official pricing',
+        title: 'DeepSeek peak and off-peak hours',
         intro:
-          'Admins can disable official DeepSeek peak pricing or apply it to default prices only, DeepSeek models in all groups, or selected channels. When enabled, the request start time determines the rate.',
+          'By default, the DeepSeek peak schedule applies only to official rates. Manual prices (including explicit zero prices) and all custom channel schedules remain unchanged. Admins can turn off the schedule or apply it to all or selected channels.',
         bullets: {
           window:
             'Detection is fixed to the Asia/Shanghai time zone. On weekdays (excluding public holidays) the peak windows are 09:00-12:00 and 14:00-18:00; every other time is off-peak.',
@@ -60,11 +60,11 @@ export default {
           display:
             'The group badge shows whether the group is currently at peak or off-peak and which multiplier applies. The badge only reflects the current state of the group, it does not take part in billing, and the billing rules still follow the backend price table.',
           custom:
-            'A group peak multiplier is a separate setting. The group badge prioritizes custom windows. See the model plaza for model-specific pricing.',
+            'Group peak multipliers are configured separately. A group badge prioritizes custom group hours. Check the model plaza for individual model rates.',
           lock:
             'Peak and off-peak detection follows price lock like everything else: the state at the moment the request starts decides the pricing of that request, and crossing into another period does not change it.',
           scope:
-            'When applied to all groups or selected channels, manual DeepSeek prices in scope are off-peak rates. Peak rates are twice those prices and replace custom channel schedules. Disabled or unselected channels keep their custom schedules.'
+            'Only channels covered by All or Selected use manual DeepSeek token rates as off-peak prices. Peak prices are 2× the manual base rates. The official schedule replaces custom channel schedules so the two adjustments never stack. When disabled or outside the selection, no official surcharge applies and custom schedules remain in effect.'
         },
         note:
           'If a year has neither a maintained holiday calendar nor built-in coverage, the platform disables the official peak surcharge for that year (everything is billed off-peak) instead of charging the weekday peak rate.'
@@ -278,7 +278,7 @@ export default {
           missingListLimit:
             'Neither view is an authoritative site-wide price catalogue: the default price card only offers a single-model query, so the price overview lists only the models appearing in channel and group rules; the probe results may differ from actual billing, and wildcard rules are not probed per model.',
           peak:
-            'In model pricing settings, disable official DeepSeek peak pricing or choose default prices only, DeepSeek models in all groups, or selected channels. In all-channel or selected-channel mode, manual rates are off-peak prices and custom channel schedules do not stack. Weekday peaks are 09:00-12:00 and 14:00-18:00 Asia/Shanghai at 2x. Other hours, public holidays, weekends and years without calendar coverage use off-peak prices. Group peak multipliers are separate.'
+            'By default, the DeepSeek peak schedule applies only to official rates. Manual prices (including explicit zero prices) and all custom channel schedules remain unchanged. Only channels covered by All or Selected use manual DeepSeek token rates as off-peak prices. Peak prices are 2× the manual base rates. The official schedule replaces custom channel schedules so the two adjustments never stack. Peak hours are 09:00–12:00 and 14:00–18:00 on weekdays in Asia/Shanghai. Weekends, holidays and years without calendar coverage are off-peak. Group peak multipliers are separate.'
         }
       },
 

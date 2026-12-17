@@ -1,7 +1,25 @@
 import type { UserPricingInterval } from '@/api/channels'
 import type { ModelPlazaGroup, PlazaModel } from '@/api/modelPlaza'
 import { BILLING_MODE_IMAGE, BILLING_MODE_VIDEO } from '@/constants/channel'
-import { resolveIntervalPrices } from '@/utils/pricing'
+import { billingCreditsEnabled } from '@/utils/billingCredits'
+import { formatCreditScaled, formatScaled, resolveIntervalPrices } from '@/utils/pricing'
+
+export const PER_MILLION = 1_000_000
+
+export type CachePrices = Pick<UserPricingInterval, 'cache_write_price' | 'cache_write_1h_price' | 'cache_write_12h_price' | 'cache_read_price'>
+
+/** 仅有新定价数据时才识别 OpenAI 30m/12h，旧响应保留原来的通用写价。 */
+export function hasOpenAIWriteTiers(model: PlazaModel, prices: CachePrices): boolean {
+  return model.platform === 'openai' && prices.cache_write_12h_price != null
+}
+
+/** 展示渠道报价，不换汇；额度模式只切换实付价的单位，官方价始终保留原币种。 */
+export function formatPaidPrice(model: PlazaModel, value: number | null | undefined, rate: number, scale: number): string {
+  if (value == null) return '-'
+  return billingCreditsEnabled.value
+    ? formatCreditScaled(value * rate, scale, 2)
+    : formatScaled(value * rate, scale, 2, model.pricing?.currency)
+}
 
 export function mediaRates(group: ModelPlazaGroup) {
   return {
@@ -33,7 +51,9 @@ export function sortByContext(intervals: UserPricingInterval[]): UserPricingInte
 
 /** token 模式的阶梯定价(内联进输入/输出/缓存列)。 */
 export function tokenIntervals(m: PlazaModel): UserPricingInterval[] {
-  return sortByContext(m.pricing?.intervals ?? []).map(iv => resolveIntervalPrices(iv, m.pricing!))
+  const pricing = m.pricing
+  if (!pricing) return []
+  return sortByContext(pricing.intervals ?? []).map(iv => resolveIntervalPrices(iv, pricing))
 }
 
 /** 按次/按图/按秒模式的阶梯定价(仅保留配了按次价的档位)。 */
@@ -63,11 +83,7 @@ export function tierLabel(iv: UserPricingInterval): string {
 }
 
 function formatTokenCount(n: number): string {
-  if (n >= 1_000_000) return `${trimZero(n / 1_000_000)}M`
-  if (n >= 1_000) return `${trimZero(n / 1_000)}K`
+  if (n >= 1_000_000) return `${n / 1_000_000}M`
+  if (n >= 1_000) return `${n / 1_000}K`
   return String(n)
-}
-
-function trimZero(n: number): string {
-  return String(Math.round(n * 100) / 100)
 }

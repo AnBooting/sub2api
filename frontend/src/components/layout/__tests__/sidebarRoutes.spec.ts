@@ -63,6 +63,7 @@ describe('侧栏菜单项 → 路由 可达性', () => {
     expect(paths.length).toBeGreaterThan(30)
     expect(paths).toContain('/admin/dashboard')
     expect(paths).toContain('/keys')
+    expect(paths).toContain('/media-canvas')
   })
 
   it('收集到分组父项（防止父项解析失效导致空跑）', () => {

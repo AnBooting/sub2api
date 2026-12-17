@@ -231,10 +231,10 @@ export default {
       openai: {
         description: '将以下配置文件添加到 Codex CLI 配置目录中。',
         authModeTitle: 'Codex 认证模式',
-        authModeDescription: '兼容模式保留旧版 Codex 配置；API Key Mode 用于授权客户端图片执行器。',
+        authModeDescription: '配置默认启用实时联网搜索；API Key 模式支持 Codex 原生生图，旧版客户端可选择兼容模式。',
         authModeLegacy: '兼容模式',
-        authModeApiKey: 'API Key Mode',
-        authModeApiKeyRestartNotice: '保存此配置后，必须完全退出并重启 Codex Desktop 或 CLI，然后新建 task，让客户端重新构建工具注册表。',
+        authModeApiKey: 'API Key 模式（推荐）',
+        authModeApiKeyRestartNotice: '此配置包含 API 密钥，请勿共享或提交到仓库。保存后新建会话验证；若配置未加载，再重启 Codex。生图仍需分组权限、可用余额和上游支持。',
         configTomlHint: '请确保以下内容位于 config.toml 文件的开头部分',
         note: '请确保配置目录存在。macOS/Linux 用户可运行 mkdir -p ~/.codex 创建目录。',
         noteWindows:
@@ -349,6 +349,11 @@ export default {
     ccsClientSelect: {
       title: '选择客户端',
       description: '请选择您要导入到 CC-Switch 的客户端类型：',
+      transportTitle: '选择 Codex 传输方式',
+      codexHttp: 'Codex CLI (HTTP)',
+      codexHttpDesc: '使用 HTTP 流式传输',
+      codexWebSocket: 'Codex CLI (WebSocket)',
+      codexWebSocketDesc: '需要网关及所用反向代理支持 WebSocket',
       claudeCode: 'Claude Code',
       claudeCodeDesc: '导入为 Claude Code 配置',
       geminiCli: 'Gemini CLI',
@@ -480,6 +485,7 @@ export default {
     model: '模型',
     requestedModel: '请求',
     upstreamModel: '上游',
+    responseModel: '实际响应模型',
 	  sentUpstreamModel: '发往上游',
 	  upstreamResponseModel: '上游响应',
 	  upstreamModelMismatch: '上游响应模型不一致',
@@ -568,10 +574,12 @@ export default {
     original: '原始',
     billed: '计费',
     noRecords: '未找到使用记录，请尝试调整筛选条件。',
+    statsUnavailable: '用量统计暂不可用',
     failedToLoad: '加载使用记录失败',
     noDataToExport: '没有可导出的数据',
     exportSuccess: '使用数据导出成功',
     exportFailed: '使用数据导出失败',
+    exportRateLimited: '请求过于频繁，{seconds} 秒后自动继续导出',
     exportExcelSuccess: '使用数据导出成功（Excel格式）',
     exportExcelFailed: '使用数据导出失败',
     imageUnit: '张',
@@ -631,7 +639,8 @@ export default {
       zhipu: '智谱 GLM',
       deepseek: 'DeepSeek',
       minimax: 'MiniMax',
-      opencode_go: 'OpenCode'
+      opencode_go: 'OpenCode',
+      ollama_cloud: 'Ollama Cloud'
     },
     // 检查模式（监控条目的工作方式）
     checkMode: {
@@ -756,6 +765,7 @@ export default {
       cacheWritePrice: '缓存写入',
       cacheWrite5mPrice: '缓存写入（5m）',
       cacheWrite1hPrice: '缓存写入（1h）',
+      cacheWrite12hPrice: '缓存写入（12h）',
       cacheReadPrice: '缓存读取',
       imageInputPrice: '图片输入',
       imageOutputPrice: '图片输出',
@@ -786,6 +796,7 @@ export default {
     moreGroups: '另有 {count} 个分组',
     standard: '标准时段',
     cacheWrite: '缓存写入',
+    cacheWrite30m: '写入 (30m)',
     cacheWriteHour: '写入 (1h)',
     tokenUnit: '每百万 Token',
     sort: '排序',
@@ -797,7 +808,7 @@ export default {
     loadFailed: '加载模型广场失败',
     noSearchResult: '没有匹配的模型',
     anonymousHint: '登录后可查看你的专属分组与专属倍率',
-    sourcePriceNote: '卡片按分组生效倍率从低到高取首个匹配分组，显示标准时段首档价，不一定是最低价。实付价按渠道单价和适用倍率计算，图片和视频可有独立倍率。官方价按原币种展示，不乘倍率。实际扣费以使用记录为准。',
+    sourcePriceNote: '卡片按分组生效倍率从低到高取首个匹配分组，显示标准时段首档价，不一定是最低价。实付价按渠道单价和适用倍率计算，图片和视频可有独立倍率。官方价按原币种展示，不乘倍率。单价不换汇，实际扣减的 Credit 以使用记录为准。',
     filters: {
       title: '筛选',
       reset: '重置',
@@ -821,6 +832,7 @@ export default {
     },
     table: {
       model: '模型',
+      copyModelId: '复制模型 ID {model}',
       input: '输入',
       output: '输出',
       cache: '缓存',

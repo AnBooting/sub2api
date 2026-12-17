@@ -147,11 +147,11 @@ func (p *LockedRequestPricing) Period() DeepSeekPricingPeriod {
 	if p == nil || p.request == nil {
 		return DeepSeekPricingPeriod{}
 	}
-	if p.resolved == nil || !p.resolved.deepseekModel {
+	if p.resolved == nil || !p.resolved.deepSeek {
 		return DeepSeekPricingPeriod{}
 	}
 	if p.resolved.deepseekCalendar == nil {
-		return DeepSeekPricingPeriod{Label: "offpeak", Timezone: DeepSeekPricingTimezone}
+		return DeepSeekPricingPeriod{Label: "offpeak", Timezone: "Asia/Shanghai"}
 	}
 	return deepseekPricingPeriodWithCalendar(p.request.startedAt, p.resolved.deepseekCalendar)
 }
@@ -202,6 +202,10 @@ func (p *LockedRequestPricing) calculate(input CostInput, overrideRate bool, rat
 	}
 	if cost != nil {
 		cost.PricingSnapshot = cloneRequestModelPricing(cost.PricingSnapshot)
+		// Only default token fees carry the upstream regional premium. Storage is added below.
+		if input.UpstreamPriceMultiplier > 0 && p.Mode() == BillingModeToken && !lockedPricingIsChannelPriced(p) {
+			applyCostBreakdownMultiplier(cost, input.UpstreamPriceMultiplier)
+		}
 	}
 	// 纯存储量请求不算一次模型请求（live 路径 isCacheStorageOnlyResult 同口径）：
 	// 只保留显式缓存存储费，不收这一次模型请求的费用（token/按次/图片）。
@@ -585,11 +589,18 @@ func (d inflightEstimateDeps) prepareRequestBilling(ctx context.Context, key *AP
 		// credential pointer or supplier price is retained in the request bundle.
 		if d.accountMappingSnapshot != nil {
 			candidateKey := &APIKey{User: key.User, Group: link.Group}
+			// An explicit chain authorizes each candidate at execution time. Do not
+			// follow a candidate’s single-group fallback outside the frozen plan.
+			if len(links) > 1 && link.Group != nil && link.Group.ClaudeCodeOnly && link.Group.FallbackGroupID != nil {
+				candidateKey.Group = cloneAPIKeyGroup(link.Group)
+				candidateKey.Group.FallbackGroupID = nil
+			}
 			if link.GroupID != 0 {
 				id := link.GroupID
 				candidateKey.GroupID = &id
 			}
-			results, err := d.accountMappingSnapshot(ctx, candidateKey, mapping.MappedModel)
+			snapshotCtx := context.WithValue(ctx, requestSnapshotKey{}, requestSnapshotInput{model: request.requestedModel, channels: channels})
+			results, err := d.accountMappingSnapshot(snapshotCtx, candidateKey, mapping.MappedModel)
 			if err != nil {
 				return ctx, nil, err
 			}

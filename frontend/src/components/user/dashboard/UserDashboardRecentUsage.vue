@@ -2,12 +2,12 @@
   <section class="card p-4">
     <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
       <h2 class="text-base font-semibold">{{ t('dashboard.recentUsage') }}</h2>
-      <router-link v-if="showAll" to="/usage" class="inline-flex items-center gap-1 text-sm text-signal hover:underline">
+      <router-link v-if="showAll" to="/usage" class="inline-flex min-h-11 items-center gap-1 text-sm text-signal hover:underline">
         {{ t('dashboard.viewAllUsage') }}
         <Icon name="arrowRight" size="sm" />
       </router-link>
     </div>
-    <div v-if="loading" class="flex justify-center py-12"><LoadingSpinner size="lg" /></div>
+    <div v-if="loading" role="status" :aria-label="t('common.loading')" class="flex justify-center py-12"><LoadingSpinner size="lg" /></div>
     <EmptyState v-else-if="!data.length" :title="t('dashboard.noUsageRecords')" :description="t('dashboard.startUsingApi')" />
     <table v-else class="w-full table-fixed text-left text-sm tabular-nums [overflow-wrap:anywhere]">
       <thead class="text-xs text-ink-soft">
@@ -27,8 +27,8 @@
           <td class="hidden text-ink-soft sm:table-cell">{{ formatDateTime(log.created_at) }}</td>
           <td class="text-right">{{ (log.input_tokens + log.output_tokens + log.cache_creation_tokens + log.cache_read_tokens).toLocaleString() }}</td>
           <td class="text-right">
-            <span class="text-success-600 dark:text-success-400">{{ formatCustomerCredit(formatCost(log.actual_cost)) }}</span>
-            <span class="block text-ink-soft sm:inline"><span class="hidden sm:inline"> / </span>{{ formatCustomerCredit(formatCost(log.total_cost)) }}</span>
+            <span class="text-success-700 dark:text-success-400" :title="t('dashboard.actual')">{{ formatCustomerCredit(formatCost(log.actual_cost)) }}</span>
+            <span class="block text-ink-soft sm:inline" :title="t('dashboard.standard')"><span class="hidden sm:inline"> / </span>{{ formatCustomerCredit(formatCost(log.total_cost)) }}</span>
           </td>
         </tr>
       </tbody>

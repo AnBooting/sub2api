@@ -25,6 +25,7 @@ function createEntry(models: string[] = []): PricingFormEntry {
     cache_read_price: null,
     fast_multiplier: null,
     flex_multiplier: null,
+    ultrafast_multiplier: null,
     reasoning_effort_multipliers: null,
     image_input_price: null,
     image_output_price: null,
@@ -41,6 +42,8 @@ function createEntry(models: string[] = []): PricingFormEntry {
 function addModels(entry: PricingFormEntry, models: string[]) {
   const wrapper = shallowMount(PricingEntryCard, { props: { entry } })
   wrapper.findComponent({ name: 'ModelTagInput' }).vm.$emit('update:models', models)
+  // Mirror the parent's synchronous write-back of the model selection.
+  void wrapper.setProps({ entry: wrapper.emitted('update')![0][0] as PricingFormEntry })
   return wrapper
 }
 
@@ -56,14 +59,41 @@ describe('PricingEntryCard default price auto-fill', () => {
   it('shows native CNY without freezing a manual price', async () => {
     getModelDefaultPricing.mockResolvedValue({ found: true, native_cny: true, currency: 'CNY', snapshot_ready: false,
       input_price: 1e-6, output_price: 4e-6, cache_read_price: 2e-8, cache_write_price: null })
-    const wrapper = addModels(createEntry(), ['deepseek-flash-latest'])
+    const wrapper = addModels({ ...createEntry(), fast_multiplier: 1.5 }, ['deepseek-flash-latest'])
     await flushPromises()
     const entry = emittedEntries(wrapper).at(-1)!
-    expect(entry).toMatchObject({ input_price: null, cache_write_price: null, nativePreview: { currency: 'CNY' } })
+    expect(entry).toMatchObject({ input_price: null, cache_write_price: null, fast_multiplier: 1.5, nativePreview: { currency: 'CNY' } })
     await wrapper.setProps({ entry })
     expect(wrapper.text()).toContain('¥1')
     expect(wrapper.text()).toContain('¥4')
     expect(wrapper.text()).toContain('¥0.02')
+  })
+
+  it('does not fill timed entries or incomplete static prices', async () => {
+    const entry = createEntry()
+    entry.time_pricing.periods.push({ start_time: '08:00:00', end_time: '10:00:00', multiplier: 2 })
+    addModels(entry, ['timed'])
+    expect(getModelDefaultPricing).not.toHaveBeenCalled()
+    getModelDefaultPricing.mockResolvedValue({ found: true, input_price: 1e-6 })
+    const wrapper = addModels(createEntry(), ['partial'])
+    await flushPromises()
+    expect(emittedEntries(wrapper).at(-1)?.input_price).toBeNull()
+    expect(wrapper.get('[role=alert]').text()).toContain('autoPricingMissing')
+  })
+
+  it.each(['manual', 'removed'] as const)('discards a late quote after a %s edit', async change => {
+    let resolvePrice!: (price: { found: boolean, input_price: number, output_price: number }) => void
+    getModelDefaultPricing.mockReturnValue(new Promise(resolve => { resolvePrice = resolve }))
+    const wrapper = addModels(createEntry(), ['example-model'])
+    await flushPromises()
+    expect(getModelDefaultPricing).toHaveBeenCalledWith('example-model')
+    const selected = emittedEntries(wrapper)[0]
+    const entry = change === 'manual' ? { ...selected, input_price: '0' } : createEntry()
+    // Queue the response and the parent edit in the same tick.
+    resolvePrice({ found: true, input_price: 3e-6, output_price: 15e-6 })
+    await wrapper.setProps({ entry })
+    await flushPromises()
+    expect(emittedEntries(wrapper)).toHaveLength(1)
   })
 
   it('auto-fills the default price when a model is added to an empty entry', async () => {

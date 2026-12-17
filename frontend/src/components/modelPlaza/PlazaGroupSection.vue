@@ -2,6 +2,7 @@
   <section
     class="overflow-hidden rounded-xl border bg-surface [overflow-wrap:anywhere]"
     :class="[platformBorderStrongClass(group.platform)]"
+    :aria-label="group.name"
   >
     <!-- 分组头部:名称/平台/倍率徽章/专属/订阅徽章 + 描述 -->
     <header class="border-b border-gray-100 px-5 py-4 dark:border-dark-700/60">

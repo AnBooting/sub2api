@@ -277,6 +277,18 @@ const routes: RouteRecordRaw[] = [
     }
   },
   {
+    path: '/media-canvas',
+    name: 'MediaCanvas',
+    component: () => import('@/views/user/MediaCanvasView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Media Canvas',
+      titleKey: 'mediaCanvas.title',
+      descriptionKey: 'mediaCanvas.description'
+    }
+  },
+  {
     // 用户侧视频任务列表（后端已就绪：GET /api/v1/videos/tasks，登录态）。
     path: '/video-tasks',
     name: 'VideoTasks',
@@ -287,6 +299,29 @@ const routes: RouteRecordRaw[] = [
       title: 'Video Tasks',
       titleKey: 'videoTasks.title',
       descriptionKey: 'videoTasks.subtitle'
+    }
+  },
+  {
+    path: '/settings/mcp',
+    name: 'MCP',
+    component: () => import('@/views/user/MCPView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'MCP Connection',
+      titleKey: 'mcp.title',
+      descriptionKey: 'mcp.description'
+    }
+  },
+  {
+    path: '/oauth/mcp/authorize',
+    name: 'MCPOAuthAuthorize',
+    component: () => import('@/views/auth/MCPOAuthAuthorizeView.vue'),
+    meta: {
+      requiresAuth: true,
+      requiresAdmin: false,
+      title: 'Authorize MCP Application',
+      titleKey: 'mcp.consentTitle'
     }
   },
   {
@@ -1006,9 +1041,11 @@ router.beforeEach(async (to, _from, next) => {
   // 简易模式下限制访问某些页面
   if (authStore.isSimpleMode) {
     const restrictedPaths = [
+      '/admin/channels/upstream-audit',
       '/admin/subscriptions',
       '/admin/redeem',
       '/subscriptions',
+      '/media-canvas',
       '/redeem'
     ]
 

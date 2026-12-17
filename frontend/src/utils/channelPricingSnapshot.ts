@@ -17,22 +17,24 @@ export function pricingModelNames(models: string[], mapping: Record<string, stri
 export function emptyModelPricing(model: string): PricingFormEntry {
   return {
     models: [model], billing_mode: 'token',
-    input_price: null, output_price: null, cache_write_price: null, cache_write_1h_price: null,
-    cache_read_price: null, image_input_price: null, image_output_price: null, per_request_price: null,
+    input_price: null, output_price: null, cache_write_price: null,
+    cache_write_1h_price: null, cache_write_12h_price: null, cache_read_price: null,
+    fast_multiplier: null, flex_multiplier: null, ultrafast_multiplier: null, reasoning_effort_multipliers: null,
+    image_input_price: null, image_output_price: null, per_request_price: null,
     intervals: [], time_pricing: createDefaultTimePricingForm()
   }
 }
 
-export function hasManualBasePricing(entry: PricingFormEntry): boolean {
-  return entry.billing_mode !== 'token' || entry.currency === 'CNY' || [
-    entry.input_price, entry.output_price, entry.cache_write_price, entry.cache_write_1h_price,
-    entry.cache_read_price, entry.image_input_price, entry.image_output_price, entry.per_request_price
-  ].some(value => value != null && value !== '')
-}
-
-export function hasManualPricing(entry: PricingFormEntry): boolean {
-  return hasManualBasePricing(entry) || [entry.fast_multiplier, entry.flex_multiplier].some(value => value != null && value !== '') ||
-    entry.intervals.length > 0 || entry.time_pricing.periods.length > 0 || Object.keys(entry.reasoning_effort_multipliers || {}).length > 0
+// Fast/Flex/reasoning multipliers survive auto-fill. An explicit Ultra Fast
+// multiplier or rate (including zero), manual CNY, tier or time rule protects
+// the whole entry from replacement.
+export function canAutoPrice(entry: PricingFormEntry): boolean {
+  return entry.billing_mode === 'token' && entry.currency !== 'CNY' &&
+    !entry.intervals.length && !entry.time_pricing.periods.length && [
+      entry.input_price, entry.output_price, entry.cache_write_price, entry.cache_write_1h_price,
+      entry.cache_write_12h_price, entry.cache_read_price, entry.image_input_price, entry.image_output_price,
+      entry.per_request_price, entry.ultrafast_multiplier
+    ].every(value => value == null || value === '')
 }
 
 export function uncoveredPricingModels(entries: PricingFormEntry[], models: string[]): string[] {
@@ -41,23 +43,35 @@ export function uncoveredPricingModels(entries: PricingFormEntry[], models: stri
   return Object.keys(result.mapping).filter(model => !Object.prototype.hasOwnProperty.call(existing, model))
 }
 
-export function usablePriceSnapshot(price: ModelDefaultPricing | undefined): price is ModelDefaultPricing {
-  if (!price?.found || price.snapshot_ready === false) return false
-  if (price.input_price == null || price.output_price == null) return false
-  if (price.currency === 'CNY' && (price.cache_write_price == null || price.cache_read_price == null)) return false
+function validTokenRates(price: ModelDefaultPricing): boolean {
+  if (!price.found || price.input_price == null || price.output_price == null) return false
   return [price.input_price, price.output_price, price.cache_write_price, price.cache_write_1h_price,
-    price.cache_read_price, price.image_input_price, price.image_output_price]
+    price.cache_write_12h_price, price.cache_read_price, price.image_input_price, price.image_output_price]
     .every(value => value == null || (Number.isFinite(value) && value >= 0))
 }
 
-export function applyPriceSnapshot(entry: PricingFormEntry, price: ModelDefaultPricing): PricingFormEntry {
+export function usablePriceSnapshot(price: ModelDefaultPricing | undefined): price is ModelDefaultPricing {
+  if (!price || price.native_cny || price.snapshot_ready === false) return false
+  if (price.currency === 'CNY' && (price.cache_write_price == null || price.cache_read_price == null)) return false
+  return validTokenRates(price)
+}
+
+// A live card can quote tokens without a cache-write rate. Never freeze its current window.
+export function usableNativePreview(price?: ModelDefaultPricing): boolean {
+  return price?.native_cny === true && price.currency === 'CNY' && validTokenRates(price)
+}
+
+export function applyPriceSnapshot(entry: PricingFormEntry, price?: ModelDefaultPricing): PricingFormEntry | undefined {
+  if (!canAutoPrice(entry)) return undefined
+  if (usableNativePreview(price)) return { ...entry, nativePreview: price }
+  if (!usablePriceSnapshot(price)) return undefined
   return {
-    ...entry,
-    currency: price.currency || 'USD',
+    ...entry, nativePreview: undefined, currency: price.currency || 'USD',
     input_price: perTokenToMTok(price.input_price ?? null),
     output_price: perTokenToMTok(price.output_price ?? null),
     cache_write_price: perTokenToMTok(price.cache_write_price ?? null),
     cache_write_1h_price: perTokenToMTok(price.cache_write_1h_price ?? null),
+    cache_write_12h_price: perTokenToMTok(price.cache_write_12h_price ?? null),
     cache_read_price: perTokenToMTok(price.cache_read_price ?? null),
     image_input_price: perTokenToMTok(price.image_input_price ?? null),
     image_output_price: perTokenToMTok(price.image_output_price ?? null),
@@ -65,31 +79,24 @@ export function applyPriceSnapshot(entry: PricingFormEntry, price: ModelDefaultP
   }
 }
 
-// Fill only untouched rules. Split multi-model entries so different prices and
-// currencies cannot accidentally be shared by all models in the entry.
+// Split multi-model entries so each model keeps its own rates and currency.
 export function fillPricingSnapshots(entries: PricingFormEntry[], snapshots: Map<string, ModelDefaultPricing>) {
   let filled = 0
   let native = 0
   const missing: string[] = []
   const pricing = entries.flatMap(entry => {
-    if (hasManualPricing(entry)) return [entry]
+    if (!canAutoPrice(entry)) return [entry]
     const resolved: PricingFormEntry[] = []
-    const base = { ...entry, nativePreview: undefined }
     const remaining: string[] = []
     for (const model of entry.models) {
       if (model.includes('*')) { remaining.push(model); continue }
-      const price = snapshots.get(model)
-      // Keep the native card live: copying a single window would freeze peak and tier pricing.
-      if (price?.native_cny) {
-        native++
-        resolved.push({ ...base, models: [model], nativePreview: price })
-        continue
-      }
-      if (!usablePriceSnapshot(price)) { remaining.push(model); missing.push(model); continue }
-      filled++
-      resolved.push(applyPriceSnapshot({ ...base, models: [model] }, price))
+      const updated = applyPriceSnapshot({ ...entry, models: [model] }, snapshots.get(model))
+      if (!updated) { remaining.push(model); missing.push(model); continue }
+      if (updated.nativePreview) native++
+      else filled++
+      resolved.push(updated)
     }
-    if (remaining.length > 0 || entry.models.length === 0) resolved.push({ ...base, models: remaining })
+    if (remaining.length > 0 || entry.models.length === 0) resolved.push({ ...entry, nativePreview: undefined, models: remaining })
     return resolved
   })
   return { pricing, filled, native, missing }

@@ -1,6 +1,7 @@
 package service
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -11,15 +12,16 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 )
 
-// PlazaOfficialPricing 模型广场展示用的官方参考价（USD per token），与计费同源：
-// LiteLLM → 内置兜底价卡 → 模型策略。字段为 nil 表示该项缺失（0 视为未配置）。
+// PlazaOfficialPricing 模型广场展示用的官方参考价，按原币种、每 token 表示。
+// nil 表示该项缺失，明确声明的零价保留。
 type PlazaOfficialPricing struct {
-	Currency          string
-	InputPrice        *float64
-	OutputPrice       *float64
-	CacheWritePrice   *float64 // 5m 缓存写入（= LiteLLM cache_creation）
-	CacheWrite1hPrice *float64 // 1h 缓存写入，仅计费会区分 5m/1h 时给出
-	CacheReadPrice    *float64
+	Currency           string
+	InputPrice         *float64
+	OutputPrice        *float64
+	CacheWritePrice    *float64 // 5m 缓存写入（= LiteLLM cache_creation）
+	CacheWrite1hPrice  *float64 // 1h 缓存写入，仅计费会区分 5m/1h 时给出
+	CacheWrite12hPrice *float64 // OpenAI 12h cache-write price
+	CacheReadPrice     *float64
 	// Intervals 官方长上下文阶梯（多档时给出），不受分组开关影响。
 	Intervals []PricingInterval
 }
@@ -173,6 +175,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 	}
 	// modelIdx[groupID][platform+modelName] = index into byGroup[groupID].Models
 	modelIdx := make(map[int64]map[modelKey]int, len(groups))
+	pricingAt := s.now()
 	for i := range channels {
 		ch := &channels[i]
 		if ch.Status != StatusActive {
@@ -180,7 +183,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		}
 		ch.normalizeBillingModelSource()
 		supported := ch.SupportedModels()
-		fillGlobalPricingFallback(s.pricingService, supported, ch.ID, s.now())
+		fillGlobalPricingFallback(s.pricingService, supported, ch.ID, pricingAt)
 
 		for _, gid := range ch.GroupIDs {
 			pg, ok := byGroup[gid]
@@ -304,7 +307,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 		listed := pg.Models[:0]
 		for _, m := range pg.Models {
 			if s.resolver != nil {
-				at := s.now()
+				at := pricingAt
 				price := s.resolver.Resolve(ctx, PricingInput{Model: m.Name, GroupID: &g.ID, Group: g, PricingAt: at})
 				if err := requestResolvedPricingAvailability(s.billingService, m.Name, price); err != nil {
 					if m.Pricing == nil {
@@ -329,8 +332,8 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 					}
 				}
 			}
-			s.fillDisplayPricing(ctx, &m, g)
-			m.OfficialPricing = s.lookupOfficialPricing(ctx, m.Name, officialMemo)
+			s.fillDisplayPricingAt(ctx, &m, g, pricingAt)
+			m.OfficialPricing = s.lookupOfficialPricing(ctx, m.Name, officialMemo, pricingAt)
 			listed = append(listed, m)
 		}
 		pg.Models = listed
@@ -420,15 +423,24 @@ func (s *ModelPlazaService) ReferenceModels(visible []PlazaGroup) []PlazaModel {
 // token 模型取计费阶梯表（单价与档位均由真实计费函数得出），
 // 图片/按次模型（或阶梯表不可用时）沿用渠道定价与分组图片档位价。
 func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaModel, g *Group) {
+	s.fillDisplayPricingAt(ctx, m, g, s.now())
+}
+
+func (s *ModelPlazaService) fillDisplayPricingAt(ctx context.Context, m *PlazaModel, g *Group, at time.Time) {
 	if groupPricing := matchGroupModelPricing(g, m.Name); groupPricing != nil {
 		m.Pricing = groupPricing
+		// 分组模型级固定价就是实收价，不能再被分组图片兜底档位覆盖。
+		// 否则模型广场会显示 image_price_1k/2k/4k，而实际按 model_pricing 扣费。
+		if groupPricing.BillingMode == BillingModeImage || groupPricing.BillingMode == BillingModePerRequest {
+			return
+		}
 	}
 	if s.billingService != nil && s.resolver != nil {
 		sched, err := s.billingService.ResolveContextPricingSchedule(ctx, s.resolver, ContextPricingScheduleInput{
 			Model:     m.Name,
 			Group:     g,
 			Platform:  m.Platform,
-			PricingAt: s.now(),
+			PricingAt: at,
 		})
 		if err == nil && sched != nil && len(sched.Tiers) > 0 {
 			m.Pricing = plazaPricingFromSchedule(m.Pricing, sched)
@@ -451,13 +463,19 @@ func plazaPricingFromSchedule(raw *ChannelModelPricing, sched *ContextPricingSch
 		out.ImageInputPrice = raw.ImageInputPrice
 		out.ImageOutputPrice = raw.ImageOutputPrice
 		out.PerRequestPrice = raw.PerRequestPrice
+		out.FastMultiplier = raw.FastMultiplier
+		out.FlexMultiplier = raw.FlexMultiplier
 		out.ReasoningEffortMultipliers = reasoningEffortMultipliersFromPricing(raw)
+	}
+	if sched.Currency != "" {
+		out.Currency = sched.Currency
 	}
 	first := sched.Tiers[0]
 	out.InputPrice = first.Input
 	out.OutputPrice = first.Output
 	out.CacheWritePrice = first.CacheWrite
 	out.CacheWrite1hPrice = first.CacheWrite1h
+	out.CacheWrite12hPrice = first.CacheWrite12h
 	out.CacheReadPrice = first.CacheRead
 	if len(sched.Tiers) > 1 {
 		out.Intervals = plazaIntervalsFromTiers(sched.Tiers)
@@ -469,15 +487,16 @@ func plazaIntervalsFromTiers(tiers []ContextPricingTier) []PricingInterval {
 	intervals := make([]PricingInterval, 0, len(tiers))
 	for i, t := range tiers {
 		intervals = append(intervals, PricingInterval{
-			MinTokens:         t.MinTokens,
-			MaxTokens:         t.MaxTokens,
-			TierLabel:         t.Label,
-			InputPrice:        t.Input,
-			OutputPrice:       t.Output,
-			CacheWritePrice:   t.CacheWrite,
-			CacheWrite1hPrice: t.CacheWrite1h,
-			CacheReadPrice:    t.CacheRead,
-			SortOrder:         i,
+			MinTokens:          t.MinTokens,
+			MaxTokens:          t.MaxTokens,
+			TierLabel:          t.Label,
+			InputPrice:         t.Input,
+			OutputPrice:        t.Output,
+			CacheWritePrice:    t.CacheWrite,
+			CacheWrite1hPrice:  t.CacheWrite1h,
+			CacheWrite12hPrice: t.CacheWrite12h,
+			CacheReadPrice:     t.CacheRead,
+			SortOrder:          i,
 		})
 	}
 	return intervals
@@ -486,7 +505,7 @@ func plazaIntervalsFromTiers(tiers []ContextPricingTier) []PricingInterval {
 // lookupOfficialPricing 查询模型的官方参考价（与计费同源：LiteLLM → 内置兜底 → 模型策略），
 // 带 memo 避免同名模型重复解析。官方阶梯按无分组、无渠道的口径查阶梯表。
 // billingService 为 nil（测试场景）或查不到时返回 nil。
-func (s *ModelPlazaService) lookupOfficialPricing(ctx context.Context, modelName string, memo map[string]*PlazaOfficialPricing) *PlazaOfficialPricing {
+func (s *ModelPlazaService) lookupOfficialPricing(ctx context.Context, modelName string, memo map[string]*PlazaOfficialPricing, at time.Time) *PlazaOfficialPricing {
 	if s.billingService == nil {
 		return nil
 	}
@@ -494,13 +513,13 @@ func (s *ModelPlazaService) lookupOfficialPricing(ctx context.Context, modelName
 		return cached
 	}
 	var result *PlazaOfficialPricing
-	if mp, err := s.billingService.GetModelPricing(modelName); err == nil && mp != nil {
+	if mp, err := s.billingService.getModelPricingAt(modelName, at); err == nil && mp != nil {
 		result = &PlazaOfficialPricing{
 			Currency:        mp.Currency,
-			InputPrice:      nonZeroPtr(mp.InputPricePerToken),
-			OutputPrice:     nonZeroPtr(mp.OutputPricePerToken),
-			CacheWritePrice: nonZeroPtr(mp.CacheCreationPricePerToken),
-			CacheReadPrice:  nonZeroPtr(mp.CacheReadPricePerToken),
+			InputPrice:      displayTokenRate(mp.InputPricePerToken, mp.TokenPricePresence.Input),
+			OutputPrice:     displayTokenRate(mp.OutputPricePerToken, mp.TokenPricePresence.Output),
+			CacheWritePrice: displayTokenRate(mp.CacheCreationPricePerToken, mp.TokenPricePresence.CacheWrite),
+			CacheReadPrice:  displayTokenRate(mp.CacheReadPricePerToken, mp.TokenPricePresence.CacheRead),
 		}
 		if mp.NativeCard != nil {
 			rates := mp.NativeCard.ratesAt(0, mp.NativePricingAt)
@@ -513,14 +532,26 @@ func (s *ModelPlazaService) lookupOfficialPricing(ctx context.Context, modelName
 		if mp.SupportsCacheBreakdown {
 			result.CacheWrite1hPrice = nonZeroPtr(mp.CacheCreation1hPrice)
 		}
+		result.CacheWrite12hPrice = mp.CacheCreation12hPricePerToken
 		if s.resolver != nil {
-			sched, schedErr := s.billingService.ResolveContextPricingSchedule(ctx, s.resolver, ContextPricingScheduleInput{Model: modelName, PricingAt: s.now()})
-			if schedErr == nil && sched != nil && len(sched.Tiers) > 1 {
-				result.Intervals = plazaIntervalsFromTiers(sched.Tiers)
+			sched, schedErr := s.billingService.ResolveContextPricingSchedule(ctx, s.resolver, ContextPricingScheduleInput{Model: modelName, PricingAt: at})
+			if schedErr == nil && sched != nil && len(sched.Tiers) > 0 {
+				// 首档已按请求时点计入峰谷。探针可能省略零价，保留价卡明确声明的 0。
+				first := sched.Tiers[0]
+				result.InputPrice = cmp.Or(first.Input, result.InputPrice)
+				result.OutputPrice = cmp.Or(first.Output, result.OutputPrice)
+				result.CacheWritePrice = cmp.Or(first.CacheWrite, result.CacheWritePrice)
+				result.CacheReadPrice = cmp.Or(first.CacheRead, result.CacheReadPrice)
+				if mp.SupportsCacheBreakdown {
+					result.CacheWrite1hPrice = cmp.Or(first.CacheWrite1h, result.CacheWrite1hPrice)
+				}
+				if len(sched.Tiers) > 1 {
+					result.Intervals = plazaIntervalsFromTiers(sched.Tiers)
+				}
 			}
 		}
 		if result.InputPrice == nil && result.OutputPrice == nil && result.CacheWritePrice == nil &&
-			result.CacheWrite1hPrice == nil && result.CacheReadPrice == nil && len(result.Intervals) == 0 {
+			result.CacheWrite1hPrice == nil && result.CacheWrite12hPrice == nil && result.CacheReadPrice == nil && len(result.Intervals) == 0 {
 			result = nil
 		}
 	}

@@ -2,11 +2,11 @@
   <AppLayout portal>
     <div class="gateway-dashboard space-y-4">
       <header>
-        <h1>{{ t('dashboard.platformOverview') }}</h1>
-        <p class="mt-1 text-sm text-ink-soft">{{ t('dashboard.platformSummary') }}</p>
+        <h1>{{ t('portal.platformOverview') }}</h1>
+        <p class="mt-1 text-sm text-ink-soft">{{ t('portal.platformSummary') }}</p>
       </header>
 
-      <div v-if="loading" class="flex items-center justify-center py-12">
+      <div v-if="loading" role="status" :aria-label="t('common.loading')" class="flex items-center justify-center py-12">
         <LoadingSpinner />
       </div>
 
@@ -69,7 +69,7 @@
                 </span>
                 <span class="text-ink-faint">/</span>
                 <span class="text-warning-600 dark:text-warning-400" :title="t('admin.dashboard.accountCost')">
-                  ${{ formatCost(stats.today_account_cost) }}
+                  ${{ formatCost(stats.today_account_cost, true) }}
                 </span>
                 <span class="text-ink-faint">/</span>
                 <span class="text-ink-faint" :title="t('admin.dashboard.standard')">
@@ -87,7 +87,7 @@
                 </span>
                 <span class="text-ink-faint">/</span>
                 <span class="text-warning-600 dark:text-warning-400" :title="t('admin.dashboard.accountCost')">
-                  ${{ formatCost(stats.total_account_cost) }}
+                  ${{ formatCost(stats.total_account_cost, true) }}
                 </span>
                 <span class="text-ink-faint">/</span>
                 <span class="text-ink-faint" :title="t('admin.dashboard.standard')">
@@ -118,7 +118,7 @@
         <section class="panel">
           <div class="panel-header flex-wrap gap-2">
             <h2 class="text-sm font-semibold text-ink">{{ t('admin.dashboard.timeRange') }}</h2>
-            <div class="dashboard-filters flex flex-wrap items-stretch gap-2">
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
               <DateRangePicker
                 v-model:start-date="startDate"
                 v-model:end-date="endDate"
@@ -420,7 +420,7 @@ const userTrendChartData = computed(() => {
 
 // Format helpers
 const formatUserTrendValue = (value: number): string =>
-  userTrendMetric.value === 'tokens' ? formatTokens(value) : `$${formatCost(value)}`
+  userTrendMetric.value === 'tokens' ? formatTokens(value) : `$${formatCost(value, true)}`
 
 const formatTokens = (value: number | null | undefined): string => {
   if (value === null) return t('admin.dashboard.unavailable')
@@ -445,9 +445,10 @@ const formatNumber = (value: number | null | undefined): string => {
   return toFiniteNumber(value).toLocaleString()
 }
 
-const formatCost = (value: number | null | undefined): string => {
+// Credit helpers parse numeric strings; abbreviated amounts are for USD labels only.
+const formatCost = (value: number | null | undefined, compactUSD = false): string => {
   const safeValue = toFiniteNumber(value)
-  if (safeValue >= 1000) {
+  if (compactUSD && safeValue >= 1000) {
     return (safeValue / 1000).toFixed(2) + 'K'
   } else if (safeValue >= 1) {
     return safeValue.toFixed(2)
@@ -458,7 +459,7 @@ const formatCost = (value: number | null | undefined): string => {
 }
 
 const formatDuration = (ms: number | null): string => {
-  if (ms === null) return t('admin.dashboard.unavailable')
+  if (ms == null) return t('admin.dashboard.unavailable')
   if (ms >= 1000) {
     return `${(ms / 1000).toFixed(2)}s`
   }
@@ -600,6 +601,7 @@ const loadUserSpendingRanking = async () => {
 
 const loadDashboardStats = async () => {
   await loadDashboardSnapshot(true)
+  if (!stats.value) return
   await Promise.all([loadUsersTrend(), loadUserSpendingRanking()])
 }
 
@@ -608,14 +610,5 @@ const loadChartData = async () => {
   await Promise.all([loadUsersTrend(), loadUserSpendingRanking()])
 }
 
-onMounted(() => {
-  loadDashboardStats()
-})
+onMounted(loadDashboardStats)
 </script>
-
-<style scoped>
-.dashboard-filters :deep(.date-picker-trigger),
-.dashboard-filters :deep(.select-trigger) {
-  @apply h-11 md:h-10;
-}
-</style>

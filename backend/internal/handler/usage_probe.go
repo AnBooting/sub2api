@@ -7,7 +7,7 @@ import (
 	"github.com/gin-gonic/gin"
 )
 
-const probeBlockedMessage = "本站禁止测活探针"
+const usageProbeBlockedMessage = "本站禁止测活探针"
 
 func applyUsageProbePolicy(c *gin.Context, key *service.APIKey, body []byte) (*service.APIKey, bool) {
 	if !service.IsUsageProbe(body) {
@@ -20,6 +20,6 @@ func applyUsageProbePolicy(c *gin.Context, key *service.APIKey, body []byte) (*s
 		return &marked, false
 	}
 	service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalPolicyDenied)
-	c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"type": "error", "error": gin.H{"type": "permission_error", "code": "probe_blocked", "message": probeBlockedMessage}})
+	c.AbortWithStatusJSON(http.StatusForbidden, gin.H{"type": "error", "error": gin.H{"type": "permission_error", "code": "probe_blocked", "message": usageProbeBlockedMessage}})
 	return &marked, true
 }

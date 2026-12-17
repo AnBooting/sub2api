@@ -1,16 +1,13 @@
 <template>
-  <div class="min-h-screen text-ink" :class="portal ? 'bg-surface' : 'bg-paper'">
-    <AppSidebar v-slot="{ groups, shortcuts }">
-      <div
-        class="relative min-h-screen transition-[margin] duration-200 ease-cut"
-        :class="sidebarCollapsed ? 'lg:ml-[76px]' : 'lg:ml-60'"
-      >
+  <div class="portal-layout min-h-screen bg-paper text-ink" :class="{ 'portal-collapsed': sidebarCollapsed }">
+    <AppSidebar v-slot="{ groups, shortcuts, drawerOpen }">
+      <div class="portal-content relative min-h-screen transition-[margin] duration-200 ease-cut" :inert="drawerOpen || undefined">
         <AppHeader :has-services="groups.length > 0" @search="directoryOpen = true" />
-        <main class="px-3 pt-4 pb-dock sm:px-5 sm:pt-5 lg:px-7 lg:py-6" :class="{ 'mx-auto max-w-screen-2xl': portal }">
-          <nav v-if="portal && shortcuts.length" class="portal-services" :aria-label="t('nav.quickAccess')">
-            <h2 class="text-xl font-semibold">{{ t('nav.quickAccess') }}</h2>
+        <main class="px-3 pt-4 pb-dock sm:px-5 sm:pt-5 lg:px-[25px] lg:py-[22px]" :class="{ 'mx-auto max-w-screen-2xl': portal }">
+          <nav v-if="portal && shortcuts.length" class="portal-services card mb-5 p-4 shadow-none" :aria-label="t('nav.quickAccess')">
+            <p class="text-xl font-semibold">{{ t('nav.quickAccess') }}</p>
             <div class="mt-3 flex flex-wrap">
-              <router-link v-for="item in shortcuts" :key="item.path" :to="item.path">
+              <router-link v-for="item in shortcuts" :key="item.path" :to="{ path: item.path, query: item.query }">
                 <component :is="item.icon" class="h-7 w-7" aria-hidden="true" />
                 {{ item.label }}
               </router-link>
@@ -64,12 +61,10 @@ defineExpose({ replayTour })
 </script>
 
 <style scoped>
-.portal-services {
-  @apply mb-5 border-b border-rule pb-4;
-}
 .portal-services :is(a, button) {
-  @apply flex w-1/3 justify-start flex-col items-center gap-2 px-1 py-3 text-center text-[0.8125rem] leading-tight hover:bg-paper-inset hover:text-signal;
-  @apply sm:w-1/6 md:w-[10%];
+  @apply flex min-w-0 w-1/3 flex-col items-center gap-2 rounded px-1 py-3 text-center text-[0.8125rem] leading-tight hover:bg-paper-inset hover:text-signal;
+  overflow-wrap: anywhere;
+  @apply sm:w-1/6 md:w-1/5 xl:w-[10%];
 }
 .portal-services a :deep(svg) { color: rgb(var(--signal)); }
 .portal-services a:nth-child(3n+2) :deep(svg) { @apply text-success-600 dark:text-success-400; }

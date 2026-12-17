@@ -2,7 +2,7 @@
   <div class="plaza space-y-5 text-ink">
     <header class="grid items-center gap-x-8 gap-y-3 md:grid-cols-2">
       <div>
-      <h1 v-if="!embedded" class="text-3xl font-semibold tracking-tight sm:text-4xl">{{ t('modelPlaza.title') }}</h1>
+      <h1 :class="embedded ? 'sr-only' : 'text-3xl font-semibold tracking-tight sm:text-4xl'">{{ t('modelPlaza.title') }}</h1>
       <p v-if="response" class="text-sm text-ink-soft" :class="{ 'mt-2': !embedded }">
         {{ t('modelPlaza.description', { models: totalModels, groups: response.groups.length }) }}
       </p>
@@ -22,7 +22,7 @@
     <div v-if="descriptionHtml" class="plaza-description panel px-5 py-4 text-sm" v-html="descriptionHtml"></div>
     <div v-if="loading" role="status" class="flex min-h-[240px] items-center justify-center">
       <span class="sr-only">{{ t('modelPlaza.loading') }}</span>
-      <div class="h-8 w-8 animate-spin rounded-full border-2 border-signal/25 border-t-signal"></div>
+      <div class="h-8 w-8 animate-spin rounded-full border-2 border-signal/25 border-t-signal motion-reduce:animate-none"></div>
     </div>
     <div v-else-if="error" role="alert" class="py-8 text-center text-sm">
       <p>{{ t('modelPlaza.loadFailed') }}</p>
@@ -47,12 +47,13 @@
         <button v-if="limit < matchedReferences.length" type="button" class="mx-auto block min-h-11 rounded-lg border border-rule bg-surface px-5 text-sm font-semibold" @click="limit += 48">{{ t('modelPlaza.loadMore') }}</button>
       </section>
     <div v-else class="catalog grid items-start gap-4" :class="{ list: listView }">
-      <button type="button" class="filter-toggle flex min-h-11 items-center justify-center gap-2 rounded-lg border border-rule bg-surface text-sm" :aria-expanded="filtersOpen" @click="filtersOpen = !filtersOpen">
+      <button type="button" class="filter-toggle flex min-h-11 items-center justify-center gap-2 rounded-lg border border-rule bg-surface text-sm" :aria-expanded="filtersOpen" :aria-controls="filterId" @click="filtersOpen = !filtersOpen">
         <Icon name="filter" size="sm" />{{ t('modelPlaza.filters.title') }}
         <span v-if="filterCount" class="font-semibold text-signal">{{ filterCount }}</span>
         <Icon :name="filtersOpen ? 'chevronUp' : 'chevronDown'" size="sm" />
       </button>
       <PlazaFilterBar
+        :id="filterId"
         v-model:platform="selectedPlatform" v-model:group-id="selectedGroupId" v-model:rate="selectedRate"
         class="filters" :class="{ expanded: filtersOpen }"
         :platforms="platforms" :groups="groupOptions" :rates="rates" :active="active" @reset="reset"
@@ -83,7 +84,7 @@
           <PlazaGroupSection v-for="group in filteredGroups" :key="group.id" :group="group" />
         </div>
         <div v-else-if="cards.length" class="cards grid gap-4">
-          <PlazaModelCard v-for="card in cards" :key="card.key" :groups="card.groups" @details="selected = card" />
+          <PlazaModelCard v-for="card in cards" :key="card.key" :groups="card.groups" @details="selectedKey = card.key" />
         </div>
         <div v-else class="rounded-xl border border-dashed border-rule-strong px-5 py-12 text-center text-sm text-ink-soft">
           <p>{{ active ? t('modelPlaza.noSearchResult') : t('modelPlaza.empty') }}</p>
@@ -92,7 +93,7 @@
       </div>
     </div>
     </template>
-    <BaseDialog :show="!!selected" :title="t('modelPlaza.details')" width="extra-wide" close-on-click-outside @close="selected = null">
+    <BaseDialog :show="!!selected" :title="t('modelPlaza.details')" width="extra-wide" close-on-click-outside @close="selectedKey = null">
       <div v-if="selected" class="space-y-4">
         <h2 class="font-mono text-base font-semibold text-ink [overflow-wrap:anywhere]">{{ selected.name }}</h2>
         <p class="text-xs leading-relaxed text-ink-soft">{{ t('modelPlaza.sourcePriceNote') }}</p>
@@ -103,7 +104,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref, useId, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { marked } from 'marked'
 import DOMPurify from 'dompurify'
@@ -122,7 +123,7 @@ const props = defineProps<{
   response: ModelPlazaResponse | null
   loading: boolean
   error?: boolean
-  /** 后台内嵌形态(AppLayout 内):隐藏页头。 */
+  /** 后台形态中顶栏已显示标题，保留语义化标题供读屏使用。 */
   embedded?: boolean
 }>()
 
@@ -151,6 +152,7 @@ function matches(model: PlazaModel, groupName = '') {
 }
 const matchedReferences = computed(() => references.value.filter(m => matches(m)))
 
+const filterId = useId()
 const filtersOpen = ref(false)
 const listView = ref(false)
 const sort = ref<'name' | 'groups'>('name')
@@ -174,7 +176,7 @@ interface ModelCard {
   name: string
   groups: ModelPlazaGroup[]
 }
-const selected = ref<ModelCard | null>(null)
+const selectedKey = ref<string | null>(null)
 
 function modelKey(model: PlazaModel) {
   return JSON.stringify([model.platform, model.name])
@@ -193,14 +195,17 @@ function effectiveRate(g: ModelPlazaGroup, model: PlazaModel): number {
 }
 const groupOptions = computed(() => (props.response?.groups ?? []).map(g => ({
   id: g.id, name: g.name,
-  options: g.models.map(m => ({ platform: m.platform, rate: effectiveRate(g, m) }))
+  options: g.models.flatMap(m => [...new Set([g.platform, m.platform])].map(platform => ({ platform, rate: effectiveRate(g, m) })))
 })))
 const combinations = computed(() => groupOptions.value.flatMap(g => g.options))
 const platforms = computed(() => [...new Set(combinations.value.map(c => c.platform))].sort())
 const rates = computed(() => [...new Set(combinations.value.map(c => c.rate))].sort((a, b) => a - b))
 
-/** 数据刷新后选中的倍率可能不复存在,重置为全部。 */
-watch(rates, (list) => {
+/** 刷新后重置已不可选的条件，保留其余筛选。 */
+watch(groupOptions, (options) => {
+  if (!options.some(g => g.id === selectedGroupId.value)) selectedGroupId.value = 'all'
+  if (!platforms.value.includes(selectedPlatform.value)) selectedPlatform.value = 'all'
+  const list = rates.value
   if (selectedRate.value !== 'all' && !list.includes(selectedRate.value)) {
     selectedRate.value = 'all'
   }
@@ -209,7 +214,7 @@ watch(rates, (list) => {
 const filteredGroups = computed(() => (props.response?.groups ?? [])
   .filter(g => selectedGroupId.value === 'all' || g.id === selectedGroupId.value)
   .map(g => ({ ...g, models: g.models.filter(m =>
-    (selectedPlatform.value === 'all' || m.platform === selectedPlatform.value) &&
+    (selectedPlatform.value === 'all' || g.platform === selectedPlatform.value || m.platform === selectedPlatform.value) &&
     (selectedRate.value === 'all' || effectiveRate(g, m) === selectedRate.value) && matches(m, g.name)
   ) }))
   .filter(g => g.models.length > 0)
@@ -233,6 +238,15 @@ const cards = computed(() => {
     if (sort.value === 'groups' && a.groups.length !== b.groups.length) return b.groups.length - a.groups.length
     return a.name.localeCompare(b.name)
   })
+})
+
+// 只保留键，授权范围或响应刷新时不能继续显示旧报价。
+const selected = computed(() => {
+  if (props.loading || props.error || reference.value || !selectedKey.value) return null
+  return cards.value.find(card => card.key === selectedKey.value) ?? null
+})
+watch(selected, card => {
+  if (!card) selectedKey.value = null
 })
 </script>
 

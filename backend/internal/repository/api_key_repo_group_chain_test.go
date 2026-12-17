@@ -228,7 +228,7 @@ func TestAPIKeyGroupChainAdminRepositoryDTOResponseMatchesGET(t *testing.T) {
 	sqlDB, ok := repo.sql.(*sql.DB)
 	require.True(t, ok, "repository must expose the *sql.DB handle")
 	groupRepo := NewAdminGroupRepository(client, sqlDB)
-	admin := service.NewAdminService(nil, nil, groupRepo, nil, nil, repo, nil, nil, nil, nil, nil, nil, nil, client, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	admin := service.NewAdminService(nil, nil, groupRepo, nil, nil, repo, nil, nil, nil, nil, nil, nil, nil, client, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	_, err = repo.IncrementQuotaUsed(ctx, key.ID, 31)
 	require.NoError(t, err)
 	revision := int64(0)

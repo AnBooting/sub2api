@@ -932,7 +932,7 @@ func (q *gatewayVideoTaskStatusQuerier) QueryStatus(ctx context.Context, task *V
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
-	account.ApplyHeaderOverrides(req.Header)
+	account.ApplyHeaderOverrides(queryCtx, req.Header)
 
 	proxyURL := ""
 	if account.ProxyID != nil && account.Proxy != nil {

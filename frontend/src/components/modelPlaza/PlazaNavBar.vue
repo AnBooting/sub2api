@@ -1,15 +1,15 @@
 <template>
-  <header class="sticky top-0 z-30 border-b border-rule bg-surface/90 backdrop-blur">
-    <div class="mx-auto flex max-w-[1480px] items-center justify-between gap-4 px-4 py-3 sm:px-6 lg:px-10">
+  <header class="sticky top-0 z-30 bg-[#0072bf] text-on-signal dark:border-b dark:border-rule dark:bg-surface dark:text-ink">
+    <div class="mx-auto flex min-h-[50px] max-w-[1480px] items-center justify-between gap-4 px-4 sm:px-6 lg:px-10">
       <!-- 左:站点 logo + 名称 -->
-      <RouterLink to="/home" class="flex min-w-0 items-center gap-3">
+      <RouterLink to="/home" class="flex min-w-0 items-center gap-2.5" :aria-label="siteName">
         <template v-if="settings">
           <span
-            class="flex h-9 w-9 flex-shrink-0 items-center justify-center overflow-hidden rounded-xl bg-white ring-1 ring-gray-200 dark:bg-dark-800 dark:ring-dark-700"
+            class="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-surface"
           >
-            <img :src="siteLogo || '/logo.svg'" alt="Logo" class="h-full w-full object-contain" />
+            <img :src="siteLogo || '/logo.svg'" alt="" class="h-full w-full object-contain" />
           </span>
-          <span class="truncate text-base font-semibold text-ink">
+          <span class="truncate text-base font-semibold">
             {{ siteName }}
           </span>
         </template>
@@ -23,14 +23,14 @@
       <RouterLink
         v-if="isAuthenticated"
         :to="backTarget"
-        class="inline-flex flex-shrink-0 items-center justify-center gap-1.5 rounded-lg bg-signal px-4 py-2 text-sm font-semibold text-on-signal transition-colors duration-200 hover:bg-primary-600 dark:text-dark-950 dark:hover:bg-primary-400"
+        class="nav-action"
       >
         {{ t('modelPlaza.nav.backToDashboard') }}
       </RouterLink>
       <RouterLink
         v-else
         :to="{ path: '/login', query: { redirect: '/model-plaza' } }"
-        class="inline-flex flex-shrink-0 items-center justify-center rounded-lg bg-signal px-4 py-2 text-sm font-semibold text-on-signal transition-colors duration-200 hover:bg-primary-600 dark:text-dark-950 dark:hover:bg-primary-400"
+        class="nav-action"
       >
         {{ t('modelPlaza.nav.login') }}
       </RouterLink>
@@ -57,3 +57,10 @@ const siteLogo = computed(() =>
 const isAuthenticated = computed(() => authStore.isAuthenticated)
 const backTarget = computed(() => (authStore.isAdmin ? '/admin/dashboard' : '/dashboard'))
 </script>
+
+<style scoped>
+.nav-action {
+  @apply shrink-0 rounded-lg border border-current px-3 py-1.5 text-sm font-medium hover:bg-surface/10 dark:hover:bg-paper;
+}
+a:focus-visible { outline-color: currentColor; }
+</style>

@@ -1,0 +1,173 @@
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+
+// Vitest 使用与生产相同的 vue-i18n 运行时，但不会自动带入 Vite 的 JIT 开关。
+vi.hoisted(() => { vi.stubGlobal('__INTLIFY_JIT_COMPILATION__', true) })
+afterAll(() => vi.unstubAllGlobals())
+import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
+import { createPinia, setActivePinia } from 'pinia'
+import { createRouter, createMemoryHistory } from 'vue-router'
+import { createI18n } from 'vue-i18n'
+import { nextTick } from 'vue'
+import { useAdminSettingsStore, useAppStore } from '@/stores'
+import zh from '@/i18n/locales/zh'
+import en from '@/i18n/locales/en'
+import type { PublicSettings } from '@/types'
+import AppLayout from '../AppLayout.vue'
+
+const auth = vi.hoisted(() => ({
+  isAdmin: false, isSimpleMode: false,
+  user: { role: 'user', username: 'Reader', balance: 28.5 }
+}))
+vi.mock('@/stores/auth', () => ({ useAuthStore: () => auth }))
+vi.mock('@/composables/useOnboardingTour', () => ({ useOnboardingTour: () => ({ replayTour: vi.fn() }) }))
+
+let wrapper: VueWrapper
+async function renderPortal({ admin = false, simple = false, backend = false, portal = true, locale = 'zh' } = {}) {
+  auth.isAdmin = admin
+  auth.user.role = admin ? 'admin' : 'user'
+  auth.isSimpleMode = simple
+  const pinia = createPinia()
+  setActivePinia(pinia)
+  const app = useAppStore()
+  app.siteName = 'Custom Cloud'
+  app.cachedPublicSettings = {
+    backend_mode_enabled: backend, model_plaza_enabled: true, subscription_enabled: false,
+    channel_monitor_enabled: false, payment_enabled: false, risk_control_enabled: false,
+    custom_menu_items: [{ id: 'guide', visibility: 'user', label: 'Studio Docs', sort_order: 0, icon_svg: '', url: '/guide' }]
+  } as PublicSettings
+  const settings = useAdminSettingsStore()
+  vi.spyOn(settings, 'fetch').mockResolvedValue()
+  settings.opsMonitoringEnabled = false
+  settings.paymentEnabled = false
+  const router = createRouter({
+    history: createMemoryHistory(),
+    routes: [{ path: '/:pathMatch(.*)*', component: { template: '<div />' } }]
+  })
+  await router.push(admin ? '/admin/dashboard' : '/dashboard')
+  wrapper = mount(AppLayout, {
+    attachTo: document.body, props: { portal },
+    global: {
+      plugins: [pinia, router, createI18n({ legacy: false, locale, messages: { zh, en } })],
+      stubs: { AnnouncementBell: true, VersionBadge: true, LocaleSwitcher: true, SubscriptionProgressMini: true }
+    }
+  })
+  await flushPromises()
+  return { app, router }
+}
+
+const links = (selector: string) => Array.from(document.querySelectorAll(`${selector} a`), a => a.getAttribute('href'))
+const dialog = '[role=dialog]'
+const search = 'header button[aria-haspopup=dialog]'
+afterEach(() => {
+  wrapper?.unmount()
+  vi.restoreAllMocks()
+})
+
+describe('Portal navigation', () => {
+  it('filters shortcuts and live directory results through the same menu, including custom pages', async () => {
+    const { app, router } = await renderPortal()
+    expect(wrapper.get('.sidebar-brand-title').text()).toBe('Custom Cloud')
+    expect(links('main nav')).toContain('/model-plaza?embedded=1')
+    expect(links('header')).toContain('/model-plaza?embedded=1')
+    expect(links('main nav')).not.toContain('/subscriptions')
+    await wrapper.get(search).trigger('click')
+    await flushPromises()
+    const input = document.querySelector<HTMLInputElement>(`${dialog} input[type=search]`)!
+    expect(input.placeholder).toBe('搜索服务')
+    expect(document.activeElement).toBe(input)
+    expect(links(dialog)).toEqual(links('.sidebar-nav'))
+    expect(links(dialog)).toContain('/model-plaza?embedded=1')
+    expect(links(dialog)).toContain('/media-canvas')
+    expect(links(dialog).indexOf('/media-canvas')).toBe(links(dialog).indexOf('/video-tasks') - 1)
+    expect(links(dialog)).not.toContain('/admin/dashboard')
+    expect(document.querySelector(`${dialog} a[href="/media-canvas"]`)?.textContent).toContain(zh.mediaCanvas.title)
+    input.value = '模型广场'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(links(dialog)).toEqual(['/model-plaza?embedded=1'])
+    app.cachedPublicSettings!.model_plaza_enabled = false
+    await nextTick()
+    expect(document.querySelector('a[href^="/model-plaza"]')).toBeNull()
+    input.value = '  STUDIO  '
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(links(dialog)).toEqual(['/custom/guide'])
+    document.querySelector<HTMLAnchorElement>(`${dialog} a`)!.click()
+    await flushPromises()
+    expect(router.currentRoute.value.path).toBe('/custom/guide')
+    await vi.waitFor(() => expect(document.querySelector(dialog)).toBeNull())
+  })
+
+  it('searches in English, announces no matches and returns focus after Escape', async () => {
+    await renderPortal({ locale: 'en', portal: false })
+    expect(wrapper.find('main nav').exists()).toBe(false)
+    const opener = wrapper.get<HTMLButtonElement>(search)
+    opener.element.focus()
+    await opener.trigger('click')
+    await flushPromises()
+    const input = document.querySelector<HTMLInputElement>(`${dialog} input`)!
+    expect(document.querySelector(`${dialog} a[href="/media-canvas"]`)?.textContent).toContain(en.mediaCanvas.title)
+    input.value = 'wont-match'
+    input.dispatchEvent(new Event('input'))
+    await nextTick()
+    expect(document.querySelector(`${dialog} [role=status]`)?.textContent).toBe('No matching services')
+    input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+    await nextTick()
+    expect(document.activeElement).toBe(opener.element)
+    await vi.waitFor(() => expect(document.querySelector(dialog)).toBeNull())
+    await opener.trigger('click')
+    expect(document.querySelector<HTMLInputElement>(`${dialog} input`)?.value).toBe('')
+  })
+
+  it('includes allowed administration children but not group toggles or hidden services', async () => {
+    await renderPortal({ admin: true })
+    await wrapper.get('main button[aria-haspopup=dialog]').trigger('click')
+    expect(links(dialog)).toEqual(expect.arrayContaining(['/admin/channels/pricing', '/admin/groups', '/keys']))
+    expect(links('main nav')).toContain('/admin/channels/pricing')
+    for (const path of ['/admin/channels', '/admin/channels/monitor', '/admin/ops', '/admin/orders', '/batch-image']) {
+      expect(links(dialog)).not.toContain(path)
+      expect(links('main nav')).not.toContain(path)
+    }
+  })
+
+  it.each([false, true])('does not reintroduce simple mode exclusions on the mobile dock (admin=%s)', async admin => {
+    await renderPortal({ simple: true, admin })
+    const excluded = admin ? '/admin/users' : '/usage'
+    expect(links('.mobile-dock')).not.toContain(excluded)
+    expect(links('.mobile-dock')).toContain(admin ? '/admin/dashboard' : '/keys')
+    await wrapper.get(search).trigger('click')
+    expect(links(dialog)).not.toContain(excluded)
+    expect(document.querySelector(`${dialog} a[href^="/model-plaza"]`)).toBeNull()
+    expect(links(dialog)).not.toContain('/media-canvas')
+    expect(links('.sidebar-nav')).not.toContain('/media-canvas')
+    expect(links('main nav')).not.toContain(excluded)
+  })
+
+  it('does not expose services to non-admins on backend-only sites', async () => {
+    await renderPortal({ backend: true })
+    expect(links('.mobile-dock')).toEqual([])
+    expect(links('header')).toEqual([])
+    expect(wrapper.find(search).exists()).toBe(false)
+    expect(links('main nav')).toEqual([])
+  })
+
+  it('keeps drawer labels accessible after collapsing the desktop sidebar', async () => {
+    const media = window.matchMedia('(min-width: 1024px)')
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: false })
+    const { app } = await renderPortal({ admin: true })
+    app.sidebarCollapsed = true
+    const opener = wrapper.get<HTMLButtonElement>('.mobile-dock button')
+    opener.element.focus()
+    await opener.trigger('click')
+    await flushPromises()
+    const drawer = wrapper.get('aside')
+    expect(drawer.attributes('inert')).toBeUndefined()
+    expect(drawer.attributes('role')).toBe('dialog')
+    expect(wrapper.get('.portal-content').attributes()).toHaveProperty('inert')
+    expect(drawer.get('.sidebar-brand').attributes('aria-hidden')).not.toBe('true')
+    await drawer.trigger('keydown', { key: 'Escape' })
+    await flushPromises()
+    expect(app.mobileOpen).toBe(false)
+    expect(document.activeElement).toBe(opener.element)
+  })
+})

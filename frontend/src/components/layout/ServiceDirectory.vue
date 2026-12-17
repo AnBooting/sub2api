@@ -11,7 +11,7 @@
       <input
         v-model="query"
         type="search"
-        class="input"
+        class="input min-w-0"
         :placeholder="t('nav.searchServices')"
         :aria-label="t('nav.searchServices')"
       />
@@ -27,13 +27,14 @@
           <router-link
             v-for="item in group.items"
             :key="item.path"
-            :to="item.path"
-            class="flex min-h-11 items-center gap-3 px-2 text-sm hover:bg-paper-inset hover:text-signal"
+            :to="{ path: item.path, query: item.query }"
+            class="flex min-h-11 min-w-0 items-center gap-3 rounded px-2 text-sm hover:bg-paper-inset hover:text-signal focus-visible:-outline-offset-2"
             @click="close"
           >
-            <component :is="item.icon" v-if="item.icon" class="h-5 w-5 shrink-0 text-signal" aria-hidden="true" />
+            <span v-if="item.iconSvg" aria-hidden="true" class="h-5 w-5 shrink-0 [&_svg]:h-full [&_svg]:w-full" v-html="sanitizeSvg(item.iconSvg)" />
+            <component :is="item.icon" v-else-if="item.icon" class="h-5 w-5 shrink-0 text-signal" aria-hidden="true" />
             <Icon v-else name="grid" size="md" class="shrink-0 text-signal" />
-            <span class="break-all">{{ item.label }}</span>
+            <span class="[overflow-wrap:anywhere]">{{ item.label }}</span>
           </router-link>
         </div>
       </section>
@@ -46,10 +47,21 @@ import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import BaseDialog from '@/components/common/BaseDialog.vue'
 import Icon from '@/components/icons/Icon.vue'
+import { sanitizeSvg } from '@/utils/sanitize'
 
 const props = defineProps<{
   show: boolean
-  groups: { label: string; items: { path: string; label: string; icon: unknown }[] }[]
+  groups: {
+    label: string
+    items: {
+      path: string
+      query?: Record<string, string>
+      label: string
+      searchAlias?: string
+      icon: unknown
+      iconSvg?: string
+    }[]
+  }[]
 }>()
 const emit = defineEmits<{ close: [] }>()
 const { t } = useI18n()
@@ -58,7 +70,9 @@ const results = computed(() => {
   const term = query.value.trim().toLowerCase()
   return props.groups.map(group => ({
     label: group.label,
-    items: group.items.filter(item => item.label.toLowerCase().includes(term))
+    items: group.items.filter(item =>
+      item.label.toLowerCase().includes(term) || item.searchAlias?.toLowerCase().includes(term)
+    )
   })).filter(group => group.items.length)
 })
 

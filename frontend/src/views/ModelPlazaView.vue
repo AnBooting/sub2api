@@ -5,16 +5,18 @@
   </AppLayout>
 
   <!-- 独立形态:自带导航条(logo/站名 + 登录/回后台) -->
-  <div v-else class="plaza-page min-h-screen bg-paper">
+  <div v-else class="min-h-screen bg-[#f5f6f8] dark:bg-paper">
     <PlazaNavBar />
-    <main class="mx-auto max-w-[1480px] px-4 py-6 sm:px-6 lg:px-10 lg:py-10">
+    <main class="mx-auto max-w-[1480px] px-4 py-6 sm:px-6 lg:px-10">
       <ModelPlazaContent :response="data" :loading="loading" :error="loadFailed" @retry="load" />
     </main>
   </div>
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
+import { useI18n } from 'vue-i18n'
+import { useRoute } from 'vue-router'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import PlazaNavBar from '@/components/modelPlaza/PlazaNavBar.vue'
 import ModelPlazaContent from '@/components/modelPlaza/ModelPlazaContent.vue'
@@ -22,10 +24,12 @@ import { getModelPlaza, type ModelPlazaResponse } from '@/api/modelPlaza'
 import { useAppStore } from '@/stores/app'
 import { useAuthStore } from '@/stores/auth'
 
+const route = useRoute()
+const { locale } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 
-const isEmbedded = computed(() => authStore.isAuthenticated)
+const isEmbedded = computed(() => authStore.isAuthenticated && route.query.embedded === '1')
 
 const data = ref<ModelPlazaResponse | null>(null)
 const loading = ref(true)
@@ -34,20 +38,27 @@ const loadFailed = ref(false)
 onMounted(() => {
   // 独立形态导航条需要站点名/Logo;有 __APP_CONFIG__ 注入时同步命中缓存。
   void appStore.fetchPublicSettings()
-  void load()
 })
 
-async function load() {
+// 接口按当前用户裁剪可见分组、按 Accept-Language 本地化；只接收当前请求的结果。
+const viewer = computed(() => authStore.isAuthenticated ? authStore.user?.id : null)
+const request = ref(0)
+const load = () => request.value++
+watch([viewer, locale, request], async (_, __, onCleanup) => {
+  const controller = new AbortController()
+  onCleanup(() => controller.abort())
+  data.value = null
   loading.value = true
   loadFailed.value = false
   try {
-    data.value = await getModelPlaza()
+    const response = await getModelPlaza({ signal: controller.signal })
+    if (!controller.signal.aborted) data.value = response
   } catch {
-    loadFailed.value = true
+    if (!controller.signal.aborted) loadFailed.value = true
   } finally {
-    loading.value = false
+    if (!controller.signal.aborted) loading.value = false
   }
-}
+}, { immediate: true })
 </script>
 
 <style scoped>
