@@ -8,6 +8,7 @@ import (
 // ModelDefaultPricing is a one-time snapshot of current base token rates.
 // Nullable cache fields distinguish unknown native CNY rates from explicit zero.
 type ModelDefaultPricing struct {
+	NativeCNY                  bool               `json:"native_cny,omitempty"`
 	Found                      bool               `json:"found"`
 	SnapshotReady              bool               `json:"snapshot_ready"`
 	Currency                   string             `json:"currency"`
@@ -60,6 +61,8 @@ func (p *ModelPricing) DefaultPricingSnapshot() ModelDefaultPricing {
 			result.SnapshotReady = false
 			return result
 		}
+		// 当前时段的原币价只能预览，即使不支持缓存写入也要标记。
+		result.NativeCNY = p.tokenPricingError == nil
 		result.InputPrice, result.OutputPrice = *rates.Input/1e6, *rates.Output/1e6
 		if rates.CacheRead == nil {
 			result.CacheReadPrice = nil
@@ -69,7 +72,8 @@ func (p *ModelPricing) DefaultPricingSnapshot() ModelDefaultPricing {
 		}
 		result.SnapshotReady = result.CacheReadPrice != nil && result.CacheWritePrice != nil
 	}
-	if p.tokenPricingError != nil {
+	// Missing source fields deserialize to zero; never persist them as a manual free rate.
+	if p.tokenPricingError != nil || (p.TokenPricePresence.Known && tokenPriceCompletenessError(p) != nil) {
 		result.SnapshotReady = false
 	}
 	return result

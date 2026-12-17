@@ -303,7 +303,7 @@ func TestGetModelPricing_DeepseekForcesOfficialRatesOverJSON(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.model, func(t *testing.T) {
-			// flash 档三档价与 pro→Flash 切换无关，GetModelPricing 断言不随时间翻转。
+			// Flash 三档价不随计费日期变化。
 			pricing, err := bs.GetModelPricing(tt.model)
 			require.NoError(t, err)
 			require.InDelta(t, tt.input, pricing.InputPricePerToken, 1e-15)
@@ -320,7 +320,7 @@ func TestGetModelPricing_DeepseekForcesOfficialRatesOverJSON(t *testing.T) {
 	}
 
 	// pro 档（含版本化名称）：断言经固定时点的 getModelPricingAt，不依赖墙上时钟。
-	// 2026-08-01 早于切换点 2026-09-14 04:00 UTC → Pro 价。
+	// 用历史日期验证 Pro 基准价。
 	for _, model := range []string{"deepseek-v4-pro", "deepseek-v4-pro-0813"} {
 		t.Run(model+"/before-cutoff", func(t *testing.T) {
 			pricing, err := bs.getModelPricingAt(model, time.Date(2026, 8, 1, 0, 0, 0, 0, time.UTC))
@@ -331,7 +331,7 @@ func TestGetModelPricing_DeepseekForcesOfficialRatesOverJSON(t *testing.T) {
 		})
 	}
 
-	// 半开边界钉死：2026-09-14 03:59:59 仍 Pro 价，04:00:00 整起 Flash 新价。
+	// 原路由公告的边界前后，Pro 都使用独立的输入、输出与缓存读价。
 	proBefore, err := bs.getModelPricingAt("deepseek-v4-pro", time.Date(2026, 9, 14, 3, 59, 59, 0, time.UTC))
 	require.NoError(t, err)
 	require.InDelta(t, 6.6e-7, proBefore.InputPricePerToken, 1e-15)
@@ -339,9 +339,9 @@ func TestGetModelPricing_DeepseekForcesOfficialRatesOverJSON(t *testing.T) {
 	require.InDelta(t, 2.2e-8, proBefore.CacheReadPricePerToken, 1e-15)
 	proAtCutoff, err := bs.getModelPricingAt("deepseek-v4-pro", time.Date(2026, 9, 14, 4, 0, 0, 0, time.UTC))
 	require.NoError(t, err)
-	require.InDelta(t, 1.5e-7, proAtCutoff.InputPricePerToken, 1e-15)
-	require.InDelta(t, 6e-7, proAtCutoff.OutputPricePerToken, 1e-15)
-	require.InDelta(t, 3e-9, proAtCutoff.CacheReadPricePerToken, 1e-15)
+	require.InDelta(t, 6.6e-7, proAtCutoff.InputPricePerToken, 1e-15)
+	require.InDelta(t, 1.98e-6, proAtCutoff.OutputPricePerToken, 1e-15)
+	require.InDelta(t, 2.2e-8, proAtCutoff.CacheReadPricePerToken, 1e-15)
 
 	// 版本化名称（不在 JSON / fallbackPrices 精确表中）：按子串归档计价。
 	// flash-0731 归 flash 档，三档价与切换无关，GetModelPricing 断言稳定。
@@ -422,7 +422,7 @@ func TestDeepseekPricingFileMatchesOfficialRates(t *testing.T) {
 
 // ---------------------------------------------------------------------------
 // 2026-09-10 官方降价：deepseek-flash（V4.1-Flash 新名）与旧名同价；
-// 2026-09-14 04:00 UTC 起 deepseek-v4-pro 按上游路由改按 Flash 价计费
+// Pro 不因旧公告中的历史日期改按 Flash 收费。
 // ---------------------------------------------------------------------------
 
 func TestCalculateCostUnified_DeepseekFlashAndLegacyFlashShareNewRates(t *testing.T) {
@@ -446,13 +446,12 @@ func TestCalculateCostUnified_DeepseekFlashAndLegacyFlashShareNewRates(t *testin
 	}
 }
 
-func TestCalculateCostUnified_DeepseekProRoutesToFlashAtCutoff(t *testing.T) {
+func TestCalculateCostUnified_DeepseekProKeepsRatesAcrossFormerCutoff(t *testing.T) {
 	bs := newTestBillingService()
 	resolver := NewModelPricingResolver(nil, bs)
 
 	tokens := UsageTokens{InputTokens: 1000, OutputTokens: 500, CacheReadTokens: 1000}
-	proTotal := 1000*6.6e-7 + 500*1.98e-6 + 1000*2.2e-8 // 切换前 Pro 价
-	flashTotal := 1000*1.5e-7 + 500*6e-7 + 1000*3e-9    // 切换后 Flash 价
+	proTotal := 1000*6.6e-7 + 500*1.98e-6 + 1000*2.2e-8
 
 	// 切换时点之前（2026-09-13 周日，北京周末全天低谷）：仍按 Pro 价。
 	before, err := bs.CalculateCostUnified(CostInput{
@@ -464,23 +463,21 @@ func TestCalculateCostUnified_DeepseekProRoutesToFlashAtCutoff(t *testing.T) {
 	require.InDelta(t, proTotal, before.TotalCost, 1e-10,
 		"deepseek-v4-pro must use Pro rates before the 2026-09-14 04:00 UTC cutoff")
 
-	// 到达切换时点（2026-09-14 04:00 UTC 整，周一低谷窗口边界外）：按 Flash 价。
+	// 历史切换时点恰好是周一午间低谷，仍按 Pro 价。
 	after, err := bs.CalculateCostUnified(CostInput{
 		Ctx: context.Background(), Model: "deepseek-v4-pro", Tokens: tokens,
 		RateMultiplier: 1.0, Resolver: resolver,
 		PricingAt: time.Date(2026, 9, 14, 4, 0, 0, 0, time.UTC),
 	})
 	require.NoError(t, err)
-	require.InDelta(t, flashTotal, after.TotalCost, 1e-10,
-		"deepseek-v4-pro must use Flash rates at/after the 2026-09-14 04:00 UTC cutoff")
+	require.InDelta(t, proTotal, after.TotalCost, 1e-10, "Pro must keep its own rates")
 
-	// 版本化名称同口径：切换后 deepseek-v4-pro-0813 也按 Flash 价。
+	// 版本化名称也使用同一档位。
 	versioned, err := bs.CalculateCostUnified(CostInput{
 		Ctx: context.Background(), Model: "deepseek-v4-pro-0813", Tokens: tokens,
 		RateMultiplier: 1.0, Resolver: resolver,
 		PricingAt: time.Date(2026, 9, 14, 4, 0, 0, 0, time.UTC),
 	})
 	require.NoError(t, err)
-	require.InDelta(t, flashTotal, versioned.TotalCost, 1e-10,
-		"versioned pro names must also route to Flash rates after the cutoff")
+	require.InDelta(t, proTotal, versioned.TotalCost, 1e-10, "versioned Pro names must keep Pro rates")
 }

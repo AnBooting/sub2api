@@ -228,12 +228,10 @@ func TestPR2ChannelInheritanceUsesFrozenInstantInBothGateways(t *testing.T) {
 	r := NewModelPricingResolver(nil, bs)
 	shared := &GatewayService{billingService: bs, resolver: r}
 	openai := &OpenAIGatewayService{billingService: bs, resolver: r}
-	for _, at := range []time.Time{deepseekProRoutesToFlashAt.Add(-time.Minute), deepseekProRoutesToFlashAt.Add(time.Minute)} {
+	boundary := time.Date(2026, 9, 14, 4, 0, 0, 0, time.UTC)
+	for _, at := range []time.Time{boundary.Add(-time.Minute), boundary.Add(time.Minute)} {
 		ctx := context.WithValue(context.Background(), gatewayTokenRequestPricingAtCtxKey{}, at)
-		want := deepseekFlashOffPeakOutputPrice
-		if at.Before(deepseekProRoutesToFlashAt) {
-			want = deepseekProOffPeakOutputPrice
-		}
+		want := deepseekProOffPeakOutputPrice
 		for _, resolved := range []*ResolvedPricing{shared.resolveChannelPricing(ctx, "deepseek-v4-pro", key), openai.resolveOpenAIChannelPricing(ctx, "deepseek-v4-pro", key)} {
 			require.Equal(t, at, resolved.pricingAt)
 			require.Equal(t, want, resolved.BasePricing.OutputPricePerToken)
