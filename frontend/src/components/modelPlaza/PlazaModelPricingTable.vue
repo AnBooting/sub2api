@@ -65,6 +65,7 @@
             <div class="flex flex-wrap items-center gap-1.5">
               <span class="inline-flex min-w-0 items-center gap-1">
                 <span class="min-w-0 font-medium text-ink [overflow-wrap:anywhere]">{{ m.name }}</span>
+                <GroupPricingStateBadge v-if="m.deepseek_pricing_state" :group="m" />
                 <button
                   type="button"
                   class="inline-flex h-6 w-6 shrink-0 items-center justify-center rounded text-ink-faint transition-colors hover:bg-paper-inset hover:text-signal focus-visible:ring-2 focus-visible:ring-signal"
@@ -309,6 +310,7 @@
 </template>
 
 <script setup lang="ts">
+import GroupPricingStateBadge from '@/components/user/GroupPricingStateBadge.vue'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'

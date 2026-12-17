@@ -139,10 +139,10 @@ export default {
         },
         riskControl: {
           title: 'Risk Control',
-          description: 'Enable the content moderation menu and gateway audit entry point. Disabled by default.',
+          description: 'Control whether the gateway moderates requests. Off by default.',
           configureLink: 'Configure content moderation in Risk Control',
           enabled: 'Enable Risk Control',
-          enabledHint: 'When off, the admin sidebar entry is hidden and gateway moderation is skipped.',
+          enabledHint: 'Admins can still view records and manage settings under Security Audit when this is off.',
           cyberSessionBlock: 'Cyber session auto-block',
           cyberSessionBlockHint: 'When enabled, sessions hit by upstream cyber_policy are blocked locally for the TTL and no longer forwarded. Only the offending session is blocked; other sessions on the same key are unaffected.',
           riskControlUserAllowlist: 'Risk control allowlist',

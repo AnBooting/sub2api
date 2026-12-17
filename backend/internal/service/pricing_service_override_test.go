@@ -199,3 +199,15 @@ func TestPricingOverride_DisablesGPT55LadderOnDefaultCatalog(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 272000, pricing.LongContextInputThreshold, "其他模型的目录阶梯不受影响")
 }
+
+func TestCatalogAliasExplicitUSDOverride(t *testing.T) {
+	svc := newPricingServiceWithOverride(t, `{"custom-latest":{"input_cost_per_token":3e-6,"output_cost_per_token":8e-6}}`)
+	data, err := svc.parsePricingData([]byte(`{
+		"custom-latest":{"alias_of":"custom-1"},
+		"custom-1":{"input_cost_per_token":1e-6,"output_cost_per_token":4e-6}
+	}`))
+	require.NoError(t, err)
+	require.Equal(t, 3e-6, data["custom-latest"].InputCostPerToken)
+	require.Equal(t, 8e-6, data["custom-latest"].OutputCostPerToken)
+	require.Equal(t, 1e-6, data["custom-1"].InputCostPerToken)
+}

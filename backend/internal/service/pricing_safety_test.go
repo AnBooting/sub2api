@@ -4,6 +4,7 @@ package service
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"math"
@@ -317,4 +318,187 @@ func TestPricingSafetyCalendarCanonicalYearNullAndEmptyObject(t *testing.T) {
 	repo.values[SettingKeyPricingControls] = `{"deepseek_holidays":{"2026":[]}}`
 	require.NoError(t, pricing.loadControls(context.Background()))
 	require.NotNil(t, pricing.GetControls().DeepSeekHolidays["2026"])
+}
+
+func TestDeepSeekPeakScope(t *testing.T) {
+	ctx := context.Background()
+	peak := time.Date(2026, 10, 12, 10, 0, 0, 0, deepSeekLocation)
+	for _, tc := range []struct {
+		policy         string
+		native, manual float64
+	}{
+		{`{"mode":"official"}`, 2, 3}, {`{"mode":"off"}`, 1, 3}, {`{"mode":"all"}`, 2, 6}, {`{"mode":"selected","channel_ids":[9,12]}`, 2, 6}, {`{"mode":"selected","channel_ids":[17]}`, 1, 3},
+	} {
+		t.Run(tc.policy, func(t *testing.T) {
+			b := newNativeBillingTest(t)
+			var controls PricingControls
+			require.NoError(t, json.Unmarshal([]byte(`{"native_cny_enabled":true,"deepseek_peak":`+tc.policy+`}`), &controls))
+
+			for _, source := range []string{"native", "channel", "group"} {
+				for _, currency := range []string{"CNY", "USD"} {
+					controls.NativeCNYEnabled = currency == "CNY"
+					require.NoError(t, b.pricingService.UpdateControls(ctx, controls))
+					name := "deepseek-flash"
+					if !controls.NativeCNYEnabled {
+						name = "deepseek-v4-flash"
+					}
+					manual, zero := 3e-6, 0.0
+					card := ChannelModelPricing{Models: []string{name}, Currency: currency, InputPrice: &manual, OutputPrice: &manual, CacheWritePrice: &zero, CacheReadPrice: &zero}
+					resolver, key := pricingSafetyResolver(t, b, name, "channel", ChannelModelPricing{Models: []string{name}})
+					want, base := tc.manual, 3.0
+					switch source {
+					case "native":
+						want, base = tc.native, 1
+						if currency == "USD" {
+							want, base = tc.native*0.15, 0.15
+						}
+					case "channel":
+						resolver, key = pricingSafetyResolver(t, b, name, "channel", card)
+					case "group":
+						key.Group.ModelPricing = []ChannelModelPricing{card}
+					}
+					for _, moment := range []struct {
+						at    time.Time
+						price float64
+					}{{peak, want}, {peak.Add(2 * time.Hour), base}} {
+						cost, err := b.CalculateCostUnified(CostInput{Ctx: ctx, Model: name, Resolver: resolver, Group: key.Group, GroupID: key.GroupID, Tokens: UsageTokens{InputTokens: 1_000_000}, RateMultiplier: 1, PricingAt: moment.at})
+						require.NoError(t, err)
+						require.InDelta(t, moment.price, cost.ActualCost, 1e-10, source+currency)
+						sched, err := b.ResolveContextPricingSchedule(ctx, resolver, ContextPricingScheduleInput{Model: name, Group: key.Group, PricingAt: moment.at})
+						require.NoError(t, err)
+						require.InDelta(t, moment.price, *sched.Tiers[0].Input*1e6, 1e-9)
+						deps := inflightEstimateDeps{billing: b, resolver: resolver}
+						estimate := deps.estimateOne(ctx, key, name, InflightEstimateRequest{PricingAt: moment.at, Kind: InflightEstimateToken, MaxTokens: 100}, 1, 1)
+						output := moment.price
+						if source == "native" {
+							output *= 4
+						}
+						require.InDelta(t, output*100/1e6, estimate, 1e-12)
+					}
+				}
+			}
+		})
+	}
+}
+
+func TestDeepSeekPeakFreezeAndReload(t *testing.T) {
+	ctx := context.Background()
+	b := newNativeBillingTest(t)
+	ps := b.pricingService
+	ps.settingsRepo = &pricingSettingsRepo{values: map[string]string{}}
+	policy := &DeepSeekPeakPolicy{Mode: "selected", ChannelIDs: []int64{9}}
+	require.NoError(t, ps.UpdateControls(ctx, PricingControls{NativeCNYEnabled: true, DeepSeekPeak: policy}))
+	policy.ChannelIDs[0] = 12
+	ps.GetControls().DeepSeekPeak.ChannelIDs[0] = 11
+	require.Equal(t, []int64{9}, ps.deepSeekPeakPolicy().ChannelIDs)
+	reloaded := newNativeBillingTest(t).pricingService
+	reloaded.settingsRepo = ps.settingsRepo
+	require.NoError(t, reloaded.loadControls(ctx))
+	require.Equal(t, ps.GetControls(), reloaded.GetControls())
+	r, key := pricingSafetyResolver(t, b, "deepseek-flash", "channel", ChannelModelPricing{Models: []string{"deepseek-flash"}})
+	key.Group.RateMultiplier = 1
+	at := time.Date(2026, 10, 12, 10, 0, 0, 0, deepSeekLocation)
+	req := InflightEstimateRequest{Model: "deepseek-flash", PricingAt: at}
+	deps := inflightEstimateDeps{billing: b, resolver: r}
+	light := captureRequestPricingSnapshot(ctx, b)
+	_, old, err := deps.prepareRequestBilling(ctx, key, req)
+	require.NoError(t, err)
+	scope, err := old.ScopeFor(17, "", "")
+	require.NoError(t, err)
+	require.NoError(t, ps.UpdateControls(ctx, PricingControls{NativeCNYEnabled: true, DeepSeekPeak: &DeepSeekPeakPolicy{Mode: "off"}}))
+	_, next, err := deps.prepareRequestBilling(ctx, key, req)
+	require.NoError(t, err)
+	q1, err := old.PricingFor(scope)
+	require.NoError(t, err)
+	q2, err := next.PricingFor(scope)
+	require.NoError(t, err)
+	require.NotEqual(t, q1.Version(), q2.Version())
+	require.Equal(t, "peak", q1.Period().Label)
+	require.Equal(t, "offpeak", q2.Period().Label)
+	for _, tc := range []struct {
+		q    *LockedRequestPricing
+		ctx  context.Context
+		want float64
+	}{{q1, light, 2}, {q2, ctx, 1}} {
+		input := CostInput{Ctx: tc.ctx, Resolver: r, Model: req.Model, GroupID: key.GroupID, Group: key.Group, PricingAt: at, Tokens: UsageTokens{InputTokens: 1_000_000}, RateMultiplier: 1}
+		cost, err := tc.q.Calculate(CostInput{Tokens: input.Tokens})
+		require.NoError(t, err)
+		require.Equal(t, tc.want, cost.ActualCost)
+		cost, err = b.CalculateCostUnified(input)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, cost.ActualCost)
+	}
+}
+
+func TestDeepSeekPeakDisplayAndCustomSchedule(t *testing.T) {
+	ctx := context.Background()
+	b := newNativeBillingTest(t)
+	ps := b.pricingService
+	at := time.Date(2026, 10, 12, 10, 0, 0, 0, deepSeekLocation)
+	manual, zero := 3e-6, 0.0
+	card := ChannelModelPricing{Models: []string{"deepseek-flash"}, Currency: "CNY", InputPrice: &manual, OutputPrice: &manual, CacheWritePrice: &zero, CacheReadPrice: &zero, TimePricing: &ChannelTimePricing{Timezone: "Asia/Shanghai", Periods: []ChannelTimePricingPeriod{{StartTime: "09:00", EndTime: "12:00", Multiplier: 3}}}}
+	r, key := pricingSafetyResolver(t, b, "deepseek-flash", "channel", card)
+	previous := deepseekGroupPricing.Load()
+	defer deepseekGroupPricing.Store(previous)
+	ProvideModelPricingResolver(r.channelService, b)
+	for _, tc := range []struct {
+		policy         DeepSeekPeakPolicy
+		manual, native float64
+		state          string
+	}{
+		{DeepSeekPeakPolicy{Mode: "selected", ChannelIDs: []int64{9}}, 6, 2, DeepSeekPricingStatePeak},
+		{DeepSeekPeakPolicy{Mode: "selected", ChannelIDs: []int64{12}}, 9, 1, DeepSeekPricingStateNone},
+		{DeepSeekPeakPolicy{Mode: "all"}, 6, 2, DeepSeekPricingStatePeak},
+		{DeepSeekPeakPolicy{Mode: "off"}, 9, 1, DeepSeekPricingStateNone},
+		{DeepSeekPeakPolicy{Mode: "official"}, 9, 2, DeepSeekPricingStatePeak},
+	} {
+		t.Run(fmt.Sprint(tc.policy), func(t *testing.T) {
+			require.NoError(t, ps.UpdateControls(ctx, PricingControls{NativeCNYEnabled: true, DeepSeekPeak: &tc.policy}))
+			cost, err := b.CalculateCostUnified(CostInput{Ctx: ctx, Resolver: r, Model: "deepseek-flash", GroupID: key.GroupID, Group: key.Group, PricingAt: at, Tokens: UsageTokens{InputTokens: 1_000_000}, RateMultiplier: 1})
+			require.NoError(t, err)
+			require.Equal(t, tc.manual, cost.ActualCost)
+			models := []SupportedModel{{Name: "deepseek-flash"}, {Name: "deepseek-flash", Pricing: &card}, {Name: "glm-test", Pricing: &card}}
+			fillGlobalPricingFallback(ps, models, 9, at)
+			require.InDelta(t, tc.native, *models[0].Pricing.InputPrice*1e6, 1e-10)
+			if tc.manual == 6 {
+				require.Nil(t, models[1].Pricing.TimePricing)
+				require.InDelta(t, 6, *models[1].Pricing.InputPrice*1e6, 1e-10)
+			} else {
+				require.NotNil(t, models[1].Pricing.TimePricing)
+			}
+			require.Same(t, &card, models[2].Pricing)
+			require.Equal(t, 3e-6, manual)
+			require.NotNil(t, card.TimePricing)
+			require.Equal(t, tc.state, key.Group.DeepSeekPricingStateAt(at).State)
+			require.Equal(t, tc.state, (AvailableGroupRef{ID: 17, Platform: PlatformDeepseek}).DeepSeekPricingStateAt(at).State)
+			require.Equal(t, tc.state, (PlazaGroup{ID: 17, Platform: PlatformDeepseek}).DeepSeekPricingStateAt(at).State)
+		})
+	}
+}
+
+func TestDeepSeekPeakTimeOnlyKeepsNativeCard(t *testing.T) {
+	ctx := context.Background()
+	b := newNativeBillingTest(t)
+	at := time.Date(2026, 10, 12, 10, 0, 0, 0, deepSeekLocation)
+	card := ChannelModelPricing{Models: []string{"deepseek-flash"}, TimePricing: &ChannelTimePricing{Timezone: "Asia/Shanghai", Periods: []ChannelTimePricingPeriod{{StartTime: "09:00", EndTime: "12:00", Multiplier: 3}}}}
+	r, key := pricingSafetyResolver(t, b, "deepseek-flash", "channel", card)
+	for _, mode := range []string{"all", "off"} {
+		require.NoError(t, b.pricingService.UpdateControls(ctx, PricingControls{NativeCNYEnabled: true, DeepSeekPeak: &DeepSeekPeakPolicy{Mode: mode}}))
+		for _, source := range []string{"channel", "group"} {
+			key.Group.ModelPricing = nil
+			if source == "group" {
+				key.Group.ModelPricing = []ChannelModelPricing{card}
+			}
+			cost, err := b.CalculateCostUnified(CostInput{Ctx: ctx, Resolver: r, Model: "deepseek-flash", GroupID: key.GroupID, Group: key.Group, PricingAt: at, Tokens: UsageTokens{InputTokens: 1_000_000}, RateMultiplier: 1})
+			require.NoError(t, err)
+			want := 2.0
+			if mode == "off" {
+				want = 1 // Group cards do not use channel time periods.
+				if source == "channel" {
+					want = 3
+				}
+			}
+			require.Equal(t, want, cost.ActualCost, source)
+		}
+	}
 }

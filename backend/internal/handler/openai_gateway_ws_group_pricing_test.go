@@ -117,8 +117,10 @@ func TestOpenAIResponsesWebSocket_GroupRateChangeAppliesToNextTurn(t *testing.T)
 			require.Len(t, got.logs, 2)
 			require.InDelta(t, 3.0, got.logs[0].RateMultiplier, 1e-12, "turn 1 bills at the rate in force at connect")
 			require.InDelta(t, 0.3, got.logs[1].RateMultiplier, 1e-12, "turn 2 must bill at the group rate in force when it starts")
-			require.Greater(t, got.logs[0].ActualCost, 0.0)
-			require.InDelta(t, got.logs[0].ActualCost/10, got.logs[1].ActualCost, 1e-15)
+			require.Greater(t, got.logs[0].TotalCost, 0.0)
+			require.InDelta(t, got.logs[0].TotalCost, got.logs[1].TotalCost, 1e-15)
+			require.Zero(t, got.logs[0].ActualCost, "simple mode does not debit the wallet")
+			require.Zero(t, got.logs[1].ActualCost, "simple mode does not debit the wallet")
 		})
 	}
 }

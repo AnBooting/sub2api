@@ -957,9 +957,10 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 	}
 
 	// 创建使用日志
-	accountRateMultiplier := account.BillingRateMultiplier()
 	usageLog := s.buildRecordUsageLog(ctx, input, result, apiKey, user, account, subscription,
-		requestedModel, multiplier, imageMultiplier, accountRateMultiplier, billingType, cacheTTLOverridden, cost)
+		requestedModel, multiplier, imageMultiplier, billingType, cacheTTLOverridden, cost)
+	accountRateMultiplier := account.purchaseRateAt(*usageLog.BillingMode, pricingAt)
+	usageLog.AccountRateMultiplier = &accountRateMultiplier
 	input.RoutingUsage.apply(usageLog)
 	// 锁价请求的扣费键固定为请求建立时生成的 requestID（与 OpenAI 消费侧同语义）：
 	// 同一逻辑请求的 failover 重试与异步 worker 只落到同一 usage_logs/计费幂等键，
@@ -984,6 +985,7 @@ func (s *GatewayService) recordUsageCore(ctx context.Context, input *recordUsage
 
 	simpleModeKeyRateLimitOnly := simpleModeKeyRateLimitBillingEnabled(s.cfg, apiKey)
 	if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple && !simpleModeKeyRateLimitOnly {
+		usageLog.ActualCost = 0
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.gateway")
 		logger.LegacyPrintf("service.gateway", "[SIMPLE MODE] Usage recorded (not billed): user=%d, tokens=%d", usageLog.UserID, usageLog.TotalTokens())
 		s.deferredService.ScheduleLastUsedUpdate(account.ID)
@@ -1552,7 +1554,6 @@ func (s *GatewayService) buildRecordUsageLog(
 	requestedModel string,
 	multiplier float64,
 	imageMultiplier float64,
-	accountRateMultiplier float64,
 	billingType int8,
 	cacheTTLOverridden bool,
 	cost *CostBreakdown,
@@ -1570,6 +1571,7 @@ func (s *GatewayService) buildRecordUsageLog(
 		)
 	}
 	usageLog := &UsageLog{
+		IsProbe:                  apiKey.IsProbe,
 		UserID:                   user.ID,
 		APIKeyID:                 apiKey.ID,
 		AccountID:                account.ID,
@@ -1593,7 +1595,6 @@ func (s *GatewayService) buildRecordUsageLog(
 		CacheCreation1hTokens:    result.Usage.CacheCreation1hTokens,
 		ImageOutputTokens:        result.Usage.ImageOutputTokens,
 		RateMultiplier:           multiplier,
-		AccountRateMultiplier:    &accountRateMultiplier,
 		BillingType:              billingType,
 		BillingMode:              resolveBillingMode(result, cost),
 		Stream:                   result.Stream,
@@ -1652,6 +1653,9 @@ func (s *GatewayService) buildRecordUsageLog(
 		usageLog.CacheReadCost = cost.CacheReadCost
 		usageLog.TotalCost = cost.TotalCost
 		usageLog.ActualCost = cost.ActualCost
+		if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
+			usageLog.ActualCost = 0
+		}
 		usageLog.LongContextBillingApplied = cost.LongContextBillingApplied
 	}
 

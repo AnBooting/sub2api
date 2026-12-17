@@ -42,10 +42,11 @@ func isGeminiImageGenerationIntent(geminiBody []byte, models ...string) bool {
 	return slices.ContainsFunc(models, isGeminiImageOutputModel) || geminiRequestAsksForImageOutput(geminiBody)
 }
 
-// isGeminiImageOutputModel 匹配以图片为输出的 Gemini 模型名，与图片接口共用
-// isGeminiCompatibleImageModel 判定。
+// Native Gemini requests require an explicit image model or IMAGE modality.
+// Nano Banana aliases alone are accepted only by the dedicated images endpoint.
 func isGeminiImageOutputModel(model string) bool {
-	return isGeminiCompatibleImageModel(strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model)), "models/"))
+	model = strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model)), "models/")
+	return !isNanoBananaModel(model) && isGeminiCompatibleImageModel(model)
 }
 
 // geminiRequestAsksForImageOutput 判断 generationConfig.responseModalities 是否包含 IMAGE。

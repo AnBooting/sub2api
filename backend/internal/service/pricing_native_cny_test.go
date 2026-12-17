@@ -165,3 +165,58 @@ func TestNativeCNYDisableRejectsLateResultAndKeepsOfflineCache(t *testing.T) {
 	require.False(t, next.nativeCNYUpdated.IsZero())
 	require.ErrorIs(t, next.ForceUpdate(), ErrPricingPullDisabled)
 }
+
+func TestCatalogAliasNativeCNY(t *testing.T) {
+	bs := newNativeBillingTest(t)
+	data, err := bs.pricingService.parsePricingData([]byte(`{
+ "flash-latest":{"alias_of":"deepseek-flash-latest"},
+ "deepseek-flash-latest":{"alias_of":"deepseek-flash"},
+ "deepseek-flash":{"input_cost_per_token":0.00000015,"output_cost_per_token":0.0000006},
+ "missing-latest":{"alias_of":"qwen-usd-estimate"},
+ "qwen-usd-estimate":{"input_cost_per_token":0.0000001,"output_cost_per_token":0.0000002}
+ }`))
+	require.NoError(t, err)
+	bs.pricingService.pricingData = data
+	bs = cloneRequestBillingService(bs)
+	model := "vendor/FLASH-latest"
+	require.True(t, bs.pricingService.RequiresNativeCNY(model))
+	require.True(t, bs.HasIdentifiedTokenPricing(model))
+	require.False(t, bs.HasIdentifiedTokenPricing("missing-latest"))
+	_, err = bs.GetModelPricing("missing-latest")
+	require.ErrorIs(t, err, ErrModelPricingUnavailable)
+	for _, hour := range []int{1, 4} {
+		at := time.Date(2026, 10, 12, hour, 0, 0, 0, time.UTC)
+		p, err := bs.getModelPricingAt(model, at)
+		require.NoError(t, err)
+		snapshot := p.DefaultPricingSnapshot()
+		require.Equal(t, "CNY", snapshot.Currency)
+		require.True(t, snapshot.NativeCNY)
+		require.Nil(t, snapshot.CacheWritePrice)
+		require.False(t, snapshot.SnapshotReady)
+		cost, err := bs.CalculateCostUnified(CostInput{Ctx: context.Background(), Model: model, Tokens: UsageTokens{InputTokens: 1000000}, RateMultiplier: 1.5, Resolver: NewModelPricingResolver(nil, bs), PricingAt: at})
+		require.NoError(t, err)
+		require.Equal(t, map[int]float64{1: 3, 4: 1.5}[hour], cost.ActualCost)
+	}
+	_, err = bs.CalculateCost(model, UsageTokens{CacheCreationTokens: 1}, 1)
+	require.ErrorIs(t, err, ErrModelPricingUnavailable)
+}
+
+func TestCatalogAliasRejectsInvalidTargets(t *testing.T) {
+	for _, target := range []string{"absent", "gpt-loop"} {
+		_, err := (&PricingService{cfg: &config.Config{}}).parsePricingData([]byte(`{"gpt-5.4":{"input_cost_per_token":0.000001},"gpt-bad":{"alias_of":"` + target + `"},"gpt-loop":{"alias_of":"gpt-bad"}}`))
+		require.Error(t, err)
+	}
+}
+
+func TestNativeCNYModelOnlyGroupRule(t *testing.T) {
+	bs := newNativeBillingTest(t)
+	group := &Group{ModelPricing: []ChannelModelPricing{{Models: []string{"deepseek-flash", "qwen-usd-estimate"}, Currency: "USD", BillingMode: BillingModeToken}}}
+	input := CostInput{Ctx: context.Background(), Model: "deepseek-flash", Group: group, Tokens: UsageTokens{InputTokens: 1000000}, RateMultiplier: 1, Resolver: NewModelPricingResolver(nil, bs), PricingAt: time.Date(2026, 10, 12, 1, 0, 0, 0, time.UTC)}
+	cost, err := bs.CalculateCostUnified(input)
+	require.NoError(t, err)
+	require.Equal(t, "CNY", cost.PricingCurrency)
+	require.Equal(t, 2.0, cost.ActualCost)
+	input.Model = "qwen-usd-estimate"
+	_, err = bs.CalculateCostUnified(input)
+	require.ErrorIs(t, err, ErrModelPricingUnavailable)
+}

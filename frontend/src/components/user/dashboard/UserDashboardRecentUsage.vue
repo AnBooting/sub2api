@@ -25,7 +25,7 @@
             <span class="block text-xs font-normal text-ink-soft sm:hidden">{{ formatDateTime(log.created_at) }}</span>
           </td>
           <td class="hidden text-ink-soft sm:table-cell">{{ formatDateTime(log.created_at) }}</td>
-          <td class="text-right">{{ (log.input_tokens + log.output_tokens).toLocaleString() }}</td>
+          <td class="text-right">{{ (log.input_tokens + log.output_tokens + log.cache_creation_tokens + log.cache_read_tokens).toLocaleString() }}</td>
           <td class="text-right">
             <span class="text-success-700 dark:text-success-400" :title="t('dashboard.actual')">{{ formatCustomerCredit(formatCost(log.actual_cost)) }}</span>
             <span class="block text-ink-soft sm:inline" :title="t('dashboard.standard')"><span class="hidden sm:inline"> / </span>{{ formatCustomerCredit(formatCost(log.total_cost)) }}</span>

@@ -44,7 +44,7 @@ export function resolveIntervalPrices(iv: UserPricingInterval, base: TokenPrices
   }
 }
 
-export function formatCreditScaled(value: number | null, scale: number, minFractionDigits = 0): string {
-  const text = formatScaled(value, scale, minFractionDigits)
+export function formatCreditScaled(value: number | null, scale: number, minFractionDigits = 0, currency = 'USD'): string {
+  const text = formatScaled(value, scale, minFractionDigits, currency)
   return value != null && billingCreditsEnabled.value ? `${text.slice(1)} ${getLocale().startsWith('zh') ? '额度' : 'credits'}` : text
 }

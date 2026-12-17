@@ -28,6 +28,7 @@ func IsWindowExpired(windowStart *time.Time, duration time.Duration) bool {
 }
 
 type APIKey struct {
+	IsProbe            bool `json:"-"` // Set only on a request-local copy, never on the authenticated key.
 	ID                 int64
 	UserID             int64
 	Key                string

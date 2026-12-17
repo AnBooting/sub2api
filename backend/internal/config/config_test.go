@@ -2879,3 +2879,14 @@ func TestLoadSimpleModeAutoCreateDefaultGroups(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadDefaultNativeCNY(t *testing.T) {
+	resetViperWithJWTSecret(t)
+	cfg, err := Load()
+	require.NoError(t, err)
+	require.True(t, cfg.Pricing.NativeCNYEnabled)
+	t.Setenv("PRICING_NATIVE_CNY_ENABLED", "false")
+	cfg, err = Load()
+	require.NoError(t, err)
+	require.False(t, cfg.Pricing.NativeCNYEnabled)
+}

@@ -54,7 +54,7 @@ type requiredColumn struct {
 	column string
 }
 
-// renamedMigrationReplayRules 登记 0.2.17 上游同步时重命名的 8 个迁移。
+// renamedMigrationReplayRules 登记上游同步和 PR 合入时重命名的迁移。
 //
 // 允许容错的错误码按每条迁移的 DDL 逐个推导：
 //
@@ -69,6 +69,18 @@ type requiredColumn struct {
 //     其中 258 尤其要注意：它先 DROP CONSTRAINT IF EXISTS 再 ADD CONSTRAINT，
 //     所以重跑是「先删后建」，不会撞 42710。
 var renamedMigrationReplayRules = map[string]renamedMigrationReplayRule{
+	"264_cyber_security_events.sql": {
+		newName:             "264_cyber_security_events.sql",
+		oldName:             "261_cyber_security_events.sql",
+		oldChecksum:         "91a95108c2f80191104ffb5564fa7562b0f2428a580d5f4fc60de11985bd089f",
+		currentChecksum:     "91a95108c2f80191104ffb5564fa7562b0f2428a580d5f4fc60de11985bd089f",
+		duplicateErrorCodes: []string{"42P07"},
+		requiredColumns: []requiredColumn{
+			{table: "cyber_policy_settings", column: "enabled"},
+			{table: "cyber_security_events", column: "turn_id"},
+			{table: "cyber_event_actions", column: "event_id"},
+		},
+	},
 	"251_native_currency_pricing.sql": {
 		newName:             "251_native_currency_pricing.sql",
 		oldName:             "243_native_currency_pricing.sql",

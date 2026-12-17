@@ -85,50 +85,50 @@
     </footer>
   </div>
 
-  <!-- 默认首页：一次请求在图上的走向 -->
-  <div v-else class="flex min-h-screen flex-col bg-paper text-ink">
+  <!-- 默认首页 -->
+  <div v-else class="flex min-h-screen flex-col gateway-home bg-surface text-ink">
     <header class="border-b border-rule">
-      <nav class="mx-auto flex min-w-0 max-w-6xl items-center justify-between gap-3 px-gutter py-3">
-        <router-link to="/" class="home-brand flex min-w-0 items-center gap-2.5">
+      <nav class="mx-auto flex min-w-0 gateway-width items-center justify-between gap-1 py-2 sm:gap-3">
+        <router-link to="/" class="home-brand flex min-w-0 items-center gap-1.5 sm:gap-2.5">
           <img :src="siteLogo || '/logo.svg'" alt="" class="h-8 w-8 shrink-0 object-contain" />
           <span class="brand-name min-w-0 truncate">{{ siteName }}</span>
         </router-link>
 
-        <div class="flex min-w-0 shrink items-center gap-1">
+        <div class="mr-auto hidden items-center gap-6 pl-5 text-sm lg:flex">
+          <a href="#features">{{ t('home.productFeatures') }}</a>
+          <a href="#connection">{{ t('home.patch.title') }}</a>
+          <a href="#providers">{{ t('home.providers.title') }}</a>
+        </div>
+        <div class="flex shrink-0 items-center gap-1">
           <LocaleSwitcher />
           <a
             v-if="docUrl"
             :href="docUrl"
             target="_blank"
             rel="noopener noreferrer"
-            class="btn btn-ghost btn-icon"
+            class="btn btn-ghost hidden sm:inline-flex"
             :title="t('home.viewDocs')"
             :aria-label="t('home.viewDocs')"
           >
-            <Icon name="book" size="md" />
+            {{ t('home.docs') }}
           </a>
-          <router-link
-            v-if="showModelPlazaEntry"
-            to="/model-plaza"
-            class="btn btn-ghost"
-            :title="t('nav.modelPlaza')"
-          >
-            <Icon name="grid" size="md" />
-            <span class="hidden sm:inline">{{ t('nav.modelPlaza') }}</span>
+          <router-link v-if="showModelPlazaEntry" to="/model-plaza" class="btn btn-ghost hidden lg:inline-flex">
+            {{ t('nav.modelPlaza') }}
           </router-link>
           <button
             type="button"
             class="btn btn-ghost btn-icon"
-            :title="isDark ? t('home.switchToLight') : t('home.switchToDark')"
             :aria-label="isDark ? t('home.switchToLight') : t('home.switchToDark')"
             @click="toggleTheme"
           >
-            <Icon v-if="isDark" name="sun" size="md" />
-            <Icon v-else name="moon" size="md" />
+            <Icon :name="isDark ? 'sun' : 'moon'" size="md" />
           </button>
+          <router-link v-if="canRegister" to="/register" class="btn btn-primary hidden lg:inline-flex">
+            {{ t('home.getStarted') }}
+          </router-link>
           <router-link
             :to="isAuthenticated ? dashboardPath : '/login'"
-            class="btn btn-primary ml-1"
+            class="btn btn-secondary ml-1"
           >
             {{ isAuthenticated ? t('home.dashboard') : t('home.login') }}
           </router-link>
@@ -137,160 +137,144 @@
     </header>
 
     <main class="min-w-0 flex-1">
-      <!-- Hero：左边这一页是什么，右边画出请求怎么走 -->
-      <section class="mx-auto max-w-6xl px-gutter pb-10 pt-12 sm:pt-16">
-        <div class="grid min-w-0 gap-10 lg:grid-cols-12 lg:gap-12">
-          <div class="min-w-0 lg:col-span-5">
-            <h1 class="title-block-display [overflow-wrap:anywhere]">
-              {{ siteName }}
-            </h1>
-            <p class="lead mt-4 [overflow-wrap:anywhere]">
-              {{ siteSubtitle }}
-            </p>
-            <p class="mt-3 max-w-measure text-sm leading-[1.65] text-ink-soft [overflow-wrap:anywhere]">
-              {{ t('home.heroDescription') }}
-            </p>
-
-            <div class="mt-7 flex flex-wrap items-center gap-2">
-              <router-link
-                :to="isAuthenticated ? dashboardPath : '/login'"
-                class="btn btn-primary"
-              >
-                {{ isAuthenticated ? t('home.goToDashboard') : t('home.getStarted') }}
-                <Icon name="arrowRight" size="sm" />
-              </router-link>
-              <a
-                v-if="docUrl"
-                :href="docUrl"
-                target="_blank"
-                rel="noopener noreferrer"
-                class="btn btn-secondary"
-              >
-                {{ t('home.viewDocs') }}
-              </a>
-            </div>
-
-            <!-- 图签读数：接口地址与版本 -->
-            <dl class="mt-8 flex flex-wrap gap-x-8 gap-y-2 border-t border-rule pt-3">
-              <div class="min-w-0">
-                <dt class="stat-label">{{ t('home.patch.baseUrl') }}</dt>
-                <dd class="mt-0.5 min-w-0 break-all font-read text-[0.8125rem] tabular-nums text-ink">
-                  {{ apiBaseUrl || dash }}
-                </dd>
-              </div>
-              <div class="min-w-0">
-                <dt class="stat-label">{{ t('home.patch.version') }}</dt>
-                <dd class="mt-0.5 font-read text-[0.8125rem] tabular-nums text-ink">
-                  {{ siteVersion || dash }}
-                </dd>
-              </div>
-            </dl>
-          </div>
-
-          <!-- 主视觉：请求在图上的走向。宽屏横排、窄屏纵排，同一张图纸。 -->
-          <div class="min-w-0 lg:col-span-7">
-            <figure
-              data-testid="patch-diagram"
-              class="panel min-w-0 overflow-hidden"
-              :aria-label="t('home.patch.title')"
-            >
-              <figcaption class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-rule px-3 py-2.5 sm:px-5">
-                <span class="text-[0.8125rem] font-medium text-ink">{{ t('home.patch.title') }}</span>
-                <span class="font-read text-[0.6875rem] tabular-nums text-ink-faint">
-                  {{ requestLine }}
-                </span>
-              </figcaption>
-
-              <div class="patch-body px-3 py-3 sm:px-5 sm:py-4">
-                <div class="patch-col patch-col-ports">
-                  <div
-                    v-for="port in upstreamPorts"
-                    :key="port.key"
-                    class="patch-port"
-                    :class="'is-' + lineState"
-                  >
-                    <span class="patch-port-dot" aria-hidden="true"></span>
-                    <span class="patch-port-name">{{ t(port.label) }}</span>
-                  </div>
-                </div>
-
-                <div class="patch-col patch-col-nodes" :class="'is-' + lineState">
-                  <div
-                    v-for="stage in stages"
-                    :key="stage.key"
-                    class="patch-node"
-                    :class="'is-' + stage.state"
-                  >
-                    <div class="patch-node-head">
-                      <span class="patch-node-name">{{ t(stage.label) }}</span>
-                      <!-- 落账节点的读数是账户余额：全页最大的那个数，用衬线大读数 -->
-                      <span
-                        v-if="stage.key === 'ledger'"
-                        class="readout-display patch-node-read-display"
-                      >{{ stage.readout }}</span>
-                      <span v-else class="patch-node-read">{{ stage.readout }}</span>
-                    </div>
-                    <p class="patch-note">{{ t(stage.hint) }}</p>
-                  </div>
-
-                  <!-- 备用线路：虚线，主线路断掉时接通 -->
-                  <div class="patch-failover" :class="'is-' + failoverState">
-                    <span class="patch-failover-tag">{{ t('home.patch.failover') }}</span>
-                    <span class="patch-note patch-note-inline">{{ t('home.patch.failoverHint') }}</span>
-                  </div>
-                </div>
-              </div>
-
-              <p class="patch-legend">{{ t('home.patch.upstreamHint') }}</p>
-
-              <p class="patch-foot">
-                <span class="patch-status" :class="'is-' + lineState">{{ statusText }}</span>
-                {{ t('home.patch.footnote') }}
-              </p>
-            </figure>
+      <section class="gateway-hero">
+        <div class="gateway-width">
+          <p class="gateway-kicker">{{ siteSubtitle }}</p>
+          <h1>{{ t('home.heroSubtitle') }}</h1>
+          <p class="gateway-summary">{{ t('home.heroDescription') }}</p>
+          <div class="mt-7 flex flex-wrap gap-3">
+            <router-link :to="startPath" class="btn gateway-primary">
+              {{ isAuthenticated ? t('home.goToDashboard') : t('home.getStarted') }}
+            </router-link>
+            <router-link v-if="showModelPlazaEntry" to="/model-plaza" class="btn gateway-secondary">
+              {{ t('nav.modelPlaza') }}
+            </router-link>
+            <a v-else href="#providers" class="btn gateway-secondary">{{ t('home.viewModels') }}</a>
           </div>
         </div>
       </section>
-
-      <!-- 环节说明：窄屏纵向读数条目，宽屏排成读数册 -->
-      <section class="mx-auto max-w-6xl px-gutter pb-12">
-        <div class="title-block">
-          <h2 class="title-block-title">{{ t('home.spec.title') }}</h2>
-          <p class="title-block-meta">{{ t('home.spec.meta') }}</p>
+      <nav class="gateway-jump" :aria-label="t('home.onPage')">
+        <div class="gateway-width flex items-center gap-5 overflow-x-auto whitespace-nowrap sm:gap-10">
+          <a href="#features">{{ t('home.productFeatures') }}</a>
+          <a href="#connection">{{ t('home.patch.title') }}</a>
+          <a href="#providers">{{ t('home.providers.title') }}</a>
+          <router-link :to="startPath" class="btn btn-primary ml-auto hidden md:inline-flex">
+            {{ isAuthenticated ? t('home.goToDashboard') : t('home.getStarted') }}
+          </router-link>
         </div>
-        <ol class="spec-list">
-          <li v-for="(row, index) in specRows" :key="row.key" class="spec-item">
-            <span class="spec-index">{{ padIndex(index) }}</span>
-            <span class="spec-name">{{ t(row.name) }}</span>
-            <span class="spec-desc">{{ t(row.desc) }}</span>
-          </li>
-        </ol>
+      </nav>
+      <section id="features" class="gateway-features">
+        <div class="gateway-width">
+          <h2>{{ t('home.spec.title') }}</h2>
+          <ul class="mt-7 grid gap-5 md:grid-cols-3">
+            <li v-for="row in specRows" :key="row.key" class="gateway-card">
+              <img :src="`/gateway/${row.key}.webp`" width="840" height="560" alt="" />
+              <div class="p-5">
+                <h3 class="text-xl font-semibold">{{ t(row.name) }}</h3>
+                <p class="mt-3 leading-relaxed text-ink-soft">{{ t(row.desc) }}</p>
+              </div>
+            </li>
+          </ul>
+        </div>
+      </section>
+      <section id="connection" class="gateway-width grid items-start gap-8 py-14 lg:grid-cols-[1fr_2fr]">
+        <div class="min-w-0 space-y-6">
+          <h2>{{ t('home.patch.title') }}</h2>
+          <dl class="flex flex-wrap gap-x-8 gap-y-3">
+            <div class="min-w-0">
+              <dt class="stat-label">{{ t('home.patch.baseUrl') }}</dt>
+              <dd class="mt-0.5 min-w-0 break-all font-read text-[0.8125rem] tabular-nums text-ink">
+                {{ apiBaseUrl || dash }}
+              </dd>
+            </div>
+            <div class="min-w-0">
+              <dt class="stat-label">{{ t('home.patch.version') }}</dt>
+              <dd class="mt-0.5 font-read text-[0.8125rem] tabular-nums text-ink">
+                {{ siteVersion || dash }}
+              </dd>
+            </div>
+          </dl>
+        </div>
+        <figure
+          data-testid="patch-diagram"
+          class="panel min-w-0 overflow-hidden"
+          :aria-label="t('home.patch.title')"
+        >
+          <figcaption class="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 border-b border-rule px-3 py-2.5 sm:px-5">
+            <span class="text-[0.8125rem] font-medium text-ink">{{ t('home.patch.title') }}</span>
+            <span class="font-read text-[0.6875rem] tabular-nums text-ink-faint">
+              {{ requestLine }}
+            </span>
+          </figcaption>
+
+          <div class="patch-body px-3 py-3 sm:px-5 sm:py-4">
+            <div class="patch-col patch-col-ports">
+              <div
+                v-for="port in upstreamPorts"
+                :key="port.key"
+                class="patch-port"
+                :class="'is-' + lineState"
+              >
+                <span class="patch-port-dot" aria-hidden="true"></span>
+                <span class="patch-port-name">{{ t(port.label) }}</span>
+              </div>
+            </div>
+
+            <div class="patch-col patch-col-nodes" :class="'is-' + lineState">
+              <div
+                v-for="stage in stages"
+                :key="stage.key"
+                class="patch-node"
+                :class="'is-' + stage.state"
+              >
+                <div class="patch-node-head">
+                  <span class="patch-node-name">{{ t(stage.label) }}</span>
+                  <!-- 落账节点的读数是账户余额：全页最大的那个数，用衬线大读数 -->
+                  <span
+                    v-if="stage.key === 'ledger'"
+                    class="readout-display patch-node-read-display"
+                  >{{ stage.readout }}</span>
+                  <span v-else class="patch-node-read">{{ stage.readout }}</span>
+                </div>
+                <p class="patch-note">{{ t(stage.hint) }}</p>
+              </div>
+
+              <!-- 备用线路：虚线，主线路断掉时接通 -->
+              <div class="patch-failover" :class="'is-' + failoverState">
+                <span class="patch-failover-tag">{{ t('home.patch.failover') }}</span>
+                <span class="patch-note patch-note-inline">{{ t('home.patch.failoverHint') }}</span>
+              </div>
+            </div>
+          </div>
+
+          <p class="patch-legend">{{ t('home.patch.upstreamHint') }}</p>
+
+          <p class="patch-foot">
+            <span class="patch-status" :class="'is-' + lineState">{{ statusText }}</span>
+            {{ t('home.patch.footnote') }}
+          </p>
+        </figure>
       </section>
 
       <!-- 上游端口 -->
-      <section class="mx-auto max-w-6xl px-gutter pb-12">
-        <div class="title-block">
+      <section id="providers" class="gateway-width pb-12">
+        <div class="title-block mb-5">
           <h2 class="title-block-title">{{ t('home.providers.title') }}</h2>
           <p class="title-block-meta">{{ t('home.providers.description') }}</p>
         </div>
         <ul class="flex flex-wrap gap-2">
           <li
-            v-for="provider in providers"
+            v-for="provider in upstreamPorts"
             :key="provider.key"
             class="port"
-            :class="provider.supported ? '' : 'port-idle'"
           >
-            <span class="port-mark" aria-hidden="true">{{ provider.mark }}</span>
             <span class="port-name">{{ t(provider.label) }}</span>
-            <span class="badge" :class="provider.supported ? 'badge-success' : 'badge-gray'">
-              {{ provider.supported ? t('home.providers.supported') : t('home.providers.soon') }}
-            </span>
           </li>
         </ul>
       </section>
 
       <!-- 收口：一句引文 + 一个动作 -->
-      <section class="mx-auto max-w-6xl px-gutter pb-16">
+      <section v-if="canRegister" class="gateway-width pb-16">
         <div class="panel flex flex-col gap-4 p-4 sm:flex-row sm:items-center sm:justify-between sm:gap-6 sm:p-5">
           <div class="min-w-0">
             <p class="pull-quote">{{ t('home.cta.title') }}</p>
@@ -299,17 +283,17 @@
             </p>
           </div>
           <router-link
-            :to="isAuthenticated ? dashboardPath : '/register'"
+            to="/register"
             class="btn btn-primary shrink-0"
           >
-            {{ isAuthenticated ? t('home.goToDashboard') : t('home.cta.button') }}
+            {{ t('home.cta.button') }}
           </router-link>
         </div>
       </section>
     </main>
 
     <footer class="border-t border-rule">
-      <div class="mx-auto flex max-w-6xl flex-col gap-2 px-gutter py-4 text-xs text-ink-faint sm:flex-row sm:items-center sm:justify-between">
+      <div class="gateway-width flex flex-col gap-2 py-4 text-xs text-ink-faint sm:flex-row sm:items-center sm:justify-between">
         <p class="[overflow-wrap:anywhere]">&copy; {{ currentYear }} {{ siteName }}</p>
         <div class="flex flex-wrap items-center gap-x-4">
           <a v-if="docUrl" :href="docUrl" target="_blank" rel="noopener noreferrer" class="home-foot-link hover:text-ink">
@@ -373,6 +357,8 @@ const showModelPlazaEntry = computed(
 const isAdmin = computed(() => authStore.isAdmin)
 const dashboardPath = computed(() => isAdmin.value ? '/admin/dashboard' : '/dashboard')
 
+const canRegister = computed(() => !isAuthenticated.value && appStore.cachedPublicSettings?.registration_enabled && !appStore.cachedPublicSettings.backend_mode_enabled)
+const startPath = computed(() => isAuthenticated.value ? dashboardPath.value : canRegister.value ? '/register' : '/login')
 const dash = '—'
 
 /** 图纸状态：live = 通电（信号色）/ warn = 需要处理（赭石）/ broken = 断线（氧化红）/ idle = 未接线（灰） */
@@ -420,7 +406,7 @@ const routeState = computed<LineState>(() => {
   return userRpmLimit.value == null ? 'warn' : 'live'
 })
 const routeReadout = computed(() =>
-  userRpmLimit.value == null ? t('home.patch.noRpmCap') : 'RPM ' + userRpmLimit.value,
+  !isAuthenticated.value ? dash : userRpmLimit.value == null ? t('home.patch.noRpmCap') : 'RPM ' + userRpmLimit.value,
 )
 
 /** 落账节点：余额是真实读数；零余额意味着下一次调用会被拒 */
@@ -453,7 +439,7 @@ const statusText = computed(() => {
 // 请求行：图纸抬头标注这次调用长什么样
 const requestLine = computed(() => 'POST /v1/messages')
 
-// 上游端口：站点实际接入的四家（名称来自文案，读数在节点上）
+// 可适配的平台，不代表本站已开通的线路。
 const upstreamPorts = [
   { key: 'claude', label: 'home.providers.claude' },
   { key: 'gpt', label: 'home.providers.gpt' },
@@ -467,24 +453,11 @@ const specRows = [
   { key: 'billing', name: 'home.features.balanceQuota', desc: 'home.features.balanceQuotaDesc' },
 ]
 
-const providers = [
-  { key: 'claude', mark: 'C', label: 'home.providers.claude', supported: true },
-  { key: 'gpt', mark: 'G', label: 'home.providers.gpt', supported: true },
-  { key: 'gemini', mark: 'G', label: 'home.providers.gemini', supported: true },
-  { key: 'antigravity', mark: 'A', label: 'home.providers.antigravity', supported: true },
-  { key: 'more', mark: '+', label: 'home.providers.more', supported: false },
-]
-
 const currentYear = computed(() => new Date().getFullYear())
 
 /** 金额读数：等宽、两位小数；不引 locale 货币符号，避免图纸上出现两种排版 */
 function formatMoney(value: number): string {
   return value.toFixed(2)
-}
-
-/** 序号补零：读数册的列要个位对齐 */
-function padIndex(index: number): string {
-  return String(index + 1).padStart(2, '0')
 }
 
 onMounted(() => {
@@ -501,8 +474,63 @@ onMounted(() => {
 </script>
 
 <style scoped>
-/* v2「暖纸上的编辑体」：结构不变，气质换暖。
- * 衬线同屏最多两处 —— 品牌名 + 落账大读数。 */
+.gateway-width {
+  width: min(90%, 84rem);
+  margin-inline: auto;
+}
+.gateway-home .brand-name { font-size: 1.25rem; font-weight: 650; }
+.gateway-home section { scroll-margin-top: 4rem; }
+.gateway-hero {
+  padding-block: clamp(4rem, 6vw, 7rem);
+  background: rgb(var(--gateway-navy)) url('/gateway/hero.webp') center / cover no-repeat;
+  color: rgb(var(--gateway-white));
+  overflow-wrap: anywhere;
+}
+.gateway-kicker {
+  max-width: 44%;
+  color: rgb(var(--gateway-ice));
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+.gateway-hero h1 {
+  color: inherit;
+  margin-block: 1rem 1.25rem;
+  max-width: 45%;
+  white-space: pre-line;
+  font-size: clamp(2.125rem, 4vw, 3.75rem);
+  line-height: 1.18;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+.gateway-summary { max-width: min(43%, 30rem); font-size: 1.0625rem; line-height: 1.7; }
+.gateway-hero .btn { min-height: 3.125rem; padding-inline: 1.125rem; border-radius: var(--gateway-button); font-weight: 600; }
+.gateway-primary { background: rgb(var(--gateway-ice)); color: rgb(var(--gateway-navy)); }
+.gateway-primary:hover { background: rgb(var(--gateway-white)); }
+.gateway-secondary { border: 2px solid rgb(var(--gateway-ice)); color: inherit; }
+.gateway-secondary:hover { background: rgb(var(--gateway-white) / .14); }
+.gateway-jump { position: sticky; top: 0; z-index: 10; background: rgb(var(--surface)); box-shadow: var(--gateway-shadow); }
+.gateway-jump a:not(.btn) { padding-block: 1rem; font-weight: 600; color: rgb(var(--ink)); }
+.gateway-home header a:not(.btn):hover, .gateway-jump a:not(.btn):hover { color: rgb(var(--signal)); text-decoration: underline; text-underline-offset: 5px; }
+.gateway-features { background: rgb(var(--gateway-mist)); padding-block: clamp(2.5rem, 4vw, 4.5rem); }
+.gateway-home h2 { font-size: clamp(1.65rem, 2.4vw, 2.25rem); font-weight: 600; line-height: 1.25; }
+.gateway-card { background: rgb(var(--surface)); border-radius: var(--gateway-card); box-shadow: var(--gateway-shadow); padding: .5rem; }
+.gateway-card img { width: 100%; aspect-ratio: 2.1; object-fit: cover; border-radius: var(--gateway-button); }
+@media (max-width: 767px) {
+  .gateway-hero {
+    padding: 3rem 0 10rem;
+    background-image: linear-gradient(to bottom, rgb(var(--gateway-navy)) 0% 53%, transparent 88%), url('/gateway/hero.webp');
+    background-position: center, right bottom;
+    background-size: cover, 115% auto;
+  }
+  .gateway-hero h1, .gateway-summary, .gateway-kicker { max-width: 100%; }
+  .gateway-hero h1 { font-size: clamp(1.9rem, 8.6vw, 2.75rem); }
+  .gateway-summary { font-size: 1rem; }
+  .gateway-jump a:not(.btn) { font-size: .875rem; }
+  .gateway-home .brand-name { font-size: 1rem; }
+  .gateway-home header .btn-secondary { margin: 0; padding-inline: .5rem; }
+}
+
 .brand-name {
   font-family: var(--font-display);
   font-size: 1rem;
@@ -748,55 +776,6 @@ onMounted(() => {
   color: rgb(var(--ink-soft));
 }
 
-/* 环节说明：窄屏纵向读数条目，宽屏同一组数据排成读数册（不靠横向溢出） */
-.spec-list {
-  border-top: 1px solid rgb(var(--rule));
-}
-
-.spec-item {
-  display: grid;
-  grid-template-columns: 2.25rem minmax(0, 1fr);
-  column-gap: 0.75rem;
-  row-gap: 0.125rem;
-  padding: 0.625rem 0;
-  border-bottom: 1px solid rgb(var(--rule));
-}
-
-.spec-index {
-  grid-row: 1 / span 2;
-  font-family: var(--font-read);
-  font-size: 0.6875rem;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.5;
-  color: rgb(var(--ink-faint));
-}
-
-.spec-name {
-  font-size: 0.8125rem;
-  font-weight: 500;
-  color: rgb(var(--ink));
-  overflow-wrap: anywhere;
-}
-
-.spec-desc {
-  font-size: 0.8125rem;
-  line-height: 1.5;
-  color: rgb(var(--ink-soft));
-  overflow-wrap: anywhere;
-}
-
-/* 宽屏：序号 · 环节 · 说明三列对齐，读起来像报表 */
-@media (min-width: 768px) {
-  .spec-item {
-   grid-template-columns: 2.25rem 11rem minmax(0, 1fr);
-   align-items: baseline;
-  }
-
-  .spec-index {
-   grid-row: auto;
-  }
-}
-
 /* 上游说明：窄屏才显示（宽屏由端口列自己说明接法） */
 .patch-legend {
   border-top: 1px solid rgb(var(--rule));
@@ -844,25 +823,6 @@ onMounted(() => {
   border: 1px solid rgb(var(--rule-strong));
   border-radius: var(--radius-cut);
   background-color: rgb(var(--surface));
-}
-
-.port-idle {
-  border-style: dashed;
-  background-color: transparent;
-}
-
-.port-mark {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 1.25rem;
-  height: 1.25rem;
-  flex: none;
-  border: 1px solid rgb(var(--rule-strong));
-  border-radius: var(--radius-cut);
-  font-family: var(--font-read);
-  font-size: 0.6875rem;
-  color: rgb(var(--ink-soft));
 }
 
 .port-name {

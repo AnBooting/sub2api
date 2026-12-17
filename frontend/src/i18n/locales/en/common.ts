@@ -232,6 +232,7 @@ export default {
     channelMonitor: 'Channel Monitor',
     channelStatus: 'Channel Status',
     riskControl: 'Risk Control',
+    cyberEvents: 'Cyber Events',
     securityAudit: 'Security Audit',
     contentModeration: 'Content Moderation',
     promptAudit: 'Prompt Audit',
@@ -240,6 +241,8 @@ export default {
 
   // Auth
   auth: {
+    orbitTitle: 'One API.\nMany models.',
+    orbitSummary: 'Switch models with a single API key and track your usage and remaining credits.',
     welcomeBack: 'Welcome Back',
     signInToAccount: 'Sign in to your account to continue',
     signIn: 'Sign In',

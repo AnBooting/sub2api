@@ -58,7 +58,7 @@ describe('OpsErrorDetailModal', () => {
       error_body: '{"error":"same"}',
       upstream_error_message: 'provider rate limit exhausted',
       upstream_error_detail: '{"error":"same"}',
-      upstream_errors: '[]',
+      upstream_errors: '[{"kind":"failover","account_name":"internal.example"}]',
       account_name: 'account',
       group_name: 'group',
       is_business_limited: false
@@ -78,7 +78,9 @@ describe('OpsErrorDetailModal', () => {
     expect(wrapper.text()).toContain('provider rate limit exhausted')
     expect(wrapper.text()).toContain('admin.ops.errorDetail.upstreamStatus')
     expect(wrapper.text()).toContain('429')
-    expect(wrapper.findAll('pre')).toHaveLength(2)
+    expect(wrapper.text()).toContain('admin.ops.errorDetail.payloads.upstream_events')
+    expect(wrapper.text()).toContain('internal.example')
+    expect(wrapper.findAll('pre')).toHaveLength(3)
     expect(wrapper.text()).not.toContain('admin.ops.errorDetail.payloads.upstream_detail')
     expect(wrapper.find('[data-testid="error-detail-reported-headers"]').exists()).toBe(false)
   })

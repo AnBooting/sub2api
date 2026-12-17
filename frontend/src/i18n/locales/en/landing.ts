@@ -5,6 +5,9 @@ export default {
   },
   // Home Page
   home: {
+    productFeatures: 'Features',
+    viewModels: 'Explore models',
+    onPage: 'On this page',
     viewOnGithub: 'View on GitHub',
     viewDocs: 'View Documentation',
     docs: 'Docs',
@@ -15,8 +18,8 @@ export default {
     getStarted: 'Get Started',
     goToDashboard: 'Go to Dashboard',
     // User-focused value proposition
-    heroSubtitle: 'One Key, All AI Models',
-    heroDescription: 'No need to manage multiple subscriptions. Access Claude, GPT, Gemini and more with a single API key',
+    heroSubtitle: 'One API key.\nMultiple AI models.',
+    heroDescription: 'Connect to Claude, GPT and Gemini through one API. Manage keys, usage and costs in one place.',
     tags: {
       subscriptionToApi: 'Subscription to API',
       stickySession: 'Session Persistence',
@@ -50,12 +53,12 @@ export default {
       subtitle: 'Three simple steps to stress-free AI access'
     },
     features: {
-      unifiedGateway: 'One-Click Access',
-      unifiedGatewayDesc: 'Get a single API key to call all connected AI models. No separate applications needed.',
-      multiAccount: 'Always Reliable',
-      multiAccountDesc: 'Smart routing across multiple upstream accounts with automatic failover. Say goodbye to errors.',
-      balanceQuota: 'Pay What You Use',
-      balanceQuotaDesc: 'Usage-based billing with quota limits. Full visibility into team consumption.'
+      unifiedGateway: 'Unified access',
+      unifiedGatewayDesc: 'Use one API to call the models available to your group.',
+      multiAccount: 'Account routing',
+      multiAccountDesc: 'Distribute requests across upstream accounts by group and available quota.',
+      balanceQuota: 'Usage and costs',
+      balanceQuotaDesc: 'Review usage and costs by model, and set limits for each API key.'
     },
     // Comparison section
     comparison: {
@@ -94,8 +97,8 @@ export default {
       }
     },
     providers: {
-      title: 'Upstream ports',
-      description: 'Four directions currently wired in',
+      title: 'Models',
+      description: 'Availability depends on your account group',
       supported: 'Connected',
       soon: 'Not wired',
       claude: 'Claude',
@@ -106,28 +109,28 @@ export default {
     },
     // Patch-diagram hero: draws how one request travels across the board
     patch: {
-      title: 'How a request travels across the board',
+      title: 'Request flow',
       baseUrl: 'Endpoint',
       version: 'Version',
-      upstreamHint: 'A pool of four upstream accounts; any one of them is enough',
+      upstreamHint: 'Available providers depend on your account group.',
       gate: 'Check',
-      gateHint: 'Reads the key and group, then decides on the model price; unpriced models are refused, never billed at zero',
+      gateHint: 'Check the API key, group permissions and model pricing.',
       route: 'Forward',
-      routeHint: 'Picks one live line and sends the call; on failure it moves to the next one and keeps the session context',
+      routeHint: 'Choose an upstream account based on model, quota and load.',
       ledger: 'Settle',
-      ledgerHint: 'Bills the actual usage into your balance and usage log, so every call can be reconciled',
+      ledgerHint: 'Calculate charges and record each request in your usage history.',
       failover: 'Reroute',
-      failoverHint: 'When the primary line fails, the standby account takes over without dropping the request',
+      failoverHint: 'Retry eligible requests on another available account.',
       noRpmCap: 'No cap',
-      statusLive: 'Line live',
-      statusSignedOut: 'Not wired',
+      statusLive: 'Signed in',
+      statusSignedOut: 'Signed out',
       statusDisabled: 'Account disabled',
       statusNoBalance: 'Zero balance',
-      footnote: 'Every readout on this board is a live value from your own account; signed out they are a dash, never an invented number.'
+      footnote: 'Sign in to see your concurrency limit, rate limit and balance.'
     },
     // Stage list rendered as a reading table
     spec: {
-      title: 'Three things this board carries',
+      title: 'Explore the platform',
       meta: 'In call order',
       columnIndex: 'No.',
       columnStage: 'Stage',
@@ -136,8 +139,8 @@ export default {
     // CTA section
     cta: {
       title: 'Ready to Get Started?',
-      description: 'Sign up now and get free trial credits to experience seamless AI access',
-      button: 'Sign Up Free'
+      description: 'Create an account to start using the API.',
+      button: 'Sign up'
     },
     footer: {
       allRightsReserved: 'All rights reserved.'

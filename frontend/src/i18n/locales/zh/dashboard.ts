@@ -1,13 +1,45 @@
 export default {
   dashboard: {
+    platformOverview: '平台运行概览',
+    platformSummary: '查看账号状态、请求量和响应时间。',
+    usageOverview: '用量概览',
+    usageSummary: '查看账户余额、今日消费与累计用量。',
+    remaining: '剩余额度',
+    walletHistory: '过去消耗',
+    walletBasis: '仅统计钱包实扣，选择周期估算可用时间。',
+    wallet24h: '过去 24 小时',
+    wallet7d: '过去 7 天',
+    wallet30d: '过去 30 天',
+    walletRemaining: '预计剩余可用时间',
+    walletDaily: '{period} · 日均 {cost}',
+    walletDays: '约 {count} 天',
+    walletHours: '约 {count} 小时',
+    walletUnderHour: '不足 1 小时',
+    walletEmpty: '余额已用完',
+    walletNoSpend: '该时段无消耗，暂无法估算',
+    usedTotal: '累计实付',
+    rateWindow: '近 5 分钟平均',
+    rangeBoard: '数据看板',
+    rangeCost: '时段实付',
+    rangeRequests: '时段请求',
+    rangeTokens: '时段 Token',
+    rangeFailed: '该时段的统计暂不可用，请重试。',
+    quotaFailed: '暂时无法获取平台配额。',
+    quotaLeft: '剩余',
+    personal: '个人用量',
+    avgAll: '平均请求耗时',
+    trendTitle: '使用趋势',
     title: '仪表盘',
-    welcomeMessage: '欢迎回来！这是您账户的概览。',
+    welcomeMessage: '查看账户余额、API 密钥和模型用量。',
+    loadFailed: '暂时无法加载账户概览。',
     balance: '余额（Credit）',
     apiKeys: 'API 密钥',
     todayRequests: '今日请求',
     todayCost: '今日消费',
     todayTokens: '今日 Token',
     totalTokens: '累计 Token',
+    cacheReads: '缓存读取',
+    cacheWrites: '缓存写入',
     cacheToday: '今日缓存',
     performance: '性能指标',
     avgResponse: '平均响应',
@@ -66,6 +98,8 @@ export default {
 
   // API Keys
   keys: {
+    cyberPause: '安全策略暂停 · 剩余 {minutes} 分钟',
+    cyberPauseDetail: '仅此 Key 受限。触发于 {start}，预计 {end} 解除本次暂停。如需复核，请联系管理员并提供事件编号 CY-{id}。',
     chain: {
       conflict: "分组配置已被其他操作修改。请刷新密钥列表并重新打开编辑后再保存；本次更改未自动重试。",
       publicGroupsHint: "通用公开标准组始终可用；这里仅配置用户倍率，专属组授权和订阅要求保持不变。",
@@ -475,6 +509,10 @@ export default {
     latency: '延迟',
     latencyFirstToken: '首字',
     latencyDuration: '总耗时',
+    probe: '探针',
+    deliveryRate: '端到端输出交付速度',
+    deliveryRateHint: '输出 Token ÷（总耗时 − 首字耗时），单位 tok/s。',
+    probeRateNote: '缓存命中率不计入探针请求',
     outputTps: '输出 TPS',
     outputTpsHint: '输出 Token ÷ 总耗时（包含首字等待），单位 tok/s。输出 Token 可能包含推理 Token。',
     time: '时间',
@@ -740,6 +778,13 @@ export default {
 
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
+    scope: '模型范围',
+    available: '可用模型',
+    reference: '参考价',
+    referenceHint: '共 {count} 个型号，仅展示原币种目录价，当前分组不可调用。',
+    billing: '全部计费方式',
+    loadMore: '加载更多',
+    retry: '重新加载',
     title: '模型广场',
     description: '共 {models} 个模型，覆盖 {groups} 个分组',
     count: '{count} 个模型',
@@ -771,6 +816,7 @@ export default {
       groupLabel: '分组',
       rateLabel: '倍率',
       modelLabel: '模型',
+      searchHint: '搜索模型、平台或分组',
       searchPlaceholder: '搜索模型、平台或分组',
       all: '全部'
     },
@@ -1250,7 +1296,7 @@ export default {
       '未配置价格的模型，平台会在转发给上游之前直接拒绝请求（503 pricing_unavailable），不会按零价或兜底价放行。可用渠道里带「未配置定价」标记的模型就属于这种情况。',
     badge: '缺价',
     badgeTooltip: '该模型没有配置价格，平台不放行（缺价不放行）',
-    viewPriceCard: '查看全站价卡'
+    viewPriceCard: '查看模型广场'
   },
 
   // Admin

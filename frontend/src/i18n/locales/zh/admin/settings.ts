@@ -138,10 +138,10 @@ export default {
         },
         riskControl: {
           title: '风控中心',
-          description: '启用内容审计菜单和全端点请求审核入口。默认关闭。',
+          description: '控制网关是否执行内容审计，默认关闭。',
           configureLink: '前往 风控中心 配置内容审计',
           enabled: '启用风控中心',
-          enabledHint: '关闭后管理员侧边栏入口隐藏，网关内容审计不会执行。',
+          enabledHint: '关闭后，管理员仍可在「安全审计」中查看记录和管理配置。',
           cyberSessionBlock: 'cyber 会话自动屏蔽',
           cyberSessionBlockHint: '开启后,被上游网络安全策略(cyber_policy)拦截的会话将在 TTL 内被本地屏蔽,不再发往上游。仅屏蔽该会话,不影响同 Key 其他会话。',
           riskControlUserAllowlist: '风控白名单',

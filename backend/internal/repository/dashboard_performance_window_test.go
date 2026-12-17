@@ -5,6 +5,7 @@ package repository
 import (
 	"context"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/DATA-DOG/go-sqlmock"
@@ -77,15 +78,18 @@ func TestDashboardPerformanceCoveredMinutesBoundaries(t *testing.T) {
 func TestDashboardPerformanceAPIKeyUsesCoveredMinutes(t *testing.T) {
 	db, mock := newSQLMock(t)
 	repo := newUsageLogRepositoryWithSQL(nil, db)
-	now := time.Now()
+	// 固定两次 time.Now() 的读数，避免三分钟窗口因额外耗时而截断为 2 RPM。
+	synctest.Test(t, func(t *testing.T) {
+		now := time.Now()
 
-	mock.ExpectQuery(`(?s)SELECT.*COUNT\(\*\).*FROM usage_logs.*api_key_id = \$2`).
-		WillReturnRows(sqlmock.NewRows([]string{"request_count", "token_count", "first_log_at"}).
-			AddRow(9, 1800, now.Add(-3*time.Minute)))
+		mock.ExpectQuery(`(?s)SELECT.*COUNT\(\*\).*FROM usage_logs.*api_key_id = \$2`).
+			WillReturnRows(sqlmock.NewRows([]string{"request_count", "token_count", "coverage_start"}).
+				AddRow(9, 1800, now.Add(-3*time.Minute)))
 
-	rpm, tpm, err := repo.getPerformanceStatsByAPIKey(context.Background(), 7)
-	require.NoError(t, err)
-	require.Equal(t, int64(3), rpm, "9 次请求 / 3 分钟实际覆盖 = 3 RPM")
-	require.Equal(t, int64(600), tpm)
-	require.NoError(t, mock.ExpectationsWereMet())
+		rpm, tpm, err := repo.getPerformanceStatsByAPIKey(context.Background(), 7)
+		require.NoError(t, err)
+		require.Equal(t, int64(3), rpm, "9 次请求 / 3 分钟实际覆盖 = 3 RPM")
+		require.Equal(t, int64(600), tpm)
+		require.NoError(t, mock.ExpectationsWereMet())
+	})
 }

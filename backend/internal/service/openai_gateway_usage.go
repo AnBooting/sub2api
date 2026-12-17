@@ -547,7 +547,6 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 
 	// Create usage log
 	durationMs := int(result.Duration.Milliseconds())
-	accountRateMultiplier := account.BillingRateMultiplier()
 	requestID := resolveUsageBillingRequestID(ctx, result.RequestID)
 	if requestPricing != nil {
 		requestID = requestPricing.RequestID()
@@ -595,6 +594,7 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		imageSizeBreakdown["image_cache_read_tokens"] = result.Usage.ImageCacheReadTokens
 	}
 	usageLog := &UsageLog{
+		IsProbe:                  apiKey.IsProbe,
 		UserID:                   user.ID,
 		APIKeyID:                 apiKey.ID,
 		AccountID:                account.ID,
@@ -668,6 +668,9 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		usageLog.CacheReadCost = cost.CacheReadCost
 		usageLog.TotalCost = cost.TotalCost
 		usageLog.ActualCost = cost.ActualCost
+		if s.cfg != nil && s.cfg.RunMode == config.RunModeSimple {
+			usageLog.ActualCost = 0
+		}
 		usageLog.LongContextBillingApplied = cost.LongContextBillingApplied
 	}
 	if result.hasFrozenVideoQuote() && result.FrozenVideoMultiplier != nil {
@@ -679,7 +682,6 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 	} else {
 		usageLog.RateMultiplier = multiplier
 	}
-	usageLog.AccountRateMultiplier = &accountRateMultiplier
 	usageLog.BillingType = billingType
 	usageLog.Stream = result.Stream
 	if input.CyberBlocked {
@@ -706,6 +708,8 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		billingMode := string(BillingModeToken)
 		usageLog.BillingMode = &billingMode
 	}
+	accountRateMultiplier := account.purchaseRateAt(*usageLog.BillingMode, pricingAt)
+	usageLog.AccountRateMultiplier = &accountRateMultiplier
 	// 添加 UserAgent / IPAddress。取副本地址：指向 input 字段会让整个 input（含 Result
 	// 及其引用的请求体）随异步写入的 usageLog 一直存活。
 	if userAgent := input.UserAgent; userAgent != "" {

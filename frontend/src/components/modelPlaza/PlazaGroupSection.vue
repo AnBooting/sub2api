@@ -21,8 +21,6 @@
           :peak-rate-multiplier="group.peak_rate_multiplier"
           always-show-rate
         />
-        <!-- DeepSeek 峰谷当前状态：后端下发，字段缺失时自动隐藏 -->
-        <GroupPricingStateBadge :group="group" />
         <span
           v-if="group.is_exclusive"
           class="inline-flex items-center gap-1 rounded-md bg-primary-50 px-2 py-0.5 text-xs font-medium text-primary-600 dark:bg-primary-900/20 dark:text-primary-400"
@@ -80,7 +78,6 @@ import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Icon from '@/components/icons/Icon.vue'
 import GroupBadge from '@/components/common/GroupBadge.vue'
-import GroupPricingStateBadge from '@/components/user/GroupPricingStateBadge.vue'
 import { mediaRates } from './pricing'
 import PlazaModelPricingTable from './PlazaModelPricingTable.vue'
 import type { ModelPlazaGroup } from '@/api/modelPlaza'

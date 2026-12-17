@@ -431,6 +431,9 @@ func (s *PricingService) updateControls(ctx context.Context, controls PricingCon
 	if err := validateDeepSeekHolidays(controls.DeepSeekHolidays); err != nil {
 		return err
 	}
+	if err := controls.DeepSeekPeak.validate(); err != nil {
+		return err
+	}
 	if err := ValidatePricingSyncIntervalHours(controls.UpdateIntervalHours); err != nil {
 		return err
 	}

@@ -81,10 +81,10 @@ describe('AppSidebar subscription feature flag', () => {
   })
 })
 
-describe('AppSidebar price card entry', () => {
+describe('AppSidebar model plaza entry', () => {
   it('exposes the site-wide price list behind the model plaza flag', () => {
     expect(componentSource).toContain('const flagModelPlaza = makeSidebarFlag(FeatureFlags.modelPlaza)')
-    expect(componentSource).toMatch(/path: '\/model-plaza'[^\n]*label: t\('nav\.priceCard'\)/)
+    expect(componentSource).toMatch(/path: '\/model-plaza'[^\n]*label: t\('nav\.modelPlaza'\)/)
     expect(componentSource).toMatch(/path: '\/model-plaza'[^\n]*featureFlag: flagModelPlaza/)
   })
 })

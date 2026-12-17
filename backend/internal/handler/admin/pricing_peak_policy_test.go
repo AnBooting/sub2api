@@ -15,7 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestDeepSeekPeakControlsHTTP(t *testing.T) {
+func TestDeepSeekPeakControlsHTTPValidationAndPersistence(t *testing.T) {
 	net := &noPricingNetwork{}
 	pricing := service.NewPricingService(&config.Config{}, net)
 	t.Cleanup(pricing.Stop)

@@ -11,8 +11,8 @@ afterAll(() => vi.unstubAllGlobals())
 enableAutoUnmount(afterEach)
 
 const api = vi.hoisted(() => ({
-  getDashboardStats: vi.fn(), getDashboardModels: vi.fn(), getDashboardTrend: vi.fn(),
-  getByDateRange: vi.fn(), getMyPlatformQuotas: vi.fn(), getSnapshotV2: vi.fn(),
+  getDashboardStats: vi.fn(), getDashboardSnapshotV2: vi.fn(),
+  query: vi.fn(), getMyPlatformQuotas: vi.fn(), getSnapshotV2: vi.fn(),
   getUserUsageTrend: vi.fn(), getUserSpendingRanking: vi.fn()
 }))
 const auth = vi.hoisted(() => ({ user: { balance: 1234.56 }, isSimpleMode: false, refreshUser: vi.fn() }))
@@ -42,9 +42,8 @@ beforeEach(() => {
   vi.resetAllMocks()
   auth.isSimpleMode = false
   api.getDashboardStats.mockResolvedValue({ total_requests: 24 })
-  api.getDashboardModels.mockResolvedValue({ models: [] })
-  api.getDashboardTrend.mockResolvedValue({ trend: [] })
-  api.getByDateRange.mockResolvedValue({ items: [] })
+  api.getDashboardSnapshotV2.mockResolvedValue({ models: [], trend: [], groups: [] })
+  api.query.mockResolvedValue({ items: [] })
   api.getMyPlatformQuotas.mockResolvedValue({ platform_quotas: [] })
   api.getUserUsageTrend.mockResolvedValue({ trend: [] })
   api.getUserSpendingRanking.mockResolvedValue({ ranking: [] })
@@ -77,16 +76,15 @@ describe('Portal dashboards', () => {
   it('uses only the most recent range after an earlier response arrives late', async () => {
     let resolveOld!: (data: { items: unknown[] }) => void
     const row = { id: 2, model: 'new-model', created_at: '2026-12-01T08:00:00Z', input_tokens: 1, output_tokens: 0, actual_cost: 0, total_cost: 0 }
-    api.getByDateRange.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve }))
+    api.query.mockReturnValueOnce(new Promise(resolve => { resolveOld = resolve }))
       .mockResolvedValueOnce({ items: [row] })
     const w = mount(UserDashboard, options())
     await flushPromises()
     const charts = w.getComponent({ name: 'UserDashboardCharts' })
     charts.vm.$emit('update:startDate', '2026-12-01')
     charts.vm.$emit('update:endDate', '2026-12-02')
-    charts.vm.$emit('dateRangeChange')
     await flushPromises()
-    expect(api.getByDateRange).toHaveBeenLastCalledWith('2026-12-01', '2026-12-02')
+    expect(api.query).toHaveBeenLastCalledWith({ start_date: '2026-12-01', end_date: '2026-12-02', page: 1, page_size: 5 })
     expect(w.get('table').text()).toContain('new-model')
     resolveOld({ items: [{ ...row, model: 'old-model' }] })
     await flushPromises()
@@ -111,7 +109,7 @@ describe('Portal dashboards', () => {
   it('does not report failed usage as empty or show a simple-mode link; renders actual and standard Credit on recovery', async () => {
     vi.spyOn(console, 'error').mockImplementation(() => {})
     auth.isSimpleMode = true
-    api.getByDateRange.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ items: [{
+    api.query.mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({ items: [{
       id: 1, model: 'm1', created_at: '2026-12-01T08:00:00Z', input_tokens: 2, output_tokens: 5, actual_cost: 0.007, total_cost: 0.014
     }] })
     const w = mount(UserDashboard, options())

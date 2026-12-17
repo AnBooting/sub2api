@@ -887,12 +887,36 @@ func (s *UsageLogRepoSuite) TestGetUserDashboardStats() {
 	apiKey := mustCreateApiKey(s.T(), s.client, &service.APIKey{UserID: user.ID, Key: "sk-userdash", Name: "k"})
 	account := mustCreateAccount(s.T(), s.client, &service.Account{Name: "acc-userdash"})
 
-	s.createUsageLog(user, apiKey, account, 10, 20, 0.5, time.Now())
+	now := time.Now()
+	for _, entry := range []struct {
+		hoursAgo int
+		cost     float64
+		billing  int8
+	}{
+		{23, 0.5, service.BillingTypeBalance},
+		{25, 1, service.BillingTypeBalance},
+		{167, 2, service.BillingTypeBalance},
+		{169, 4, service.BillingTypeBalance},
+		{719, 8, service.BillingTypeBalance},
+		{721, 16, service.BillingTypeBalance},
+		{1, 32, service.BillingTypeSubscription},
+	} {
+		_, err := s.repo.Create(s.ctx, &service.UsageLog{
+			UserID: user.ID, APIKeyID: apiKey.ID, AccountID: account.ID,
+			RequestID: uuid.NewString(), Model: "claude-3", BillingType: entry.billing,
+			TotalCost: 100, ActualCost: entry.cost, CreatedAt: now.Add(-time.Duration(entry.hoursAgo) * time.Hour),
+		})
+		s.Require().NoError(err)
+	}
 
 	stats, err := s.repo.GetUserDashboardStats(s.ctx, user.ID)
 	s.Require().NoError(err, "GetUserDashboardStats")
 	s.Require().Equal(int64(1), stats.TotalAPIKeys)
-	s.Require().Equal(int64(1), stats.TotalRequests)
+	s.Require().Equal(int64(7), stats.TotalRequests)
+	s.Require().Equal(63.5, stats.TotalActualCost)
+	s.Require().Equal(0.5, stats.WalletCost24h)
+	s.Require().Equal(3.5, stats.WalletCost7d)
+	s.Require().Equal(15.5, stats.WalletCost30d)
 }
 
 // --- GetAccountTodayStats ---

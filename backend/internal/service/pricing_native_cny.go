@@ -9,6 +9,7 @@ import (
 	"math"
 	"os"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -45,6 +46,7 @@ type NativeSchedule struct {
 	Windows  []NativeWindow `json:"windows"`
 }
 type NativeCNYCard struct {
+	ModelID         string `json:"model_id,omitempty"`
 	holidayCalendar *deepseekHolidayCalendar
 	NativeRates
 	Tiers        []NativeTier    `json:"tiers,omitempty"`
@@ -54,6 +56,33 @@ type NativeCNYCard struct {
 	FetchedAt    time.Time       `json:"fetched_at"`
 	deepSeek     bool
 	peakDisabled bool // Disabled and a missing holiday table must not have the same meaning.
+}
+
+// 4.1 Flash uses the stable deepseek-flash SKU (DeepSeek updates, 2026-12-14).
+// Pricing only: never strip version, capability or date from the routed model.
+var deepSeekFlash41 = regexp.MustCompile("^deepseek-v?4[.-]1-flash(?:-([0-9]{4}|[0-9]{8}))?$")
+
+func deepSeekPriceKeys(model string) []string {
+	name := strings.ToLower(strings.TrimSpace(model))
+	m := deepSeekFlash41.FindStringSubmatch(lastSegment(name))
+	if m == nil {
+		return nil
+	}
+	bases := []string{"deepseek-v4.1-flash", "deepseek-4.1-flash", "deepseek-v4-1-flash", "deepseek-4-1-flash"}
+	var keys []string
+	if m[1] != "" {
+		layout := "0102"
+		if len(m[1]) == 8 {
+			layout = "20060102"
+		}
+		if _, err := time.Parse(layout, m[1]); err != nil {
+			return nil
+		}
+		for _, base := range bases {
+			keys = append(keys, base+"-"+m[1])
+		}
+	}
+	return append(append(keys, bases...), "deepseek-flash")
 }
 
 func nativeModelKey(name string) string {
@@ -98,6 +127,13 @@ func (s *PricingService) nativeCardForModel(model string) (*NativeCNYCard, bool)
 	name := s.canonicalPricingModel(model)
 	s.mu.RLock()
 	card := s.nativeCNYCards[nativeModelKey(name)]
+	if card == nil {
+		for _, key := range deepSeekPriceKeys(name) {
+			if card = s.nativeCNYCards[nativeModelKey(key)]; card != nil {
+				break
+			}
+		}
+	}
 	if card == nil && isDeepSeekFlashModel(name) {
 		card = s.nativeCNYCards["deepseekflash"]
 	}
@@ -215,7 +251,7 @@ func parseNativeCNYCatalog(body []byte, source string, at time.Time) (map[string
 			if !isNativeCNModel(id) {
 				continue
 			}
-			c := &NativeCNYCard{NativeRates: model.Cost.NativeRates, Tiers: model.Cost.Tiers, Schedule: model.Cost.Schedule, Provider: providerID, Source: source, FetchedAt: at}
+			c := &NativeCNYCard{ModelID: id, NativeRates: model.Cost.NativeRates, Tiers: model.Cost.Tiers, Schedule: model.Cost.Schedule, Provider: providerID, Source: source, FetchedAt: at}
 			if model.Cost.Currency != "CNY" {
 				alt, ok := model.Cost.CurrencyOptions["CNY"]
 				if !ok {
@@ -260,7 +296,7 @@ func parseNativeCNYSupplement(body []byte, source string, at time.Time) (map[str
 		if model.Currency != "CNY" || model.Retired || !isNativeCNModel(model.ID) {
 			continue
 		}
-		c := &NativeCNYCard{NativeRates: NativeRates{Input: model.Input, Output: model.Output, CacheRead: model.Cache}, Provider: model.Vendor, Source: source, FetchedAt: at}
+		c := &NativeCNYCard{ModelID: model.ID, NativeRates: NativeRates{Input: model.Input, Output: model.Output, CacheRead: model.Cache}, Provider: model.Vendor, Source: source, FetchedAt: at}
 		for i, tier := range model.Tiers {
 			r := NativeRates{Input: tier.Input, Output: tier.Output, CacheRead: tier.Cache}
 			if i == 0 {
@@ -389,6 +425,11 @@ func (s *PricingService) loadNativeCNYCache() {
 	s.mu.Lock()
 	s.nativeCNYCards = cards
 	for _, c := range cards {
+		// A pre-catalog cache lacks the original display IDs. Refresh via the normal remote controls.
+		if c.ModelID == "" {
+			s.nativeCNYUpdated = time.Time{}
+			break
+		}
 		if c.FetchedAt.After(s.nativeCNYUpdated) {
 			s.nativeCNYUpdated = c.FetchedAt
 		}
@@ -546,8 +587,8 @@ func freezeNativeDeepseekCalendar(p *ModelPricing, calendar *deepseekHolidayCale
 	}
 	cloned := *p
 	card := *p.NativeCard
-	card.holidayCalendar = calendar
 	card.peakDisabled = calendar == nil
+	card.holidayCalendar = calendar
 	cloned.NativeCard = &card
 	applyNativeRates(&cloned, card.ratesAt(0, p.NativePricingAt))
 	return &cloned

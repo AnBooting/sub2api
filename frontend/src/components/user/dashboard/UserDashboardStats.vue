@@ -1,11 +1,12 @@
 <template>
   <!-- Core Stats -->
-  <div class="portal-metrics grid grid-cols-2 gap-px overflow-hidden rounded-md border border-rule bg-rule tabular-nums xl:grid-cols-4">
+  <div class="usage-cards portal-metrics grid grid-cols-2 gap-px overflow-hidden rounded-md border border-rule bg-rule tabular-nums xl:grid-cols-4">
     <!-- Balance -->
-    <div v-if="!isSimple">
+    <div v-if="!isSimple" class="wallet">
       <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.balance') }}</p>
       <p class="text-xl font-bold text-success-700 dark:text-success-400">{{ formatCustomerCredit(balance, 2) }}</p>
       <p class="text-xs text-ink-soft">{{ t('common.available') }}</p>
+      <p v-if="frozenBalance" class="text-xs text-ink-soft">{{ t('common.frozenBalance') }} · {{ formatCustomerCredit(frozenBalance, 4) }}</p>
     </div>
 
     <!-- API Keys -->
@@ -131,7 +132,7 @@
    <div class="h-1.5 w-full overflow-hidden rounded-full bg-rule">
    <div class="h-full w-full rounded-full bg-danger-500" />
    </div>
-   </template>
+</template>
    <!-- limit>0：正常用量进度条 -->
    <template v-else>
    <div class="flex items-center justify-between text-xs">
@@ -147,6 +148,9 @@
    :style="{ width: calcPercent((quotaVal(item.quota, `${w}_usage_usd`) as number) ?? 0, quotaVal(item.quota, `${w}_limit_usd`) as number) + '%' }"
    />
    </div>
+   <p class="text-xs text-ink-soft">
+   {{ t('dashboard.quotaLeft') }} · {{ formatCustomerCredit(Math.max(0, (quotaVal(item.quota, `${w}_limit_usd`) as number) - ((quotaVal(item.quota, `${w}_usage_usd`) as number) ?? 0)), 2) }}
+   </p>
    <p v-if="quotaVal(item.quota, `${w}_window_resets_at`)" class="text-[10px] text-ink-faint">
    {{ t('dashboard.platformQuota.resetsAt', { time: formatResetTime(quotaVal(item.quota, `${w}_window_resets_at`) as string) }) }}
    </p>
@@ -157,11 +161,33 @@
    </div>
    </div>
   </div>
+  <section v-if="!isSimple && stats.wallet_cost_7d != null" class="wallet-history card space-y-3 p-4 tabular-nums" aria-labelledby="wallet-history-title">
+    <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+      <h2 id="wallet-history-title" class="font-semibold">{{ t('dashboard.walletHistory') }}</h2>
+      <p class="text-xs text-ink-soft">{{ t('dashboard.walletBasis') }}</p>
+    </div>
+    <div class="grid gap-3 xl:grid-cols-4">
+      <div class="grid gap-2 sm:grid-cols-3 xl:col-span-3" role="group" aria-labelledby="wallet-history-title">
+        <button v-for="(period, index) in periods" :key="period.days" type="button"
+          class="flex min-w-0 items-center justify-between gap-1 rounded-xl border p-3 text-left hover:bg-paper-inset sm:flex-col sm:items-start"
+          :class="index === selectedPeriod ? 'border-signal bg-paper-inset text-signal' : 'border-rule'"
+          :aria-pressed="index === selectedPeriod" @click="selectedPeriod = index">
+          <span class="shrink-0 text-xs">{{ period.label }}</span>
+          <strong class="min-w-0 [overflow-wrap:anywhere]">{{ formatCustomerCredit(period.cost) }}</strong>
+        </button>
+      </div>
+      <div class="flex min-w-0 flex-col justify-center gap-1 text-xs text-ink-soft xl:pl-2" aria-live="polite">
+        <span>{{ t('dashboard.walletRemaining') }}</span>
+        <strong class="text-lg text-ink">{{ timeRemaining }}</strong>
+        <span>{{ t('dashboard.walletDaily', { period: selected.label, cost: formatCustomerCredit(dailySpend) }) }}</span>
+      </div>
+    </div>
+  </section>
 </template>
 
 <script setup lang="ts">
 import { formatCustomerCredit } from '@/utils/billingCredits'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PlatformDashboardStats, UserDashboardStats as UserStatsType } from '@/api/usage'
 import type { PlatformQuotaItem } from '@/types'
@@ -178,11 +204,29 @@ interface FusedPlatformCard {
 
 const props = defineProps<{
   stats: UserStatsType
+  frozenBalance?: number
   balance: number
   isSimple: boolean
   platformQuotas?: PlatformQuotaItem[] | null
 }>()
 const { t } = useI18n()
+const periods = computed(() => [
+  { label: t('dashboard.wallet24h'), days: 1, cost: props.stats.wallet_cost_24h },
+  { label: t('dashboard.wallet7d'), days: 7, cost: props.stats.wallet_cost_7d },
+  { label: t('dashboard.wallet30d'), days: 30, cost: props.stats.wallet_cost_30d },
+])
+const selectedPeriod = ref(1)
+const selected = computed(() => periods.value[selectedPeriod.value])
+const dailySpend = computed(() => selected.value.cost / selected.value.days)
+const timeRemaining = computed(() => {
+  if (props.balance <= 0) return t('dashboard.walletEmpty')
+  if (dailySpend.value <= 0) return t('dashboard.walletNoSpend')
+  const days = props.balance / dailySpend.value
+  if (days >= 1) return t('dashboard.walletDays', { count: Math.round(days * 10) / 10 })
+  if (days * 24 < 1) return t('dashboard.walletUnderHour')
+  return t('dashboard.walletHours', { count: Math.round(days * 24 * 10) / 10 })
+})
+
 
 const PLATFORM_LABELS: Record<string, string> = {
   anthropic: 'Claude',
@@ -333,4 +377,5 @@ const formatDuration = (ms: number) => ms >= 1000 ? `${(ms / 1000).toFixed(2)}s`
   @apply min-w-0 bg-surface p-3 sm:p-4;
   overflow-wrap: anywhere;
 }
+
 </style>

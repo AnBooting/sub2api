@@ -1,14 +1,14 @@
 <template>
-  <!-- 后台内嵌形态:?embedded=1 且已登录,套完整后台布局 -->
+  <!-- 后台内嵌形态:已登录,套完整后台布局 -->
   <AppLayout v-if="isEmbedded">
-    <ModelPlazaContent :response="data" :loading="loading" :error="loadFailed" embedded />
+    <ModelPlazaContent :response="data" :loading="loading" :error="loadFailed" @retry="load" embedded />
   </AppLayout>
 
   <!-- 独立形态:自带导航条(logo/站名 + 登录/回后台) -->
   <div v-else class="min-h-screen bg-[#f5f6f8] dark:bg-paper">
     <PlazaNavBar />
     <main class="mx-auto max-w-[1480px] px-4 py-6 sm:px-6 lg:px-10">
-      <ModelPlazaContent :response="data" :loading="loading" :error="loadFailed" />
+      <ModelPlazaContent :response="data" :loading="loading" :error="loadFailed" @retry="load" />
     </main>
   </div>
 </template>
@@ -29,8 +29,7 @@ const { locale } = useI18n()
 const appStore = useAppStore()
 const authStore = useAuthStore()
 
-// embedded=1 但未登录(如转发的链接)自动降级为独立形态。
-const isEmbedded = computed(() => route.query.embedded === '1' && authStore.isAuthenticated)
+const isEmbedded = computed(() => authStore.isAuthenticated && route.query.embedded === '1')
 
 const data = ref<ModelPlazaResponse | null>(null)
 const loading = ref(true)
@@ -43,7 +42,9 @@ onMounted(() => {
 
 // 接口按当前用户裁剪可见分组、按 Accept-Language 本地化；只接收当前请求的结果。
 const viewer = computed(() => authStore.isAuthenticated ? authStore.user?.id : null)
-watch([viewer, locale], async (_, __, onCleanup) => {
+const request = ref(0)
+const load = () => request.value++
+watch([viewer, locale, request], async (_, __, onCleanup) => {
   const controller = new AbortController()
   onCleanup(() => controller.abort())
   data.value = null
@@ -59,3 +60,9 @@ watch([viewer, locale], async (_, __, onCleanup) => {
   }
 }, { immediate: true })
 </script>
+
+<style scoped>
+.plaza-page {
+  background: linear-gradient(180deg, rgb(65 132 229 / 7%), transparent 24rem), rgb(var(--paper));
+}
+</style>

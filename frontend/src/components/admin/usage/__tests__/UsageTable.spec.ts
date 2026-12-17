@@ -110,6 +110,7 @@ const DataTableStub = {
         <slot name="cell-tokens" :row="row" />
         <slot name="cell-latency" :row="row" />
         <slot name="cell-served_group" :row="row" />
+        <slot name="cell-cache_hit_rate" :row="row" />
         <slot name="cell-cost" :row="row" />
         <slot name="cell-request_id" :row="row" />
         <slot name="cell-upstream_request_id" :row="row" />
@@ -210,6 +211,16 @@ describe('admin UsageTable tooltip', () => {
     }
   })
 
+  it('distinguishes probes, read hits, cache writes and absent cache', () => {
+    const row = { ...baseImageRow, image_count: 0, billing_mode: 'token', input_tokens: 200, cache_creation_tokens: 300, cache_read_tokens: 500, is_probe: true }
+    const wrapper = mount(UsageTable, {
+      props: { data: [row, { ...row, request_id: 'write-only', cache_read_tokens: 0 }, { ...row, request_id: 'none', cache_read_tokens: 0, cache_creation_tokens: 0 }], loading: false, columns: [] },
+      global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
+    })
+    expect(wrapper.get('[data-testid="probe-badge"]').text()).toBe('usage.probe')
+    expect(wrapper.findAll('[data-testid="cache-hit-rate"]').map(cell => cell.text())).toEqual(['50.0%', '0.0%', '—'])
+    expect(wrapper.findAll('progress').map(el => el.attributes('value'))).toEqual(['50', '0'])
+  })
   it('shows output TPS in the latency cell using total duration', () => {
     const row = { ...baseImageRow, image_count: 0, billing_mode: 'token', output_tokens: 1000, duration_ms: 20_000, first_token_ms: 10_000 }
     const wrapper = mount(UsageTable, {
@@ -221,6 +232,7 @@ describe('admin UsageTable tooltip', () => {
       global: { stubs: { DataTable: DataTableStub, EmptyState: true, Icon: true, Teleport: true } },
     })
     expect(wrapper.findAll('[data-testid="output-tps"]').map(cell => cell.text())).toEqual(['50.0 tok/s', '—', '—'])
+    expect(wrapper.findAll('[data-testid="delivery-rate"]').map(cell => cell.text())).toEqual(['100.0 tok/s', '—', '—'])
     expect(wrapper.text()).toContain('Output TPS')
   })
 
@@ -990,6 +1002,7 @@ const DataTableStubWithUser = {
         <slot name="cell-billing_mode" :row="row" />
         <slot name="cell-tokens" :row="row" />
         <slot name="cell-served_group" :row="row" />
+        <slot name="cell-cache_hit_rate" :row="row" />
         <slot name="cell-cost" :row="row" />
       </div>
     </div>

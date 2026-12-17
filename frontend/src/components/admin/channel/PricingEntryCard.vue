@@ -72,6 +72,14 @@
     <p v-if="lookupError" role="alert" class="mt-2 text-xs text-danger-600">{{ lookupError }}</p>
 
     <!-- Expandable content with transition -->
+    <p v-if="preview" class="mt-2 text-xs text-ink-soft">
+      {{ t('admin.channels.form.nativePricing') }} · {{ t('admin.channels.form.inputPrice') }} ¥{{ perTokenToMTok(preview.input_price) }}
+      · {{ t('admin.channels.form.outputPrice') }} ¥{{ perTokenToMTok(preview.output_price) }}
+      <span v-if="preview.cache_read_price != null"> · {{ t('admin.channels.form.cacheReadPrice') }} ¥{{ perTokenToMTok(preview.cache_read_price) }}</span>
+      <span v-if="preview.cache_write_price != null"> · {{ t('admin.channels.form.cacheWrite5mPrice') }} ¥{{ perTokenToMTok(preview.cache_write_price) }}</span>
+      / MTok
+    </p>
+    <p v-if="lookupError" role="alert" class="mt-2 text-xs text-danger-600">{{ lookupError }}</p>
     <div
       class="collapsible-content"
       :class="{ 'collapsible-content--collapsed': collapsed }"

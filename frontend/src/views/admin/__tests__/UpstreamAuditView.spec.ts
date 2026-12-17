@@ -13,8 +13,8 @@ import enChannels from '@/i18n/locales/en/admin/channels'
 import type { AuditAccount, AuditSample } from '@/utils/upstreamAudit'
 import UpstreamAuditView from '../UpstreamAuditView.vue'
 
-const get = vi.hoisted(() => vi.fn())
-vi.mock('@/api/client', () => ({ apiClient: { get } }))
+const { get, put } = vi.hoisted(() => ({ get: vi.fn(), put: vi.fn().mockResolvedValue({}) }))
+vi.mock('@/api/client', () => ({ apiClient: { get, put } }))
 vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<main><slot /></main>' } }))
 
 const sample: AuditSample = { request_id: 'R', id_status: 'unique', model: 'M', group: 'G', base: '1', rate: '1', charged: '1', at: '2026-12-13T00:00:00Z' }
@@ -42,6 +42,7 @@ async function apply(text: string, buy = '', sell = '') {
 afterEach(() => {
   wrapper.unmount()
   get.mockReset()
+  put.mockClear()
 })
 
 describe('UpstreamAuditView', () => {
@@ -108,17 +109,17 @@ describe('UpstreamAuditView', () => {
     expect(profit.text()).toBe('¥0')
     expect(profit.classes()).not.toContain('text-danger-700')
     await wrapper.findAll('article button')[1].trigger('click')
-    expect([value('#buy'), value('#bill'), value('#sell')]).toEqual(['', '', '10000'])
+    expect([value('#buy'), value('#bill'), value('#sell')]).toEqual(['10000', '', '10000'])
     await apply('R\t1', '2000', '10000')
     await click('核验明细')
     await click('清空账单')
-    expect([value('#bill'), value('#buy'), value('#sell')]).toEqual(['', '', '10000'])
+    expect([value('#bill'), value('#buy'), value('#sell')]).toEqual(['', '10000', '10000'])
     await click('取消')
     expect(wrapper.get('dl').text()).toContain('¥0.8')
-    await click('清空全部账单与单价')
+    await click('清空全部账单')
     expect(wrapper.get('dl').text()).toContain('0 / 3')
     await wrapper.findAll('article button')[1].trigger('click')
-    expect([value('#bill'), value('#buy'), value('#sell')]).toEqual(['', '', ''])
+    expect([value('#bill'), value('#buy'), value('#sell')]).toEqual(['', '2000', '10000'])
     await apply('R\t1', '10000', '10000')
     wrapper.unmount()
     await show()

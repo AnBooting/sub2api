@@ -539,7 +539,10 @@ func (r *usageLogRepository) GetUserDashboardStats(ctx context.Context, userID i
 			COALESCE(SUM(cache_read_tokens), 0) as total_cache_read_tokens,
 			COALESCE(SUM(total_cost), 0) as total_cost,
 			COALESCE(SUM(actual_cost), 0) as total_actual_cost,
-			COALESCE(AVG(duration_ms), 0) as avg_duration_ms
+			COALESCE(AVG(duration_ms), 0) as avg_duration_ms,
+			COALESCE(SUM(actual_cost) FILTER (WHERE billing_type = $2 AND created_at >= NOW() - INTERVAL '24 hours'), 0),
+			COALESCE(SUM(actual_cost) FILTER (WHERE billing_type = $2 AND created_at >= NOW() - INTERVAL '168 hours'), 0),
+			COALESCE(SUM(actual_cost) FILTER (WHERE billing_type = $2 AND created_at >= NOW() - INTERVAL '720 hours'), 0)
 		FROM usage_logs
 		WHERE user_id = $1
 	`
@@ -547,7 +550,7 @@ func (r *usageLogRepository) GetUserDashboardStats(ctx context.Context, userID i
 		ctx,
 		r.sql,
 		totalStatsQuery,
-		[]any{userID},
+		[]any{userID, service.BillingTypeBalance},
 		&stats.TotalRequests,
 		&stats.TotalInputTokens,
 		&stats.TotalOutputTokens,
@@ -556,6 +559,9 @@ func (r *usageLogRepository) GetUserDashboardStats(ctx context.Context, userID i
 		&stats.TotalCost,
 		&stats.TotalActualCost,
 		&stats.AverageDurationMs,
+		&stats.WalletCost24h,
+		&stats.WalletCost7d,
+		&stats.WalletCost30d,
 	); err != nil {
 		return nil, err
 	}

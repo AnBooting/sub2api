@@ -117,6 +117,8 @@ const (
 	FieldVideoResolution = "video_resolution"
 	// FieldVideoDurationSeconds holds the string denoting the video_duration_seconds field in the database.
 	FieldVideoDurationSeconds = "video_duration_seconds"
+	// FieldIsProbe holds the string denoting the is_probe field in the database.
+	FieldIsProbe = "is_probe"
 	// FieldCacheTTLOverridden holds the string denoting the cache_ttl_overridden field in the database.
 	FieldCacheTTLOverridden = "cache_ttl_overridden"
 	// FieldPricingSnapshot holds the string denoting the pricing_snapshot field in the database.
@@ -226,6 +228,7 @@ var Columns = []string{
 	FieldVideoCount,
 	FieldVideoResolution,
 	FieldVideoDurationSeconds,
+	FieldIsProbe,
 	FieldCacheTTLOverridden,
 	FieldPricingSnapshot,
 	FieldCreatedAt,
@@ -314,6 +317,8 @@ var (
 	DefaultVideoCount int
 	// VideoResolutionValidator is a validator for the "video_resolution" field. It is called by the builders before save.
 	VideoResolutionValidator func(string) error
+	// DefaultIsProbe holds the default value on creation for the "is_probe" field.
+	DefaultIsProbe bool
 	// DefaultCacheTTLOverridden holds the default value on creation for the "cache_ttl_overridden" field.
 	DefaultCacheTTLOverridden bool
 	// DefaultCreatedAt holds the default value on creation for the "created_at" field.
@@ -601,6 +606,11 @@ func ByVideoResolution(opts ...sql.OrderTermOption) OrderOption {
 // ByVideoDurationSeconds orders the results by the video_duration_seconds field.
 func ByVideoDurationSeconds(opts ...sql.OrderTermOption) OrderOption {
 	return sql.OrderByField(FieldVideoDurationSeconds, opts...).ToFunc()
+}
+
+// ByIsProbe orders the results by the is_probe field.
+func ByIsProbe(opts ...sql.OrderTermOption) OrderOption {
+	return sql.OrderByField(FieldIsProbe, opts...).ToFunc()
 }
 
 // ByCacheTTLOverridden orders the results by the cache_ttl_overridden field.

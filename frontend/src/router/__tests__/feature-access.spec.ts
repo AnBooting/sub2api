@@ -8,6 +8,7 @@ type NavigationGuard = (
 
 const routerHarness = vi.hoisted(() => ({
   guard: null as NavigationGuard | null,
+  routes: [] as { path: string; meta: Record<string, unknown> }[],
 }))
 
 const authStore = vi.hoisted(() => ({
@@ -33,13 +34,16 @@ const appStore = vi.hoisted(() => ({
 
 vi.mock('vue-router', () => ({
   createWebHistory: vi.fn(() => ({})),
-  createRouter: vi.fn(() => ({
-    beforeEach: vi.fn((guard: NavigationGuard) => {
-      routerHarness.guard = guard
-    }),
-    afterEach: vi.fn(),
-    onError: vi.fn(),
-  })),
+  createRouter: vi.fn(({ routes }) => {
+    routerHarness.routes = routes
+    return {
+      beforeEach: vi.fn((guard: NavigationGuard) => {
+        routerHarness.guard = guard
+      }),
+      afterEach: vi.fn(),
+      onError: vi.fn(),
+    }
+  }),
 }))
 
 vi.mock('@/stores/auth', () => ({
@@ -139,6 +143,23 @@ describe('feature route guard', () => {
     expect(regular.next).toHaveBeenCalledWith()
   })
 
+  it.each(['/admin/risk-control', '/admin/prompt-audit', '/admin/cyber-events'])(
+    'keeps %s accessible only to admins when gateway moderation is off', async (path) => {
+      appStore.publicSettingsLoaded = true
+      appStore.cachedPublicSettings = { risk_control_enabled: false }
+      const { meta } = routerHarness.routes.find(route => route.path === path)!
+      expect(meta).toMatchObject({ requiresAuth: true, requiresAdmin: true })
+      const user = runGuard(meta, path)
+      await user.navigation
+      expect(user.next).toHaveBeenCalledWith('/dashboard')
+
+      authStore.isAdmin = true
+      const admin = runGuard(meta, path)
+      await admin.navigation
+      expect(admin.next).toHaveBeenCalledWith()
+    }
+  )
+
   it('waits for the first public-settings request before deciding payment access', async () => {
     const deferred = createDeferred<{ payment_enabled: boolean }>()
     appStore.fetchPublicSettings.mockImplementation(async () => {
@@ -161,10 +182,8 @@ describe('feature route guard', () => {
 
   it.each([
     ['payment', { requiresPayment: true }, '/purchase'],
-    ['risk control', { requiresRiskControl: true }, '/admin/risk-control'],
     ['subscription', { requiresSubscription: true }, '/subscriptions'],
   ])('does not treat a failed %s settings load as explicitly disabled', async (_name, meta, path) => {
-    authStore.isAdmin = meta.requiresRiskControl === true
     appStore.fetchPublicSettings.mockResolvedValue(null)
 
     const { navigation, next } = runGuard(meta, path)
@@ -177,15 +196,8 @@ describe('feature route guard', () => {
 
   it.each([
     ['payment', { requiresPayment: true }, { payment_enabled: false }, '/dashboard'],
-    [
-      'risk control',
-      { requiresRiskControl: true },
-      { risk_control_enabled: false },
-      '/admin/settings',
-    ],
     ['subscription', { requiresSubscription: true }, { subscription_enabled: false }, '/dashboard'],
   ])('redirects when loaded settings explicitly disable %s', async (_name, meta, settings, target) => {
-    authStore.isAdmin = meta.requiresRiskControl === true
     appStore.cachedPublicSettings = settings
     appStore.publicSettingsLoaded = true
 

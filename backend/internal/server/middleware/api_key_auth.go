@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
+	"strconv"
 	"strings"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
@@ -181,6 +183,9 @@ func apiKeyAuthWithSubscription(apiKeyService *service.APIKeyService, subscripti
 		// generation consumes the key's remaining balance.
 		skipBilling := c.Request.URL.Path == "/v1/usage" || billingInfoRequest || isAsyncImageTaskRead(c.Request.Method, c.Request.URL.Path)
 
+		if !skipBilling && abortCyberCooldown(c, apiKeyService, apiKey.ID) {
+			return
+		}
 		// ── 4. SimpleMode → early return ─────────────────────────────
 
 		if cfg.RunMode == config.RunModeSimple {
@@ -456,6 +461,25 @@ func validateAPIKeyGroupAvailable(apiKey *service.APIKey) (string, string, bool)
 		return "GROUP_DISABLED", "API Key 所属分组已停用", false
 	}
 	return "", "", true
+}
+
+func abortCyberCooldown(c *gin.Context, keys *service.APIKeyService, id int64) bool {
+	if keys.Cyber == nil || (c.Request.Method != http.MethodPost && !strings.EqualFold(c.GetHeader("Upgrade"), "websocket")) {
+		return false
+	}
+	seconds, cache, err := keys.Cyber.Admission(c.Request.Context(), id)
+	if err != nil {
+		slog.Error("cyber admission failed", "error", err)
+		AbortWithError(c, 503, "CYBER_ADMISSION_UNAVAILABLE", "Unable to check key suspension")
+		return true
+	}
+	if seconds == 0 {
+		c.Set(service.CyberCacheKey, cache)
+		return false
+	}
+	c.Header("Retry-After", strconv.Itoa(seconds))
+	c.AbortWithStatusJSON(429, gin.H{"error": gin.H{"type": "api_key_temporarily_suspended", "code": "cyber_policy_cooldown", "retry_after": seconds, "message": fmt.Sprintf("该 API Key 因触发安全策略已临时暂停，请在 %d 秒后重试。", seconds)}})
+	return true
 }
 
 // abortIfAPIKeyLookupClientGone 处理 GetByKey 的非业务错误。

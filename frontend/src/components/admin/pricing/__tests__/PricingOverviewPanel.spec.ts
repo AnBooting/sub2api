@@ -8,7 +8,6 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import PricingOverviewPanel from '../PricingOverviewPanel.vue'
 import type { Channel, ChannelModelPricing } from '@/api/admin/channels'
-import type { AdminGroup } from '@/types'
 
 const { listChannels, getGroups, getModelDefaultPricing } = vi.hoisted(() => ({
   listChannels: vi.fn(),
@@ -67,16 +66,6 @@ function channel(partial: Partial<Channel>): Channel {
     updated_at: '',
     ...partial
   } as Channel
-}
-
-function group(partial: Partial<AdminGroup>): AdminGroup {
-  return {
-    id: 10,
-    name: 'group-a',
-    platform: 'openai',
-    model_pricing: [],
-    ...partial
-  } as AdminGroup
 }
 
 async function mountPanel() {

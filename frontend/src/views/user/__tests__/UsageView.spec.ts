@@ -453,8 +453,8 @@ describe('user UsageView', () => {
     expect(showSuccess).toHaveBeenCalled()
     expect(csvContent.startsWith('\uFEFF')).toBe(true)
     expect(csvContent.slice(1)).toBe([
-      'Time,API Key Name,Model,Reasoning Effort,Inbound Endpoint,IP Address,Type,Billing Mode,Input Tokens,Output Tokens,Cache Read Tokens,Cache Creation Tokens,Rate Multiplier,Billed Cost (Credit),Original Cost (Credit),Requested Group ID,Served Group ID,Failover,Attempt Count,Locked Price Version,Locked Group Multiplier,Locked Total (Credit),First Token (ms),Duration (ms)',
-      '2026-03-08T00:00:00Z,demo-key,gpt-5.4,-,,203.0.113.10,Sync,Token,4057,101,278272,4,1,0.09288300,0.09288300,,,,,,,,12,345',
+      'Time,API Key Name,Model,Reasoning Effort,Inbound Endpoint,IP Address,Type,Billing Mode,Input Tokens,Output Tokens,Cache Read Tokens,Cache Creation Tokens,Cache Hit Rate,Probe,Rate Multiplier,Billed Cost (Credit),Original Cost (Credit),Requested Group ID,Served Group ID,Failover,Attempt Count,Locked Price Version,Locked Group Multiplier,Locked Total (Credit),First Token (ms),Duration (ms),End-to-end Delivery Rate (tok/s),Output TPS',
+      '2026-03-08T00:00:00Z,demo-key,gpt-5.4,-,,203.0.113.10,Sync,Token,4057,101,278272,4,98.6%,No,1,0.09288300,0.09288300,,,,,,,,12,345,303.3 tok/s,292.8 tok/s',
     ].join('\n'))
     expect(csvContent).toContain('IP Address')
     expect(csvContent).toContain('203.0.113.10')

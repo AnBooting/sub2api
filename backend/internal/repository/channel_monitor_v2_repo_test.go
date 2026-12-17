@@ -483,3 +483,23 @@ func TestChannelMonitorV2CatalogFilterClearsMultiSelectDimensions(t *testing.T) 
 	require.Equal(t, []int64{3, 4}, configuredChannelMonitorV2GroupIDs(catalog, cfg))
 	require.Equal(t, []int64{3}, configuredChannelMonitorV2GroupIDs(filter, cfg))
 }
+
+func TestChannelMonitorV2OutputSpeed(t *testing.T) {
+	acc := newMetricAccumulator()
+	acc.addFact(channelMonitorV2Fact{Success: 1, Output: 50, DurationSum: 1000, DurationCount: 1})
+	acc.addFact(channelMonitorV2Fact{Success: 1, Output: 70, DurationSum: 3000, DurationCount: 1})
+	m := acc.metric(15, false)
+	require.InDelta(t, 30.0, *m.OutputTPS, 0.001)
+	require.False(t, m.CacheRateAvailable)
+	acc.input = 1000
+	m = acc.metric(1, true)
+	require.True(t, m.CacheRateAvailable)
+	require.Zero(t, m.CacheRate)
+	require.InDelta(t, 30.0, *m.OutputTPS, 0.001)
+	acc.durationCount = 1
+	require.Nil(t, acc.metric(1, false).OutputTPS)
+	acc.durationCount, acc.durationSum = 2, 0
+	require.Nil(t, acc.metric(1, false).OutputTPS)
+	acc.durationSum, acc.output = 4000, 0
+	require.Nil(t, acc.metric(1, false).OutputTPS)
+}

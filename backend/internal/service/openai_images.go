@@ -646,7 +646,15 @@ func validateOpenAIImagesModel(model string) error {
 
 // Keep this separate from isOpenAIImageGenerationModel: that predicate also
 // drives native Responses tool conversion, pricing and rate-limit policy.
+func isNanoBananaModel(model string) bool {
+	name := strings.TrimPrefix(strings.ToLower(strings.TrimSpace(model)), "gemini-")
+	return name == "nano-banana" || strings.HasPrefix(name, "nano-banana-")
+}
+
 func isGeminiCompatibleImageModel(model string) bool {
+	if isNanoBananaModel(model) {
+		return true
+	}
 	model = strings.ToLower(strings.TrimSpace(model))
 	return strings.HasPrefix(model, "gemini-") &&
 		(strings.HasSuffix(model, "-image") || strings.Contains(model, "-image-"))

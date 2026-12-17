@@ -1,13 +1,45 @@
 export default {
   dashboard: {
+    platformOverview: 'Platform overview',
+    platformSummary: 'Review account health, request volume and response times.',
+    usageOverview: 'Usage overview',
+    usageSummary: 'Check your balance, today’s spend and all-time usage.',
+    remaining: 'Remaining balance',
+    walletHistory: 'Past spending',
+    walletBasis: 'Wallet charges only. Select a period to estimate how long your balance will last.',
+    wallet24h: 'Last 24 hours',
+    wallet7d: 'Last 7 days',
+    wallet30d: 'Last 30 days',
+    walletRemaining: 'Estimated time remaining',
+    walletDaily: '{period} · {cost}/day',
+    walletDays: 'About {count} day | About {count} days',
+    walletHours: 'About {count} hour | About {count} hours',
+    walletUnderHour: 'Less than 1 hour',
+    walletEmpty: 'Balance depleted',
+    walletNoSpend: 'No spending in this period to estimate from',
+    usedTotal: 'All-time spend',
+    rateWindow: '5-minute average',
+    rangeBoard: 'Analytics',
+    rangeCost: 'Period spend',
+    rangeRequests: 'Period requests',
+    rangeTokens: 'Period tokens',
+    rangeFailed: 'Usage for this period is unavailable. Please try again.',
+    quotaFailed: 'Platform quotas are unavailable.',
+    quotaLeft: 'Remaining',
+    personal: 'My usage',
+    avgAll: 'Average request duration',
+    trendTitle: 'Usage trend',
     title: 'Dashboard',
-    welcomeMessage: "Welcome back! Here's an overview of your account.",
+    welcomeMessage: 'Review your balance, API keys and model usage.',
+    loadFailed: 'Unable to load the account overview.',
     balance: 'Balance (Credit)',
     apiKeys: 'API Keys',
     todayRequests: 'Today Requests',
     todayCost: 'Today Cost',
     todayTokens: 'Today Tokens',
     totalTokens: 'Total Tokens',
+    cacheReads: 'Cache reads',
+    cacheWrites: 'Cache writes',
     cacheToday: 'Cache (Today)',
     performance: 'Performance',
     avgResponse: 'Avg Response',
@@ -66,6 +98,8 @@ export default {
 
   // API Keys
   keys: {
+    cyberPause: 'Safety pause · {minutes} min left',
+    cyberPauseDetail: 'Only this key is affected. Triggered {start}; pause ends {end}. Contact an administrator with event CY-{id} for review.',
     chain: {
       conflict: "The group configuration changed in another operation. Refresh the key list and reopen the editor before saving. This change was not automatically retried.",
       publicGroupsHint: "Public standard groups are always available. Configure user rates here; exclusive access and subscription requirements are unchanged.",
@@ -470,6 +504,10 @@ export default {
     latency: 'Latency',
     latencyFirstToken: 'First',
     latencyDuration: 'Total',
+    probe: 'Probe',
+    deliveryRate: 'End-to-end delivery rate',
+    deliveryRateHint: 'Output tokens divided by total duration minus time to first token, in tok/s.',
+    probeRateNote: 'Cache hit rate excludes probes',
     outputTps: 'Output TPS',
     outputTpsHint: 'Output tokens divided by total duration, including first-token wait, in tok/s. Output tokens may include reasoning tokens.',
     time: 'Time',
@@ -735,6 +773,13 @@ export default {
 
   // Model Plaza (public group/model pricing showcase)
   modelPlaza: {
+    scope: 'Catalog scope',
+    available: 'Available',
+    reference: 'Reference',
+    referenceHint: '{count} models with catalog prices in the original currency. Unavailable in your groups.',
+    billing: 'All billing modes',
+    loadMore: 'Load more',
+    retry: 'Try again',
     title: 'Model Plaza',
     description: '{models} models across {groups} groups',
     count: '{count} models',
@@ -766,6 +811,7 @@ export default {
       groupLabel: 'Group',
       rateLabel: 'Rate',
       modelLabel: 'Model',
+      searchHint: 'Model, platform or group',
       searchPlaceholder: 'Search models, platforms or groups',
       all: 'All'
     },
@@ -1246,7 +1292,7 @@ export default {
       'A model without a configured price is rejected before the request reaches the upstream (503 pricing_unavailable) — it is never served at zero price or at a fallback price. Models tagged "no pricing" in Available Channels are exactly that case.',
     badge: 'No price',
     badgeTooltip: 'This model has no configured price, so it is not served (missing price is never let through)',
-    viewPriceCard: 'Open the price list'
+    viewPriceCard: 'Open Model Plaza'
   },
 
   // Admin

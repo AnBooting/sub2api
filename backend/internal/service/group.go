@@ -85,6 +85,8 @@ type Group struct {
 	LongContextPricingEnabled bool
 	ModelPricing              []ChannelModelPricing
 
+	BlockProbes bool
+
 	// Claude Code 客户端限制
 	ClaudeCodeOnly  bool
 	FallbackGroupID *int64

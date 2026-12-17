@@ -5,6 +5,7 @@ export interface AuditSample {
   group: string
   base: string
   rate: string | null
+  sale_rate: string
   charged: string
   at: string
 }
@@ -16,6 +17,8 @@ export interface AuditAccount {
   groups: string[]
   rate: string
   declared: string | null
+  purchase_price?: string | null
+  sale_price?: string | null
   samples: AuditSample[]
 }
 
@@ -65,12 +68,20 @@ export function parseBill(text: string) {
 
 export function auditAccount(account: AuditAccount, bill: ReadonlyMap<string, string>, tolerance: number, buy?: string, sell?: string) {
   let estimate = zero, expected = zero, paid = zero, sales = zero, basis = zero
+  let rateSales = zero, rateProfit = zero, rateSamples = 0
   let matched = 0, outliers = 0, missing = 0, duplicate = 0, noRate = 0, excluded = 0
   const threshold = BigInt(tolerance)
   const samples = account.samples.map(sample => {
     const base = fixed(sample.base)
     const cost = sample.rate === null ? base : base * fixed(sample.rate) / unit
     estimate += cost
+    const sale = sample.sale_rate && sample.rate !== null ? base * fixed(sample.sale_rate) / unit : null
+    const delta = sale === null ? null : sale - cost
+    if (sale !== null && delta !== null) {
+      rateSales += sale
+      rateProfit += delta
+      rateSamples++
+    }
     if (sample.id_status === 'missing') missing++
     if (sample.id_status === 'duplicate') duplicate++
     if (sample.rate === null) noRate++
@@ -88,7 +99,7 @@ export function auditAccount(account: AuditAccount, bill: ReadonlyMap<string, st
       sales += fixed(sample.charged)
     }
     return {
-      ...sample, cost: format(cost), debit, outlier,
+      ...sample, rateProfit: delta === null ? null : format(delta), rateMargin: sale === null || delta === null ? null : ratio(delta * hundred, sale), cost: format(cost), debit, outlier,
       difference: difference === null ? null : format(difference),
       limit: format(cost * threshold / hundred),
       deviation: difference === null ? null : ratio(difference * hundred, cost)
@@ -101,7 +112,7 @@ export function auditAccount(account: AuditAccount, bill: ReadonlyMap<string, st
   const purchase = matched && buy ? paid * fixed(buy) / (unit * BigInt(10000)) : null
   const profit = revenue === null || purchase === null ? null : revenue - purchase
   return {
-    account, samples, state, different, estimate: format(estimate), matched, outliers, unmatched: bill.size - matched,
+    account, samples, rateSamples, rateSales, rateProfit, state, different, estimate: format(estimate), matched, outliers, unmatched: bill.size - matched,
     excluded, missing, duplicate, noRate, actual: matched ? format(paid) : null, expected: matched ? format(expected) : null,
     actualRate: ratio(paid, basis), deviation: ratio((paid - expected) * hundred, expected),
     revenue: revenue === null ? null : format(revenue), purchase: purchase === null ? null : format(purchase),
@@ -121,9 +132,15 @@ export function summarizeAudit(rows: ReturnType<typeof auditAccount>[]) {
     }
     return checked.length ? format(sum) : null
   }
+  const rateSales = rows.reduce((sum, row) => sum + row.rateSales, zero)
+  const rateProfit = rows.reduce((sum, row) => sum + row.rateProfit, zero)
+  const sampled = rows.some(row => row.rateSamples > 0)
   const profit = total('profit')
   const revenue = total('revenue')
   return {
+    rateProfit: sampled ? format(rateProfit) : null,
+    rateMargin: sampled ? ratio(rateProfit * hundred, rateSales) : null,
+    estimate: rows.some(row => row.samples.length) ? format(rows.reduce((sum, row) => sum + fixed(row.estimate), zero)) : null,
     actual: total('actual'), expected: total('expected'), profit,
     margin: profit === null || revenue === null ? null : ratio(fixed(profit) * hundred, fixed(revenue)),
     matched: checked.reduce((sum, row) => sum + row.matched, 0),

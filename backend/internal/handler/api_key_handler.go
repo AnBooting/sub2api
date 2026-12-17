@@ -172,9 +172,21 @@ func (h *APIKeyHandler) List(c *gin.Context) {
 		return
 	}
 
+	var pauses map[int64]service.CyberPause
+	if h.apiKeyService.Cyber != nil {
+		pauses, err = h.apiKeyService.Cyber.Pauses(c.Request.Context(), subject.UserID)
+		if err != nil {
+			response.ErrorFrom(c, err)
+			return
+		}
+	}
 	out := make([]dto.APIKey, 0, len(keys))
 	for i := range keys {
-		out = append(out, *dto.APIKeyFromService(&keys[i]).Localized(c.GetHeader("Accept-Language")))
+		item := dto.APIKeyFromService(&keys[i]).Localized(c.GetHeader("Accept-Language"))
+		if p, ok := pauses[keys[i].ID]; ok {
+			item.CyberPause = &p
+		}
+		out = append(out, *item)
 	}
 	response.Paginated(c, out, result.Total, page, pageSize)
 }

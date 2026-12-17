@@ -54,6 +54,7 @@ type AdminUser struct {
 }
 
 type APIKey struct {
+	CyberPause         *service.CyberPause       `json:"cyber_pause,omitempty"`
 	ID                 int64                     `json:"id"`
 	UserID             int64                     `json:"user_id"`
 	Key                string                    `json:"key"`
@@ -154,6 +155,8 @@ type Group struct {
 	AudioRealtimePricePerMin     *float64 `json:"audio_realtime_price_per_min"`
 	AudioTtsPricePerMillionChars *float64 `json:"audio_tts_price_per_million_chars"`
 	AudioSttPricePerHour         *float64 `json:"audio_stt_price_per_hour"`
+
+	BlockProbes bool `json:"block_probes"`
 
 	// Claude Code 客户端限制
 	ClaudeCodeOnly  bool   `json:"claude_code_only"`
@@ -705,6 +708,8 @@ type UsageLog struct {
 	// SessionID is the explicit client-provided request correlation identifier
 	// (e.g. the session_id / X-Session-Id headers). Omitted when absent.
 	SessionID *string `json:"session_id,omitempty"`
+
+	IsProbe bool `json:"is_probe"`
 
 	// Cache TTL Override 标记
 	CacheTTLOverridden bool `json:"cache_ttl_overridden"`

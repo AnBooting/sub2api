@@ -397,6 +397,13 @@ func (h *GatewayHandler) GeminiV1BetaModels(c *gin.Context) {
 	if (action == "generateContent" || stream) && rejectGatewayProbe(c, h.cfg, service.ContentModerationProtocolGemini, body, writeGeminiProbeError) {
 		return
 	}
+	if action == "generateContent" || action == "streamGenerateContent" {
+		var probeBlocked bool
+		apiKey, probeBlocked = applyUsageProbePolicy(c, apiKey, body)
+		if probeBlocked {
+			return
+		}
+	}
 
 	setOpsRequestContext(c, modelName, stream)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeFromLegacy(stream, false)))

@@ -33,6 +33,37 @@ func TestRequestBillingContextUSDMissingDimensionsNotZero(t *testing.T) {
 	}
 }
 
+func TestRequestBillingContextAliasIndependentQuote(t *testing.T) {
+	billing := newTestBillingService()
+	billing.pricingService = NewPricingService(billing.cfg, nil)
+	var err error
+	billing.pricingService.pricingData, err = billing.pricingService.parsePricingData([]byte(`{
+		"base-model":{"input_cost_per_token":1,"output_cost_per_token":2,"cache_read_input_token_cost":3,"cache_creation_input_token_cost":0},
+		"partial":{"alias_of":"base-model","cache_read_input_token_cost":0,"cache_creation_input_token_cost":4},
+		"complete":{"alias_of":"base-model","input_cost_per_token":1,"output_cost_per_token":2,"cache_read_input_token_cost":0,"cache_creation_input_token_cost":4},
+		"latest":{"alias_of":"complete"}
+	}`))
+	require.NoError(t, err)
+	for _, model := range []string{"partial", "complete", "latest"} {
+		t.Run(model, func(t *testing.T) {
+			input := InflightEstimateRequest{Model: model}
+			_, request, err := (inflightEstimateDeps{billing: billing}).prepareRequestBilling(context.Background(), &APIKey{}, input)
+			require.NoError(t, err)
+			if model == "partial" {
+				require.ErrorIs(t, request.validateRequestPricing(input), ErrModelPricingUnavailable)
+				return
+			}
+			require.NoError(t, request.validateRequestPricing(input))
+			quote, err := request.PricingFor(PriceScope{BillingModel: model})
+			require.NoError(t, err)
+			cost, err := quote.Calculate(CostInput{RateMultiplier: 1, Tokens: UsageTokens{CacheReadTokens: 1, CacheCreationTokens: 1}})
+			require.NoError(t, err)
+			require.Zero(t, cost.CacheReadCost)
+			require.Equal(t, 4.0, cost.CacheCreationCost)
+		})
+	}
+}
+
 func TestRequestBillingContextUSDExplicitZerosCompleteAndRoundTripPresence(t *testing.T) {
 	body := []byte(`{"usd-zero":{"input_cost_per_token":0,"output_cost_per_token":0,"cache_read_input_token_cost":0,"cache_creation_input_token_cost":0}}`)
 	billing := newTestBillingService()

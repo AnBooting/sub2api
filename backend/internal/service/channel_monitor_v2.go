@@ -92,6 +92,7 @@ type ChannelMonitorV2Metric struct {
 	SuccessRequests          int64                   `json:"success_requests"`
 	ErrorRequests            int64                   `json:"error_requests"`
 	RequestCount             int64                   `json:"request_count"`
+	HasSamples               bool                    `json:"has_samples"`
 	InputTokens              int64                   `json:"input_tokens"`
 	OutputTokens             int64                   `json:"output_tokens"`
 	CacheCreationTokens      int64                   `json:"cache_creation_tokens"`
@@ -102,6 +103,8 @@ type ChannelMonitorV2Metric struct {
 	ErrorRate                float64                 `json:"error_rate"`
 	SuccessRate              float64                 `json:"success_rate"`
 	CacheRate                float64                 `json:"cache_rate"`
+	CacheRateAvailable       bool                    `json:"cache_rate_available"`
+	OutputTPS                *float64                `json:"output_tps"`
 	CacheRateNumerator       int64                   `json:"cache_rate_numerator"`
 	CacheRateDenominator     int64                   `json:"cache_rate_denominator"`
 	TTFT                     ChannelMonitorV2Latency `json:"ttft"`

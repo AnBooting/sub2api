@@ -621,6 +621,20 @@ func (_c *GroupCreate) SetModelPricing(v jsontext.Value) *GroupCreate {
 	return _c
 }
 
+// SetBlockProbes sets the "block_probes" field.
+func (_c *GroupCreate) SetBlockProbes(v bool) *GroupCreate {
+	_c.mutation.SetBlockProbes(v)
+	return _c
+}
+
+// SetNillableBlockProbes sets the "block_probes" field if the given value is not nil.
+func (_c *GroupCreate) SetNillableBlockProbes(v *bool) *GroupCreate {
+	if v != nil {
+		_c.SetBlockProbes(*v)
+	}
+	return _c
+}
+
 // SetClaudeCodeOnly sets the "claude_code_only" field.
 func (_c *GroupCreate) SetClaudeCodeOnly(v bool) *GroupCreate {
 	_c.mutation.SetClaudeCodeOnly(v)
@@ -1223,6 +1237,10 @@ func (_c *GroupCreate) defaults() error {
 		v := group.DefaultLongContextPricingEnabled
 		_c.mutation.SetLongContextPricingEnabled(v)
 	}
+	if _, ok := _c.mutation.BlockProbes(); !ok {
+		v := group.DefaultBlockProbes
+		_c.mutation.SetBlockProbes(v)
+	}
 	if _, ok := _c.mutation.ClaudeCodeOnly(); !ok {
 		v := group.DefaultClaudeCodeOnly
 		_c.mutation.SetClaudeCodeOnly(v)
@@ -1456,6 +1474,9 @@ func (_c *GroupCreate) check() error {
 	}
 	if _, ok := _c.mutation.LongContextPricingEnabled(); !ok {
 		return &ValidationError{Name: "long_context_pricing_enabled", err: errors.New(`ent: missing required field "Group.long_context_pricing_enabled"`)}
+	}
+	if _, ok := _c.mutation.BlockProbes(); !ok {
+		return &ValidationError{Name: "block_probes", err: errors.New(`ent: missing required field "Group.block_probes"`)}
 	}
 	if _, ok := _c.mutation.ClaudeCodeOnly(); !ok {
 		return &ValidationError{Name: "claude_code_only", err: errors.New(`ent: missing required field "Group.claude_code_only"`)}
@@ -1755,6 +1776,10 @@ func (_c *GroupCreate) createSpec() (*Group, *sqlgraph.CreateSpec) {
 	if value, ok := _c.mutation.ModelPricing(); ok {
 		_spec.SetField(group.FieldModelPricing, field.TypeJSON, value)
 		_node.ModelPricing = value
+	}
+	if value, ok := _c.mutation.BlockProbes(); ok {
+		_spec.SetField(group.FieldBlockProbes, field.TypeBool, value)
+		_node.BlockProbes = value
 	}
 	if value, ok := _c.mutation.ClaudeCodeOnly(); ok {
 		_spec.SetField(group.FieldClaudeCodeOnly, field.TypeBool, value)
@@ -2783,6 +2808,18 @@ func (u *GroupUpsert) UpdateModelPricing() *GroupUpsert {
 // ClearModelPricing clears the value of the "model_pricing" field.
 func (u *GroupUpsert) ClearModelPricing() *GroupUpsert {
 	u.SetNull(group.FieldModelPricing)
+	return u
+}
+
+// SetBlockProbes sets the "block_probes" field.
+func (u *GroupUpsert) SetBlockProbes(v bool) *GroupUpsert {
+	u.Set(group.FieldBlockProbes, v)
+	return u
+}
+
+// UpdateBlockProbes sets the "block_probes" field to the value that was provided on create.
+func (u *GroupUpsert) UpdateBlockProbes() *GroupUpsert {
+	u.SetExcluded(group.FieldBlockProbes)
 	return u
 }
 
@@ -4084,6 +4121,20 @@ func (u *GroupUpsertOne) UpdateModelPricing() *GroupUpsertOne {
 func (u *GroupUpsertOne) ClearModelPricing() *GroupUpsertOne {
 	return u.Update(func(s *GroupUpsert) {
 		s.ClearModelPricing()
+	})
+}
+
+// SetBlockProbes sets the "block_probes" field.
+func (u *GroupUpsertOne) SetBlockProbes(v bool) *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetBlockProbes(v)
+	})
+}
+
+// UpdateBlockProbes sets the "block_probes" field to the value that was provided on create.
+func (u *GroupUpsertOne) UpdateBlockProbes() *GroupUpsertOne {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateBlockProbes()
 	})
 }
 
@@ -5614,6 +5665,20 @@ func (u *GroupUpsertBulk) UpdateModelPricing() *GroupUpsertBulk {
 func (u *GroupUpsertBulk) ClearModelPricing() *GroupUpsertBulk {
 	return u.Update(func(s *GroupUpsert) {
 		s.ClearModelPricing()
+	})
+}
+
+// SetBlockProbes sets the "block_probes" field.
+func (u *GroupUpsertBulk) SetBlockProbes(v bool) *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.SetBlockProbes(v)
+	})
+}
+
+// UpdateBlockProbes sets the "block_probes" field to the value that was provided on create.
+func (u *GroupUpsertBulk) UpdateBlockProbes() *GroupUpsertBulk {
+	return u.Update(func(s *GroupUpsert) {
+		s.UpdateBlockProbes()
 	})
 }
 

@@ -61,7 +61,7 @@
             :end-date="endDate"
             :filters="breakdownFilters"
           />
-          <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
+          <TokenUsageTrend exclude-probes :trend-data="trendData" :loading="chartsLoading" />
         </div>
       </div>
       <!-- 明细区：tab 栏 + 筛选 + 内容收进同一张卡片，消除割裂感 -->
@@ -197,6 +197,7 @@ import { formatReasoningEffort } from '@/utils/format'
 import { resolveUsageRequestType, requestTypeToLegacyStream } from '@/utils/usageRequestType'
 import AppLayout from '@/components/layout/AppLayout.vue'; import Pagination from '@/components/common/Pagination.vue'; import Select from '@/components/common/Select.vue'; import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import UsageStatsCards from '@/components/admin/usage/UsageStatsCards.vue'; import UsageFilters from '@/components/admin/usage/UsageFilters.vue'
+import { formatCacheHitRate, formatDeliveryRate, formatUsageOutputRate } from '@/utils/latencyHealth'
 import UsageTable from '@/components/admin/usage/UsageTable.vue'; import UsageExportProgress from '@/components/admin/usage/UsageExportProgress.vue'
 import UserTokenRanking from '@/components/admin/usage/UserTokenRanking.vue'
 import UsageCleanupDialog from '@/components/admin/usage/UsageCleanupDialog.vue'
@@ -587,14 +588,14 @@ const exportToExcel = async () => {
       t('usage.inboundEndpoint'), t('usage.upstreamEndpoint'),
       t('usage.type'),
       t('admin.usage.inputTokens'), t('admin.usage.outputTokens'),
-      t('admin.usage.cacheReadTokens'), t('admin.usage.cacheCreationTokens'),
+      t('admin.usage.cacheReadTokens'), t('admin.usage.cacheCreationTokens'), t('usage.cacheHitRate'), t('usage.probe'),
       customerCreditHeader(t('admin.usage.inputCost')), customerCreditHeader(t('admin.usage.outputCost')),
       customerCreditHeader(t('usage.imageInputCost')), customerCreditHeader(t('usage.imageOutputCost')),
       customerCreditHeader(t('admin.usage.cacheReadCost')), customerCreditHeader(t('admin.usage.cacheCreationCost')),
       t('usage.rate'), t('usage.accountMultiplier'), customerCreditHeader(t('usage.original')), customerCreditHeader(t('usage.userBilled')), t('usage.accountBilled') + ' (' + t('usage.currencyUnknown') + ')',
       t('usage.requestedGroup'), t('usage.servedGroup'), t('usage.failover'), t('usage.attemptCount'),
       t('usage.priceVersion'), t('usage.lockedMultiplier'), customerCreditHeader(t('usage.lockedTotalCredit')),
-      t('usage.firstToken'), t('usage.duration'),
+      t('usage.firstToken'), t('usage.duration'), t('usage.deliveryRate'), t('usage.outputTps'),
       t('admin.usage.requestId'), t('admin.usage.upstreamRequestId'), t('usage.userAgent'), t('admin.usage.ipAddress')
     ]
     const ws = XLSX.utils.aoa_to_sheet([headers])
@@ -608,7 +609,7 @@ const exportToExcel = async () => {
         log.created_at, log.user?.email || '', log.user?.username?.trim() || '', log.api_key?.name || '', log.account?.name || '', log.model,
         log.upstream_model || log.model, log.upstream_response_model || '', log.upstream_model_mismatch == null ? '' : t(log.upstream_model_mismatch ? 'common.yes' : 'common.no'), formatReasoningEffort(log.reasoning_effort), formatReasoningEffort(log.upstream_reasoning_effort || log.reasoning_effort), log.group?.name || '',
         log.inbound_endpoint || '', log.upstream_endpoint || '', getRequestTypeLabel(log),
-        log.input_tokens, log.output_tokens, log.cache_read_tokens, log.cache_creation_tokens,
+        log.input_tokens, log.output_tokens, log.cache_read_tokens, log.cache_creation_tokens, formatCacheHitRate(log), t(log.is_probe ? 'common.yes' : 'common.no'),
         log.input_cost ?? 0, log.output_cost ?? 0,
         log.image_input_cost ?? 0, log.image_output_cost ?? 0,
         log.cache_read_cost ?? 0, log.cache_creation_cost ?? 0,
@@ -617,7 +618,7 @@ const exportToExcel = async () => {
         accountStatsExportValue(log),
         ...usageRoutingExport(log),
         storedCreditSnapshot(log)?.price_version ?? '', storedCreditSnapshot(log)?.group_multiplier ?? '', storedCreditSnapshot(log)?.total_credit ?? '',
-        log.first_token_ms ?? '', log.duration_ms,
+        log.first_token_ms ?? '', log.duration_ms, formatDeliveryRate(log), formatUsageOutputRate(log),
         log.request_id || '', log.upstream_request_id || '', log.user_agent || '', log.ip_address || ''
       ])
       if (rows.length) {
@@ -660,6 +661,7 @@ const allColumns = computed(() => [
   { key: 'stream', label: t('usage.type'), sortable: false },
   { key: 'billing_mode', label: t('admin.usage.billingMode'), sortable: false },
   { key: 'tokens', label: t('usage.tokens'), sortable: false },
+  { key: 'cache_hit_rate', label: t('usage.cacheHitRate'), sortable: false },
   { key: 'cost', label: t('usage.cost'), sortable: false },
   { key: 'latency', label: t('usage.latency'), sortable: false },
   { key: 'created_at', label: t('usage.time'), sortable: true },

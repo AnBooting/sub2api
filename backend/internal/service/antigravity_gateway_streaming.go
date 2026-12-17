@@ -1227,7 +1227,8 @@ func isImageGenerationModel(model string) bool {
 	// 移除 models/ 前缀
 	modelLower = strings.TrimPrefix(modelLower, "models/")
 
-	// 精确匹配或前缀匹配
+	// 精确匹配或前缀匹配。Nano Banana 的可用性由请求体的 IMAGE
+	// modality 或上游实际返回的图片决定，不能仅凭模型别名推断。
 	return modelLower == "gemini-3.1-flash-image" ||
 		modelLower == "gemini-3.1-flash-image-preview" ||
 		strings.HasPrefix(modelLower, "gemini-3.1-flash-image-") ||

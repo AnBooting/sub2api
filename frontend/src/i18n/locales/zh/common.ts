@@ -232,6 +232,7 @@ export default {
     channelMonitor: '渠道监控',
     channelStatus: '渠道状态',
     riskControl: '风控中心',
+    cyberEvents: 'Cyber 安全事件',
     securityAudit: '安全审计',
     contentModeration: '内容审计',
     promptAudit: '提示词审计',
@@ -240,6 +241,8 @@ export default {
 
   // Auth
   auth: {
+    orbitTitle: '一个入口，\n连接多种模型。',
+    orbitSummary: '使用同一把 API 密钥切换模型，随时查看用量与剩余额度。',
     welcomeBack: '欢迎回来',
     signInToAccount: '登录您的账户以继续',
     signIn: '登录',

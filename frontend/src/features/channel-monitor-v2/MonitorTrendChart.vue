@@ -21,9 +21,12 @@
         <span class="flex shrink-0 items-center gap-1">
           <span class="h-2 w-2 rounded-full" :style="{ backgroundColor: palette.series[2] }"></span>{{ t('channelMonitorV2.chart.cacheLegend') }}
         </span>
-        <span class="flex shrink-0 items-center gap-1">
-          <span class="h-2 w-2 rounded-full" :style="{ backgroundColor: palette.series[0] }"></span>{{ t('channelMonitorV2.chart.ttftLegend') }}
-        </span>
+        <div class="inline-flex rounded-md border border-rule p-0.5 text-xs" role="group" :aria-label="t('channelMonitorV2.chart.rightAxis')">
+          <button v-for="key in (['ttftP50', 'outputSpeed'] as const)" :key="key" type="button"
+            class="rounded px-2 py-1.5 font-medium" :aria-pressed="right === key"
+            :class="right === key ? 'bg-primary-50 text-primary-700 dark:bg-primary-900/40 dark:text-primary-300' : 'text-ink-soft hover:bg-paper-inset'"
+            @click="right = key">{{ t('channelMonitorV2.metrics.' + key) }}</button>
+        </div>
         <span class="badge badge-gray shrink-0">{{ bucketLabel }}</span>
         <button
           type="button"
@@ -45,7 +48,7 @@
         class="h-[280px] sm:h-[300px]"
         @wheel="onChartWheel"
       >
-        <Line :data="chartData" :options="chartOptions" />
+        <Line :aria-label="t('channelMonitorV2.chart.title')" :data="chartData" :options="chartOptions" />
       </div>
       <div v-else class="flex h-[280px] items-center justify-center sm:h-[300px]">
         <EmptyState
@@ -77,7 +80,8 @@ import Icon from '@/components/icons/Icon.vue'
 import type { MonitorCoverage, MonitorMetric, MonitorHealth } from '@/api/channelMonitorV2'
 import { withAlpha } from '@/styles/chartPalette'
 import { useChartTheme } from '@/features/chart-theme/useChartTheme'
-import { formatMonitorMs, formatMonitorPercent } from '@/features/channel-monitor-v2/monitorFormat'
+import { monitorTimeline } from './monitorBuckets'
+import { cacheHitPercent, formatMonitorMs, formatMonitorPercent, formatOutputSpeed } from '@/features/channel-monitor-v2/monitorFormat'
 import {
   applyWheelZoom,
   clientXRatio,
@@ -112,6 +116,11 @@ const bucketLabel = computed(() => {
   return t('channelMonitorV2.bucket.days', { count: hours / 24 })
 })
 
+const right = ref<'ttftP50' | 'outputSpeed'>('ttftP50')
+const speed = computed(() => right.value === 'outputSpeed')
+const rightLabel = computed(() => t('channelMonitorV2.metrics.' + right.value))
+const rightColor = computed(() => palette.value.series[speed.value ? 1 : 0])
+const rightFormat = computed(() => speed.value ? formatOutputSpeed : formatMonitorMs)
 const chartData = computed(() => {
   const points = visibleTrend.value
   if (!points.length) return null
@@ -121,11 +130,11 @@ const chartData = computed(() => {
       day: '2-digit',
       hour: '2-digit',
       minute: '2-digit',
-    }).format(new Date(p.bucket_start))
+    }).format(new Date(p.time))
   )
-  const errorRates = smoothTrend(points.map((p) => (p.metrics.error_rate || 0) * 100))
-  const cacheRates = smoothTrend(points.map((p) => (p.metrics.cache_rate || 0) * 100))
-  const ttftP50 = smoothTrend(points.map((p) => p.metrics.ttft?.p50_ms ?? null))
+  const errorRates = points.map(({ bucket }) => bucket ? bucket.metrics.error_rate * 100 : null)
+  const cacheRates = points.map(({ bucket }) => bucket ? cacheHitPercent(bucket.metrics) : null)
+  const rightValues = points.map(({ bucket }) => bucket ? (speed.value ? bucket.metrics.output_tps : bucket.metrics.ttft.p50_ms) : null)
   const series = palette.value.series
   return {
     labels,
@@ -139,7 +148,7 @@ const chartData = computed(() => {
         tension: 0.4,
         cubicInterpolationMode: 'monotone' as const,
         fill: 'origin' as const,
-        pointRadius: 0,
+        pointRadius: pointRadii(errorRates),
         pointHoverRadius: 4,
         pointHitRadius: 10,
         borderWidth: 2,
@@ -153,32 +162,32 @@ const chartData = computed(() => {
         tension: 0.4,
         cubicInterpolationMode: 'monotone' as const,
         fill: false,
-        pointRadius: 0,
+        pointRadius: pointRadii(cacheRates),
         pointHoverRadius: 4,
         pointHitRadius: 10,
         borderWidth: 2,
       },
       {
-        label: t('channelMonitorV2.chart.ttftDataset'),
-        data: ttftP50,
-        borderColor: series[0],
-        backgroundColor: withAlpha(series[0], 0.08),
-        yAxisID: 'yTtft',
+        label: rightLabel.value,
+        data: rightValues,
+        borderColor: rightColor.value,
+        backgroundColor: withAlpha(rightColor.value, 0.08),
+        yAxisID: 'yRight',
         tension: 0.4,
         cubicInterpolationMode: 'monotone' as const,
         fill: false,
-        pointRadius: 0,
+        pointRadius: pointRadii(rightValues),
         pointHoverRadius: 4,
         pointHitRadius: 10,
         borderWidth: 2,
-        spanGaps: true,
       },
     ],
   }
 })
 
 /** Window the series by zoom state around the cursor — not always the last N points. */
-const visibleTrend = computed(() => sliceByZoom(props.trend || [], zoom.value))
+const timeline = computed(() => props.coverage && props.trend.length ? monitorTimeline(props.coverage, props.trend) : [])
+const visibleTrend = computed(() => sliceByZoom(timeline.value, zoom.value))
 
 function onChartWheel(event: WheelEvent) {
   // Plain vertical wheel zooms X (narrower time range); shift/horizontal pans.
@@ -195,15 +204,8 @@ watch(() => props.trend, () => {
   zoom.value = resetZoom()
 })
 
-function smoothTrend(values: Array<number | null>): Array<number | null> {
-  if (values.length <= 2) return values
-  return values.map((value, index) => {
-    if (value == null) return null
-    const neighbors = values.slice(Math.max(0, index - 1), Math.min(values.length, index + 2))
-      .filter((item): item is number => item != null)
-    if (!neighbors.length) return value
-    return neighbors.reduce((sum, item) => sum + item, 0) / neighbors.length
-  })
+function pointRadii(values: Array<number | null>) {
+  return values.map((_, i) => values[i - 1] == null && values[i + 1] == null ? 3 : 0)
 }
 
 const chartOptions = computed(() => {
@@ -228,47 +230,50 @@ const chartOptions = computed(() => {
         padding: 10,
         displayColors: true,
         callbacks: {
-          label(ctx: { dataset: { label?: string }; parsed: { y: number | null } }) {
-            const label = ctx.dataset.label || ''
-            const y = ctx.parsed.y
-            if (y == null) return `${label}: -`
-            if (label === t('channelMonitorV2.chart.errorDataset') || label === t('channelMonitorV2.chart.cacheDataset')) {
-              return `${label}: ${formatMonitorPercent(y / 100)}`
-            }
-            return `${label}: ${formatMonitorMs(y)}`
+          label(ctx: { dataset: { label?: string; yAxisID?: string }; parsed: { y: number | null } }) {
+            if (ctx.parsed.y == null) return
+            const value = ctx.dataset.yAxisID === 'yRight' ? rightFormat.value(ctx.parsed.y) : formatMonitorPercent(ctx.parsed.y / 100)
+            return ctx.dataset.label + ': ' + value
+          },
+          afterBody(items: { dataIndex: number }[]) {
+            const m = visibleTrend.value[items[0].dataIndex].bucket!.metrics
+            return speed.value ? t('channelMonitorV2.metrics.ttftP50') + ': ' + formatMonitorMs(m.ttft.p50_ms)
+              : t('channelMonitorV2.metrics.outputSpeed') + ': ' + (m.output_tps == null ? '—' : formatOutputSpeed(m.output_tps))
           },
         },
       },
     },
     scales: {
       x: {
-        ticks: { color: text, maxRotation: 0, autoSkip: true, maxTicksLimit: 8, autoSkipPadding: 10, font: { size: 10 } },
+        ticks: { color: text, maxRotation: 0, autoSkip: true, maxTicksLimit: 8, autoSkipPadding: 24, font: { size: 10 } },
         grid: { display: false },
       },
       yPct: {
         type: 'linear' as const,
         position: 'left' as const,
         min: 0,
-        suggestedMax: 100,
+        max: 100,
         ticks: {
           color: text,
+          maxTicksLimit: 6,
           font: { size: 10 },
           callback: (v: string | number) => `${v}%`,
         },
         grid: { color: grid, borderDash: [4, 4] },
         title: { display: true, text: t('channelMonitorV2.chart.percentAxis'), color: text, font: { size: 11 } },
       },
-      yTtft: {
+      yRight: {
         type: 'linear' as const,
         position: 'right' as const,
         min: 0,
         ticks: {
-          color: p.series[0],
+          color: rightColor.value,
+          maxTicksLimit: 6,
           font: { size: 10 },
-          callback: (v: string | number) => formatMonitorMs(Number(v)),
+          callback: (v: string | number) => rightFormat.value(Number(v)),
         },
         grid: { display: false },
-        title: { display: true, text: t('channelMonitorV2.metrics.ttftP50'), color: p.series[0], font: { size: 11 } },
+        title: { display: true, text: rightLabel.value, color: rightColor.value, font: { size: 11 } },
       },
     },
   }

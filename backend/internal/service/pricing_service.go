@@ -264,26 +264,26 @@ type LiteLLMModelPricing struct {
 	AliasOf                             string             `json:"alias_of,omitempty"` // 已解析的目录终点，独立报价为空
 	TokenPricePresence                  TokenPricePresence `json:"token_price_presence"`
 	CacheCreationInputTokenCostExplicit bool               `json:"-"`
-	InputCostPerToken                   float64 `json:"input_cost_per_token"`
-	InputCostPerTokenPriority           float64 `json:"input_cost_per_token_priority"`
-	OutputCostPerToken                  float64 `json:"output_cost_per_token"`
-	OutputCostPerTokenPriority          float64 `json:"output_cost_per_token_priority"`
-	CacheCreationInputTokenCost         float64 `json:"cache_creation_input_token_cost"`
-	CacheCreationInputTokenCostPriority float64 `json:"cache_creation_input_token_cost_priority"`
-	CacheCreationInputTokenCostAbove1hr float64 `json:"cache_creation_input_token_cost_above_1hr"`
-	CacheReadInputTokenCost             float64 `json:"cache_read_input_token_cost"`
-	CacheReadInputTokenCostPriority     float64 `json:"cache_read_input_token_cost_priority"`
-	LongContextInputTokenThreshold      int     `json:"long_context_input_token_threshold,omitempty"`
-	LongContextInputCostMultiplier      float64 `json:"long_context_input_cost_multiplier,omitempty"`
-	LongContextOutputCostMultiplier     float64 `json:"long_context_output_cost_multiplier,omitempty"`
-	SupportsServiceTier                 bool    `json:"supports_service_tier"`
-	LiteLLMProvider                     string  `json:"litellm_provider"`
-	Mode                                string  `json:"mode"`
-	SupportsPromptCaching               bool    `json:"supports_prompt_caching"`
-	OutputCostPerImage                  float64 `json:"output_cost_per_image"`       // 图片生成模型每张图片价格
-	OutputCostPerImageToken             float64 `json:"output_cost_per_image_token"` // 图片输出 token 价格
-	InputCostPerImageToken              float64 `json:"input_cost_per_image_token"`  // 图片输入 token 价格（如 gpt-image-2 图片编辑）
-	CacheReadInputImageTokenCost        float64 `json:"cache_read_input_image_token_cost"`
+	InputCostPerToken                   float64            `json:"input_cost_per_token"`
+	InputCostPerTokenPriority           float64            `json:"input_cost_per_token_priority"`
+	OutputCostPerToken                  float64            `json:"output_cost_per_token"`
+	OutputCostPerTokenPriority          float64            `json:"output_cost_per_token_priority"`
+	CacheCreationInputTokenCost         float64            `json:"cache_creation_input_token_cost"`
+	CacheCreationInputTokenCostPriority float64            `json:"cache_creation_input_token_cost_priority"`
+	CacheCreationInputTokenCostAbove1hr float64            `json:"cache_creation_input_token_cost_above_1hr"`
+	CacheReadInputTokenCost             float64            `json:"cache_read_input_token_cost"`
+	CacheReadInputTokenCostPriority     float64            `json:"cache_read_input_token_cost_priority"`
+	LongContextInputTokenThreshold      int                `json:"long_context_input_token_threshold,omitempty"`
+	LongContextInputCostMultiplier      float64            `json:"long_context_input_cost_multiplier,omitempty"`
+	LongContextOutputCostMultiplier     float64            `json:"long_context_output_cost_multiplier,omitempty"`
+	SupportsServiceTier                 bool               `json:"supports_service_tier"`
+	LiteLLMProvider                     string             `json:"litellm_provider"`
+	Mode                                string             `json:"mode"`
+	SupportsPromptCaching               bool               `json:"supports_prompt_caching"`
+	OutputCostPerImage                  float64            `json:"output_cost_per_image"`       // 图片生成模型每张图片价格
+	OutputCostPerImageToken             float64            `json:"output_cost_per_image_token"` // 图片输出 token 价格
+	InputCostPerImageToken              float64            `json:"input_cost_per_image_token"`  // 图片输入 token 价格（如 gpt-image-2 图片编辑）
+	CacheReadInputImageTokenCost        float64            `json:"cache_read_input_image_token_cost"`
 	// CacheStorageCostPerTokenPerHour 显式上下文缓存存储单价（每 token 每小时，USD），一般由定价覆盖文件提供，
 	// 配置后优先于内置价（见 BillingService.CacheStoragePricePerTokenHour）。
 	CacheStorageCostPerTokenPerHour float64 `json:"cache_storage_cost_per_token_per_hour"`
@@ -1011,7 +1011,6 @@ func (s *PricingService) parsePricingLayer(body []byte) (map[string]*LiteLLMMode
 			skipped++
 			continue
 		}
-
 		// 覆盖文件已经合入。独立价格（包括显式 0、单项价和图片价）不得从别名补齐。
 		hasTokenPrice := entry.InputCostPerToken != nil || entry.OutputCostPerToken != nil ||
 			entry.InputCostPerTokenPriority != nil || entry.OutputCostPerTokenPriority != nil ||
@@ -1120,6 +1119,9 @@ func (s *PricingService) parsePricingLayer(body []byte) (map[string]*LiteLLMMode
 
 		result[modelName] = pricing
 	}
+
+	// Resolve only explicit catalog links. Reject a broken update rather than
+	// allowing a dangling alias to pick up an unrelated family price.
 
 	if skipped > 0 {
 		logger.LegacyPrintf("service.pricing", "[Pricing] Skipped %d invalid entries", skipped)
@@ -1661,7 +1663,6 @@ func (s *PricingService) GetModelPricing(modelName string) *LiteLLMModelPricing 
 // lookupIdentifiedModelPricingLocked 只做"确定性识别"的三步查找：精确键、已知拼写
 // 变体、去掉日期/版本后缀后的同名条目。它刻意不包含按系列回退的逻辑。
 // 调用方必须持有 s.mu 读锁。
-// 调用方必须持有 s.mu 读锁。
 func (s *PricingService) lookupIdentifiedModelPricingLocked(lookupCandidates []string) *LiteLLMModelPricing {
 	if len(lookupCandidates) == 0 {
 		return nil
@@ -1677,6 +1678,11 @@ func (s *PricingService) lookupIdentifiedModelPricingLocked(lookupCandidates []s
 		}
 	}
 
+	for _, key := range deepSeekPriceKeys(lookupCandidates[0]) {
+		if price := s.pricingData[key]; price != nil {
+			return price
+		}
+	}
 	// 2. 处理常见的模型名称变体
 	// claude-opus-4-5-20251101 -> claude-opus-4.5-20251101
 	for _, candidate := range lookupCandidates {

@@ -31,13 +31,6 @@
     font-family: var(--font-ui);
     font-feature-settings: 'cv05' 1;
     line-height: 1.65;
-    /* 纸的质感：极淡的暖色渐层，让大面积留白不显平，也不读作装饰渐变 */
-    background-image: radial-gradient(
-      120% 90% at 50% -10%,
-      rgb(var(--surface) / 0.9) 0%,
-      rgb(var(--paper) / 0) 62%
-    );
-    background-attachment: fixed;
   }
 
   /* 痕量线：所有分隔的默认值 */
@@ -47,12 +40,10 @@
     border-color: rgb(var(--rule));
   }
 
-  /* 标题用编辑体衬线：这是整个界面气质的来源。
-   * 衬线在小字号会糊，所以只在 h1/h2 切到它。 */
   h1,
   h2 {
     font-family: var(--font-display);
-    font-weight: 500;
+    font-weight: 600;
     letter-spacing: var(--track-display);
     line-height: 1.15;
     color: rgb(var(--ink));
@@ -270,6 +261,17 @@
   }
 
   /* ============ 图签（页面顶部） ============ */
+  .gateway-dashboard h1 {
+    @apply text-xl font-semibold;
+  }
+  .gateway-dashboard :is(.panel, .card) {
+    box-shadow: none;
+  }
+  .gateway-dashboard .stat-value {
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+
   .title-block {
     @apply mb-5 flex flex-wrap items-end justify-between gap-x-6 gap-y-2 border-b border-rule pb-3;
   }

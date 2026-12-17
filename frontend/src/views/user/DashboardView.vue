@@ -16,24 +16,22 @@
         <UserDashboardStats
           :stats="stats"
           :balance="user?.balance || 0"
+          :frozen-balance="user?.frozen_balance"
           :is-simple="authStore.isSimpleMode"
           :platform-quotas="platformQuotas"
         />
-        <div v-if="chartsFailed" role="alert" class="panel flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
-          {{ t('portal.chartsFailed') }}
-          <button type="button" class="btn btn-secondary" @click="loadCharts">{{ t('common.refresh') }}</button>
-        </div>
         <UserDashboardCharts
           class="portal-usage-charts"
           v-model:start-date="startDate"
           v-model:end-date="endDate"
           v-model:granularity="granularity"
           :loading="loadingCharts"
+          :refreshing="loadingUsage"
+          :failed="chartsFailed"
           :trend="trendData"
           :models="modelStats"
-          @date-range-change="loadRange"
-          @granularity-change="loadCharts"
-          @refresh="refreshAll"
+          :groups="groupStats"
+          @refresh="loadRange"
         />
         <div v-if="recentFailed" role="alert" class="panel flex flex-wrap items-center justify-between gap-3 p-4 text-sm">
           {{ t('portal.recentFailed') }}
@@ -50,7 +48,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
 import { usageAPI, type UserDashboardStats as UserStatsType } from '@/api/usage'
@@ -59,7 +57,7 @@ import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import UserDashboardStats from '@/components/user/dashboard/UserDashboardStats.vue'
 import UserDashboardCharts from '@/components/user/dashboard/UserDashboardCharts.vue'
 import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue'
-import type { UsageLog, TrendDataPoint, ModelStat, PlatformQuotaItem } from '@/types'
+import type { UsageLog, TrendDataPoint, ModelStat, GroupStat, PlatformQuotaItem } from '@/types'
 import { getMyPlatformQuotas } from '@/api/user'
 import { formatDateLocalInput } from '@/utils/format'
 
@@ -75,6 +73,7 @@ const recentFailed = ref(false)
 const quotaFailed = ref(false)
 const trendData = ref<TrendDataPoint[]>([])
 const modelStats = ref<ModelStat[]>([])
+const groupStats = ref<GroupStat[]>([])
 const recentUsage = ref<UsageLog[]>([])
 const platformQuotas = ref<PlatformQuotaItem[] | null>(null)
 
@@ -103,18 +102,17 @@ async function loadCharts() {
   chartsFailed.value = false
   const range = { start_date: startDate.value, end_date: endDate.value }
   try {
-    const [trend, models] = await Promise.all([
-      usageAPI.getDashboardTrend({ ...range, granularity: granularity.value }),
-      usageAPI.getDashboardModels(range)
-    ])
+    const snapshot = await usageAPI.getDashboardSnapshotV2({ ...range, granularity: granularity.value, include_group_stats: true })
     if (request !== chartRequest) return
-    trendData.value = trend.trend ?? []
-    modelStats.value = models.models ?? []
+    trendData.value = snapshot.trend ?? []
+    modelStats.value = snapshot.models ?? []
+    groupStats.value = snapshot.groups ?? []
   } catch {
     if (request !== chartRequest) return
     chartsFailed.value = true
     trendData.value = []
     modelStats.value = []
+    groupStats.value = []
   } finally {
     if (request === chartRequest) loadingCharts.value = false
   }
@@ -125,8 +123,8 @@ async function loadRecent() {
   loadingUsage.value = true
   recentFailed.value = false
   try {
-    const res = await usageAPI.getByDateRange(startDate.value, endDate.value)
-    if (request === recentRequest) recentUsage.value = res.items.slice(0, 5)
+    const res = await usageAPI.query({ start_date: startDate.value, end_date: endDate.value, page: 1, page_size: 5 })
+    if (request === recentRequest) recentUsage.value = res.items
   } catch {
     if (request === recentRequest) recentFailed.value = true
   } finally {
@@ -157,6 +155,10 @@ function refreshAll() {
   void loadPlatformQuotas()
 }
 
+watch([startDate, endDate, granularity], ([start, end], [oldStart, oldEnd]) => {
+  void loadCharts()
+  if (start !== oldStart || end !== oldEnd) void loadRecent()
+})
 onMounted(refreshAll)
 </script>
 

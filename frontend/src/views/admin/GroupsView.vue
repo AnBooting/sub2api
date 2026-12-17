@@ -517,7 +517,23 @@
         id="create-group-form"
         @submit.prevent="handleCreateGroup"
         class="space-y-5"
+        @invalid.capture="groupTab = 'general'"
       >
+        <div class="flex gap-2 border-b border-gray-200 pb-2 dark:border-dark-600">
+          <button v-for="tab in (['general', 'actions'] as const)" :key="tab" type="button"
+            :aria-pressed="groupTab === tab" :class="['btn btn-sm', groupTab === tab ? 'btn-primary' : 'btn-secondary']"
+            @click="groupTab = tab">
+            {{ t(tab === 'general' ? 'admin.groups.generalSettings' : 'common.actions') }}
+          </button>
+        </div>
+        <div v-show="groupTab === 'actions'" class="flex items-center justify-between gap-4">
+          <div>
+            <div class="text-sm font-medium text-ink">{{ t('admin.groups.blockProbes') }}</div>
+            <p class="input-hint">{{ t('admin.groups.blockProbesHint') }}</p>
+          </div>
+          <Toggle v-model="createForm.block_probes" :aria-label="t('admin.groups.blockProbes')" />
+        </div>
+        <div v-show="groupTab === 'general'" class="space-y-5">
         <div>
           <GroupI18nField
             v-model="createForm.name"
@@ -2196,6 +2212,7 @@
           </button>
         </div>
         </template>
+        </div>
       </form>
 
       <template #footer>
@@ -2252,7 +2269,23 @@
         id="edit-group-form"
         @submit.prevent="handleUpdateGroup"
         class="space-y-5"
+        @invalid.capture="groupTab = 'general'"
       >
+        <div class="flex gap-2 border-b border-gray-200 pb-2 dark:border-dark-600">
+          <button v-for="tab in (['general', 'actions'] as const)" :key="tab" type="button"
+            :aria-pressed="groupTab === tab" :class="['btn btn-sm', groupTab === tab ? 'btn-primary' : 'btn-secondary']"
+            @click="groupTab = tab">
+            {{ t(tab === 'general' ? 'admin.groups.generalSettings' : 'common.actions') }}
+          </button>
+        </div>
+        <div v-show="groupTab === 'actions'" class="flex items-center justify-between gap-4">
+          <div>
+            <div class="text-sm font-medium text-ink">{{ t('admin.groups.blockProbes') }}</div>
+            <p class="input-hint">{{ t('admin.groups.blockProbesHint') }}</p>
+          </div>
+          <Toggle v-model="editForm.block_probes" :aria-label="t('admin.groups.blockProbes')" />
+        </div>
+        <div v-show="groupTab === 'general'" class="space-y-5">
         <div>
           <GroupI18nField
             v-model="editForm.name"
@@ -3964,6 +3997,7 @@
           </button>
         </div>
         </template>
+        </div>
       </form>
 
       <template #footer>
@@ -5276,6 +5310,7 @@ const createForm = reactive({
   profit_control_enabled: false,
   profit_min_margin_percent: 0,
   profit_safety_buffer_percent: 0,
+  block_probes: false,
   // Claude Code 客户端限制（仅 anthropic 平台使用）
   claude_code_only: false,
   fallback_group_id: null as number | null,
@@ -5650,6 +5685,7 @@ const editForm = reactive({
   profit_control_enabled: false,
   profit_min_margin_percent: 0,
   profit_safety_buffer_percent: 0,
+  block_probes: false,
   // Claude Code 客户端限制（仅 anthropic 平台使用）
   claude_code_only: false,
   fallback_group_id: null as number | null,
@@ -6078,7 +6114,10 @@ const handleSort = (key: string, order: 'asc' | 'desc') => {
   loadGroups();
 };
 
+const groupTab = ref<"general" | "actions">("general");
+
 const openCreateModal = () => {
+  groupTab.value = "general";
   showCreateModal.value = true;
   loadModelAllowlistCandidates("create", 0, createForm.platform);
 };
@@ -6134,6 +6173,7 @@ const closeCreateModal = () => {
   createForm.profit_control_enabled = false;
   createForm.profit_min_margin_percent = 0;
   createForm.profit_safety_buffer_percent = 0;
+  createForm.block_probes = false;
   createForm.claude_code_only = false;
   createForm.fallback_group_id = null;
   createForm.fallback_group_id_on_invalid_request = null;
@@ -6452,6 +6492,7 @@ const handleEdit = async (group: AdminGroupWithPricingState) => {
   editForm.profit_safety_buffer_percent = decimalToPercent(
     group.profit_safety_buffer ?? 0,
   );
+  editForm.block_probes = group.block_probes ?? false;
   editForm.claude_code_only = group.claude_code_only || false;
   editForm.fallback_group_id = group.fallback_group_id;
   editForm.fallback_group_id_on_invalid_request =
@@ -6520,6 +6561,7 @@ const handleEdit = async (group: AdminGroupWithPricingState) => {
     group.model_routing,
   );
   loadModelAllowlistCandidates("edit", group.id, group.platform);
+  groupTab.value = "general";
   showEditModal.value = true;
 };
 

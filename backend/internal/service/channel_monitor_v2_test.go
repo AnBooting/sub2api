@@ -524,7 +524,7 @@ func TestSnapshotPublicExposesOnlyRefreshIntervalConfig(t *testing.T) {
 				IgnoredErrorCategories: []string{"timeout"},
 				UpdatedBy:              &updatedBy,
 			},
-			Metrics: ChannelMonitorV2Metric{RequestCount: 100, ErrorRate: 0.1, SuccessRate: 0.9, RPM: 5},
+			Metrics: ChannelMonitorV2Metric{RequestCount: 100, HasSamples: true, ErrorRate: 0.1, SuccessRate: 0.9, RPM: 5},
 		},
 	}
 	repo.snap.Health = ChannelMonitorV2HealthFor(repo.snap.Metrics)
@@ -535,24 +535,27 @@ func TestSnapshotPublicExposesOnlyRefreshIntervalConfig(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 300, snap.Config.RefreshIntervalSeconds)
 	require.Zero(t, snap.Metrics.RequestCount)
+	require.True(t, snap.Metrics.HasSamples)
 	require.Equal(t, wantHealth, snap.Health)
 	require.InDelta(t, 0.1, snap.Metrics.ErrorRate, 0.0001)
 	require.Zero(t, snap.Metrics.RPM)
 }
 
 func TestRedactChannelMonitorV2MetricKeepsRates(t *testing.T) {
+	speed := 30.0
 	p50 := int64(100)
 	m := ChannelMonitorV2Metric{
-		SuccessRequests: 90, ErrorRequests: 10, RequestCount: 100,
+		SuccessRequests: 90, ErrorRequests: 10, RequestCount: 100, HasSamples: true,
 		InputTokens: 1, OutputTokens: 2, CacheCreationTokens: 3, CacheReadTokens: 4,
 		TokenCount: 10, RPM: 12, TPM: 34, ErrorRate: 0.1, SuccessRate: 0.9,
-		CacheRate: 0.5, CacheRateNumerator: 4, CacheRateDenominator: 8,
+		CacheRate: 0.5, CacheRateNumerator: 4, CacheRateDenominator: 8, CacheRateAvailable: true, OutputTPS: &speed,
 		TTFT: ChannelMonitorV2Latency{SampleCount: 50, P50Ms: &p50},
 	}
 	upstream := int64(3)
 	m.UpstreamAffectedRequests = &upstream
 	redactChannelMonitorV2Metric(&m, false)
 	require.Zero(t, m.RequestCount)
+	require.True(t, m.HasSamples)
 	require.Zero(t, m.ErrorRequests)
 	require.Zero(t, m.TokenCount)
 	require.Zero(t, m.CacheRateNumerator)
@@ -567,6 +570,8 @@ func TestRedactChannelMonitorV2MetricKeepsRates(t *testing.T) {
 	redactChannelMonitorV2Metric(&m, true)
 	require.Zero(t, m.RPM)
 	require.Zero(t, m.TPM)
+	require.True(t, m.CacheRateAvailable)
+	require.Equal(t, 30.0, *m.OutputTPS)
 	require.InDelta(t, 0.1, m.ErrorRate, 0.0001)
 }
 

@@ -2,7 +2,7 @@ package service
 
 // 分组利润控制离线预演：使用生产只读导出的分组配置、账号倍率、探测状态、
 // 用户覆盖倍率与主力模型清单，复用线上 U/D/epsilon 语义推演准入。
-// 探测状态仅用于解释账号倍率来源是否健康，不影响准入结论。
+// 已开启同步的账号按预演时刻计算有效采购倍率。
 
 import (
 	"math"
@@ -175,7 +175,7 @@ func previewAccountProfitAdmission(
 		!math.IsInf(*account.RateMultiplier, 0) &&
 		*account.RateMultiplier >= 0
 	if validRate {
-		rate := *account.RateMultiplier
+		rate := account.purchaseRateAt(string(BillingModeToken), evalAt)
 		verdict.AccountRate = &rate
 	}
 	switch {
@@ -183,11 +183,11 @@ func previewAccountProfitAdmission(
 		verdict.Class = ProfitPreviewClassAdmitted
 	case !validRate:
 		verdict.Class = ProfitPreviewClassRejectedInvalidRate
-	case profitControlOverThreshold(*account.RateMultiplier, thresholdDefault):
+	case profitControlOverThreshold(*verdict.AccountRate, thresholdDefault):
 		verdict.Class = ProfitPreviewClassRejectedThreshold
 	default:
 		verdict.Class = ProfitPreviewClassAdmitted
-		verdict.RejectedUnderMinD = profitControlOverThreshold(*account.RateMultiplier, thresholdMinD)
+		verdict.RejectedUnderMinD = profitControlOverThreshold(*verdict.AccountRate, thresholdMinD)
 	}
 	return verdict
 }

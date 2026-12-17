@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"runtime/debug"
 	"strconv"
@@ -494,6 +495,11 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	// become retryable upstream errors.
 	if !utf8.Valid(body) {
 		h.errorResponse(c, http.StatusBadRequest, "invalid_request_error", "Request body must be valid UTF-8 JSON. Send UTF-8 encoded bytes.")
+		return
+	}
+
+	apiKey, probeBlocked := applyUsageProbePolicy(c, apiKey, body)
+	if probeBlocked {
 		return
 	}
 
@@ -1291,6 +1297,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				sentDifferentAccount = true
 			}
 		}
+		if err == nil && result != nil {
+			h.cacheCyberTurn(c, apiKey, sessionHashBody, result.ResponseID)
+		}
 		if h.handleForwardRequestBodyMemoryOverload(c, err, streamStarted) {
 			return
 		}
@@ -1751,6 +1760,11 @@ func (h *OpenAIGatewayHandler) Messages(c *gin.Context) {
 	}
 	if len(body) == 0 {
 		h.anthropicErrorResponse(c, http.StatusBadRequest, "invalid_request_error", "Request body is empty")
+		return
+	}
+
+	apiKey, probeBlocked := applyUsageProbePolicy(c, apiKey, body)
+	if probeBlocked {
 		return
 	}
 
@@ -3662,6 +3676,15 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "invalid JSON payload")
 		return
 	}
+	firstTurnProbe := service.IsUsageProbe(firstMessage)
+	if firstTurnProbe {
+		c.Set("is_probe", true)
+		if apiKey.Group != nil && apiKey.Group.BlockProbes {
+			service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalPolicyDenied)
+			closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, probeBlockedMessage)
+			return
+		}
+	}
 	reqModel := strings.TrimSpace(gjson.GetBytes(firstMessage, "model").String())
 	if reqModel == "" {
 		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, "model is required in first response.create payload")
@@ -3785,18 +3808,19 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 	}
 	cyberBlockedThisConn := false
 	cyberBlockPendingAfterFailover := false
-	var cyberTurnBodiesMu sync.Mutex
+	var turnBodiesMu sync.Mutex
+	probeTurns := map[int]bool{1: firstTurnProbe}
 	cyberTurnBodies := map[int][]byte{1: append([]byte(nil), firstMessage...)}
 	setCyberTurnBody := func(turn int, payload []byte) {
-		cyberTurnBodiesMu.Lock()
+		turnBodiesMu.Lock()
 		cyberTurnBodies[turn] = append([]byte(nil), payload...)
-		cyberTurnBodiesMu.Unlock()
+		turnBodiesMu.Unlock()
 	}
 	takeCyberTurnBody := func(turn int) []byte {
-		cyberTurnBodiesMu.Lock()
+		turnBodiesMu.Lock()
 		body := cyberTurnBodies[turn]
 		delete(cyberTurnBodies, turn)
-		cyberTurnBodiesMu.Unlock()
+		turnBodiesMu.Unlock()
 		return body
 	}
 
@@ -4524,6 +4548,16 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 			ReasoningEffortMappings:     reasoningEffortMappings,
 			TurnStarted:                 recordTurnStart,
 			BeforeRequest: func(turn int, payload []byte, originalModel string) error {
+				if h.apiKeyService != nil && h.apiKeyService.Cyber != nil {
+					seconds, cache, err := h.apiKeyService.Cyber.Admission(ctx, apiKey.ID)
+					if err != nil {
+						return service.NewOpenAIWSClientCloseError(coderws.StatusTryAgainLater, "key admission unavailable", err)
+					}
+					if seconds > 0 {
+						return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, fmt.Sprintf("cyber_policy_cooldown: retry after %d seconds", seconds), nil)
+					}
+					c.Set(service.CyberCacheKey, cache)
+				}
 				if err := service.CheckArtexWSRequest(h.cfg, payload); err != nil {
 					return err
 				}
@@ -4536,6 +4570,19 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				}
 				c.Set(securityAuditWSTurnContextKey, turn)
 				service.BeginOpsStreamTurn(c, turn)
+				// The initial frame is checked before scheduling; subsequent frames
+				// need the same policy before they reach an upstream connection.
+				turnBodiesMu.Lock()
+				if service.IsUsageProbe(payload) {
+					probeTurns[turn] = true
+				}
+				isProbe := probeTurns[turn]
+				turnBodiesMu.Unlock()
+				c.Set("is_probe", isProbe)
+				if isProbe && apiKey.Group != nil && apiKey.Group.BlockProbes {
+					service.MarkOpsClientBusinessLimited(c, service.OpsClientBusinessLimitedReasonLocalPolicyDenied)
+					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, probeBlockedMessage, nil)
+				}
 				setCyberTurnBody(turn, payload)
 				// 连接级 cyber session gate 也在 BeforeRequest 先执行，使 native 与
 				// passthrough ingress 都能在 BeforeTurn 及上游写入前无副作用地拒绝。
@@ -4778,6 +4825,12 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 				observeSent(service.RequestAttemptBudgetFromContext(attemptCtx), account.ID)
 				turnStart := getTurnStart(turn)
 				cyberBlockBody := takeCyberTurnBody(turn)
+				turnBodiesMu.Lock()
+				isProbe := probeTurns[turn]
+				if turnErr == nil {
+					delete(probeTurns, turn)
+				}
+				turnBodiesMu.Unlock()
 				// 每次 attempt 都清 cyber mark；failover 链结束前保留 recorded guard，
 				// 避免同一逻辑 turn 换号后重复落风控。CyberBlocked 必须在 submit 前
 				// 同步预捕获（task 闭包由 worker 池异步执行，届时 mark 已清除）。
@@ -4811,12 +4864,15 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 					turnRecordPricingAt = turnStart
 				}
 				turnRecordCtx := turnExecution.ctx
+				if turnErr == nil && result != nil {
+					h.cacheCyberTurn(c, apiKey, cyberBlockBody, result.RequestID)
+				}
 				cyberMarked := service.GetOpsCyberPolicy(c) != nil
 				h.recordCyberPolicyIfMarked(c, apiKey, account, subscription, turnRequestedModel, turnErr != nil, cyberBlockBody, turnUsageFields, requestPayloadHash, cyberUsagePricing{ctx: turnRecordCtx, at: turnRecordPricingAt})
 				cyberBlockedThisConn, cyberBlockPendingAfterFailover = advanceOpenAIWSCyberBlockState(
 					cyberBlockedThisConn,
 					cyberBlockPendingAfterFailover,
-					cyberMarked && !h.cyberPolicyLogOnly(c, apiKey),
+					cyberMarked && !c.GetBool("cyber_turn_log_only"),
 					turnErr,
 				)
 				if turnErr != nil {
@@ -4881,6 +4937,11 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 					sentMu.Lock()
 					delete(sentByBudget, budget)
 					sentMu.Unlock()
+				}
+				if isProbe {
+					marked := *input.APIKey
+					marked.IsProbe = true
+					input.APIKey = &marked
 				}
 				input.InboundEndpoint = inboundEndpoint
 				input.UpstreamEndpoint = upstreamEndpoint
@@ -6313,6 +6374,25 @@ func (h *OpenAIGatewayHandler) recordCyberPolicyIfMarked(c *gin.Context, apiKey 
 		CreatedAt:       time.Now(),
 	}
 	cyberLogOnly := h.cyberPolicyLogOnly(c, apiKey)
+	centerNotified := false
+	if apiKeySvc != nil && apiKeySvc.Cyber != nil && apiKey != nil {
+		ctx, cancel := context.WithTimeout(context.WithoutCancel(requestCtx), 5*time.Second)
+		meta := service.CyberMetadata{
+			Request: requestID, Session: sessionID, Model: model, Endpoint: inboundEndpoint,
+			Channel: channelFields.ChannelID, Group: groupID, Account: accountID,
+			HTTPStatus: mark.UpstreamStatus, Upstream: gjson.Get(mark.Body, "request_id").String(),
+		}
+		receipt, err := apiKeySvc.Cyber.Record(ctx, uuid.NewString(), apiKey, cyberLogOnly, meta, cyberBlockBody, mark.Message)
+		cancel()
+		cyberLogOnly = cyberLogOnly || receipt.Exemption != ""
+		if err != nil {
+			slog.Error("cyber event persistence failed", "key_id", apiKeyID, "error", err)
+		} else if receipt.Until != nil {
+			centerNotified = true
+			apiKeySvc.Cyber.Notify(userEmail, fmt.Sprintf("CY-%d · 触发安全策略，该 API Key 暂停至 %s", receipt.ID, receipt.Until.UTC().Format(time.RFC3339)))
+		}
+	}
+	c.Set("cyber_turn_log_only", cyberLogOnly)
 	if gwSvc != nil && apiKey != nil && !cyberLogOnly {
 		block := buildCyberSessionBlock(apiKey.ID, c, cyberBlockBody)
 		if len(block.Keys) > 0 {
@@ -6328,6 +6408,7 @@ func (h *OpenAIGatewayHandler) recordCyberPolicyIfMarked(c *gin.Context, apiKey 
 		if cmSvc != nil {
 			cmSvc.RecordCyberPolicyEvent(ctx, service.CyberPolicyRecordInput{
 				LogOnly:         cyberLogOnly,
+				CenterNotified:  centerNotified,
 				RequestID:       requestID,
 				UserID:          userID,
 				UserEmail:       userEmail,
@@ -6407,4 +6488,12 @@ func summarizeWSCloseErrorForLog(err error) (string, string) {
 		}
 	}
 	return closeStatus, closeReason
+}
+
+func (h *OpenAIGatewayHandler) cacheCyberTurn(c *gin.Context, k *service.APIKey, body []byte, id string) {
+	if h.apiKeyService != nil && h.apiKeyService.Cyber != nil && service.GetOpsCyberPolicy(c) == nil {
+		if err := h.apiKeyService.Cyber.CacheTurn(c, k, body, id); err != nil {
+			slog.Error("cyber turn cache failed", "error", err)
+		}
+	}
 }

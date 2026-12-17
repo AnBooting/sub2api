@@ -124,11 +124,17 @@
                 v-model:end-date="endDate"
                 @change="onDateRangeChange"
               />
-              <button @click="loadDashboardStats" :disabled="chartsLoading" class="btn btn-secondary btn-sm">
-                {{ t('common.refresh') }}
-              </button>
-              <div class="w-28">
-                <Select v-model="granularity" :options="granularityOptions" @change="loadChartData" />
+              <div class="flex gap-2">
+                <Select
+                  v-model="granularity"
+                  class="w-28"
+                  :aria-label="t('admin.dashboard.granularity')"
+                  :options="granularityOptions"
+                  @change="loadChartData"
+                />
+                <button @click="loadDashboardStats" :disabled="chartsLoading" class="btn btn-secondary">
+                  {{ t('common.refresh') }}
+                </button>
               </div>
             </div>
           </div>
@@ -137,7 +143,7 @@
             class="px-4 py-3 text-sm text-warning-700 dark:text-warning-300">
             {{ t('admin.dashboard.chartsUnavailable') }}
           </div>
-          <div v-else class="grid grid-cols-1 gap-4 border-t border-rule p-4 sm:p-5 lg:grid-cols-2">
+          <div v-else class="grid grid-cols-1 gap-4 border-t border-rule p-4 sm:p-5 xl:grid-cols-2">
             <ModelDistributionChart
               :model-stats="modelStats"
               :enable-ranking-view="true"
@@ -520,7 +526,7 @@ const loadDashboardSnapshot = async (includeStats: boolean) => {
   } catch (error) {
     if (currentSeq !== chartLoadSeq) return
     chartsUnavailable.value = true
-    appStore.showError(t('admin.dashboard.failedToLoad'))
+    if (stats.value) appStore.showError(t('admin.dashboard.failedToLoad'))
     console.error('Error loading dashboard snapshot:', error)
   } finally {
     if (currentSeq === chartLoadSeq) {

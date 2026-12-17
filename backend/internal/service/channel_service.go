@@ -462,12 +462,14 @@ func (c *channelCache) matchWildcardMapping(groupID int64, platform, modelLower 
 
 // lookupPricingAcrossPlatforms 在分组平台内查找模型定价。
 // 各平台严格独立，只在本平台内查找（先精确匹配，再通配符）。
-func lookupPricingAcrossPlatforms(cache *channelCache, groupID int64, groupPlatform, modelLower string) *ChannelModelPricing {
+func lookupPricingAcrossPlatforms(cache *channelCache, groupID int64, groupPlatform, modelLower string, priceAliases ...string) *ChannelModelPricing {
 	modelLower = normalizeChannelPricingModelName(modelLower)
-	for _, p := range matchingPlatforms(groupPlatform) {
-		key := channelModelKey{groupID: groupID, platform: p, model: modelLower}
-		if pricing, ok := cache.pricingByGroupModel[key]; ok {
-			return pricing
+	for _, name := range append([]string{modelLower}, priceAliases...) {
+		for _, p := range matchingPlatforms(groupPlatform) {
+			key := channelModelKey{groupID: groupID, platform: p, model: name}
+			if pricing, ok := cache.pricingByGroupModel[key]; ok {
+				return pricing
+			}
 		}
 	}
 	// 精确查找全部失败，依次尝试通配符匹配
@@ -580,7 +582,8 @@ func (s *ChannelService) GetChannelModelPricing(ctx context.Context, groupID int
 	}
 
 	modelLower := strings.ToLower(model)
-	pricing := lookupPricingAcrossPlatforms(lk.cache, groupID, lk.platform, modelLower)
+	// Price inheritance must not extend a channel allowlist or change request routing.
+	pricing := lookupPricingAcrossPlatforms(lk.cache, groupID, lk.platform, modelLower, deepSeekPriceKeys(modelLower)...)
 	if pricing == nil {
 		return nil
 	}

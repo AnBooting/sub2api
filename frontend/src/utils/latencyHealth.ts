@@ -59,10 +59,12 @@ export const LATENCY_BAR_CLASSES: Record<LatencySeverity, string> = {
 // 两张表已无消费者，随渐变一起删除。
 
 // 与运维 Token 请求统计一致：使用完整耗时，输出可能包含推理 Token。
-export const formatUsageOutputRate = (row: Pick<UsageLog,
+type UsageRateRow = Pick<UsageLog,
   'output_tokens' | 'duration_ms' | 'image_count' | 'image_output_tokens' | 'billing_mode' | 'request_type'
->): string => {
-  const { output_tokens: outputTokens, duration_ms: durationMs } = row
+>
+
+export const formatUsageOutputRate = (row: UsageRateRow, durationMs = row.duration_ms): string => {
+  const outputTokens = row.output_tokens
   if (row.image_count > 0 || row.image_output_tokens > 0 || row.billing_mode === 'image'
     || (row.request_type && !['sync', 'stream', 'ws_v2', 'cyber'].includes(row.request_type))
     || !Number.isFinite(outputTokens) || outputTokens <= 0
@@ -70,4 +72,21 @@ export const formatUsageOutputRate = (row: Pick<UsageLog,
     return '—'
   }
   return `${(outputTokens * 1000 / durationMs).toFixed(1)} tok/s`
+}
+
+export const formatDeliveryRate = (row: UsageRateRow & Pick<UsageLog, 'first_token_ms'>): string => {
+  if (row.first_token_ms == null || row.first_token_ms < 0 || row.duration_ms == null) return '—'
+  return formatUsageOutputRate(row, row.duration_ms - row.first_token_ms)
+}
+
+type CacheRow = Pick<UsageLog, 'input_tokens' | 'cache_read_tokens' | 'cache_creation_tokens'>
+
+export const cacheHitPercent = (row: CacheRow): number | undefined => {
+  const cache = row.cache_read_tokens + row.cache_creation_tokens
+  return cache > 0 ? row.cache_read_tokens * 100 / (row.input_tokens + cache) : undefined
+}
+
+export const formatCacheHitRate = (row: CacheRow): string => {
+  const rate = cacheHitPercent(row)
+  return rate == null ? '—' : `${rate.toFixed(1)}%`
 }

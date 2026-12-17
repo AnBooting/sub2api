@@ -38,7 +38,7 @@ func newPlazaService(channels []Channel, groups []Group, pricing *PricingService
 	repo := &mockChannelRepository{
 		listAllFn: func(ctx context.Context) ([]Channel, error) { return channels, nil },
 	}
-	return NewModelPlazaService(repo, &stubGroupRepoForAvailable{activeGroups: groups}, pricing, nil, nil)
+	return NewModelPlazaService(repo, &stubGroupRepoForAvailable{activeGroups: groups}, pricing, nil, nil, nil)
 }
 
 func plazaPricedChannel(id int64, name string, groupIDs []int64, platform string, models ...string) Channel {
@@ -425,7 +425,7 @@ func TestListPlazaGroups_RepoErrorsPropagate(t *testing.T) {
 	repo := &mockChannelRepository{
 		listAllFn: func(ctx context.Context) ([]Channel, error) { return nil, sentinel },
 	}
-	svc := NewModelPlazaService(repo, &stubGroupRepoForAvailable{}, nil, nil, nil)
+	svc := NewModelPlazaService(repo, &stubGroupRepoForAvailable{}, nil, nil, nil, nil)
 	out, err := svc.ListGroups(context.Background())
 	require.Nil(t, out)
 	require.ErrorIs(t, err, sentinel)
@@ -433,7 +433,7 @@ func TestListPlazaGroups_RepoErrorsPropagate(t *testing.T) {
 	svc2 := NewModelPlazaService(
 		&mockChannelRepository{listAllFn: func(ctx context.Context) ([]Channel, error) { return nil, nil }},
 		&stubGroupRepoForAvailable{listActiveErr: sentinel},
-		nil, nil, nil,
+		nil, nil, nil, nil,
 	)
 	out2, err2 := svc2.ListGroups(context.Background())
 	require.Nil(t, out2)
@@ -456,7 +456,7 @@ func newPlazaServiceWithBillingAt(channels []Channel, groups []Group, groupPlatf
 	}
 	cs := NewChannelService(repo, nil, nil, nil, nil)
 	bs := NewBillingService(&config.Config{}, catalog)
-	svc := NewModelPlazaService(repo, &stubGroupRepoForAvailable{activeGroups: groups}, catalog, bs, NewModelPricingResolver(cs, bs))
+	svc := NewModelPlazaService(repo, &stubGroupRepoForAvailable{activeGroups: groups}, catalog, bs, NewModelPricingResolver(cs, bs), nil)
 	svc.pricingAt = func() time.Time { return at }
 	return svc
 }
@@ -633,4 +633,130 @@ func TestListGroups_TimePricingDeepseekManualPriceRemainsOperatorDefined(t *test
 	require.NotNil(t, m.Pricing)
 	require.InDelta(t, 0.28e-6, *m.Pricing.InputPrice, 1e-15, "手工标准价不叠加官方峰谷倍率")
 	require.InDelta(t, 0.42e-6, *m.Pricing.OutputPrice, 1e-15)
+}
+
+type plazaAccounts struct {
+	AccountRepository
+	accounts []Account
+}
+
+func (r plazaAccounts) ListSchedulable(context.Context) ([]Account, error) { return r.accounts, nil }
+
+func TestPlazaWithoutChannelsUsesPublicAccountKeysAndGroupPrice(t *testing.T) {
+	amount := 0.085
+	g := Group{ID: 13, Platform: PlatformGemini, AllowImageGeneration: true, ImagePrice1K: &amount, ImagePrice2K: &amount, ImagePrice4K: &amount, ModelAllowlist: GroupModelAllowlist{Enabled: true, Models: []string{"nano-banana-pro", "text-unpriced"}}}
+	catalog := newStubPricingServiceFromMap(map[string]*LiteLLMModelPricing{"reference-only": {InputCostPerToken: 0.000001, OutputCostPerToken: 0.000003}})
+	s := newPlazaServiceWithBilling(nil, []Group{g}, nil, catalog)
+	a := Account{Platform: PlatformGemini, GroupIDs: []int64{13}, Credentials: map[string]any{"model_mapping": map[string]any{"nano-banana-pro": "private-upstream", "nano-banana-3": "hidden", "text-unpriced": "private", "*": "internal"}}}
+	s.accountRepo = plazaAccounts{accounts: []Account{a, a}}
+	groups, err := s.ListGroups(context.Background())
+	require.NoError(t, err)
+	require.Len(t, groups, 1)
+	require.Len(t, groups[0].Models, 1)
+	m := groups[0].Models[0]
+	require.Equal(t, "nano-banana-pro", m.Name)
+	require.False(t, m.ReferenceOnly)
+	require.Equal(t, BillingModeImage, m.Pricing.BillingMode)
+	require.Len(t, m.Pricing.Intervals, 3)
+	for _, tier := range m.Pricing.Intervals {
+		require.Equal(t, amount, *tier.PerRequestPrice)
+	}
+	refs := s.ReferenceModels(groups)
+	require.Len(t, refs, 1)
+	require.Equal(t, "reference-only", refs[0].Name)
+}
+func TestPlazaDeepSeekSameVersionAndExactPrice(t *testing.T) {
+	base := &NativeCNYCard{Provider: "deepseek"}
+	exact := &NativeCNYCard{Provider: "snapshot"}
+	catalog := &PricingService{nativeCNYCards: map[string]*NativeCNYCard{"deepseekv41flash": base, "deepseekv41flash1017": exact}}
+	for _, name := range []string{"DeepSeek-4.1-flash-1214", "deepseek-v4-1-flash-1214", "vendor/deepseek-v4.1-flash-20261214"} {
+		c, _ := catalog.nativeCardForModel(name)
+		require.Same(t, base, c)
+	}
+	c, _ := catalog.nativeCardForModel("DeepSeek-4.1-flash-1017")
+	require.Same(t, exact, c)
+	for _, name := range []string{"deepseek-v4.1-flash-1399", "deepseek-v4.1-pro-1214", "deepseek-v4.1-flash-vision", "deepseek-v4.2-flash-1214"} {
+		c, _ := catalog.nativeCardForModel(name)
+		require.Nil(t, c)
+	}
+}
+func TestPlazaChannelSnapshotPriority(t *testing.T) {
+	const snapshot = "DeepSeek-4.1-flash-1214"
+	channel := plazaPricedChannel(1, "shared", []int64{10}, PlatformOpenAI, "deepseek-*")
+	channel.ModelPricing = append(channel.ModelPricing,
+		ChannelModelPricing{Platform: PlatformOpenAI, Models: []string{"deepseek-v4.1-flash"}, InputPrice: testPtrFloat64(2e-6)},
+		ChannelModelPricing{Platform: PlatformOpenAI, Models: []string{"deepseek-v4-1-flash-1214"}, InputPrice: testPtrFloat64(1e-6)})
+	s := newPlazaServiceWithBilling([]Channel{channel}, nil, map[int64]string{10: PlatformOpenAI}, nil)
+	for name, want := range map[string]float64{snapshot: 1e-6, "deepseek-v4-1-flash-1017": 2e-6, "deepseek-v4.1-pro-1214": 3e-6} {
+		p := s.resolver.lookupChannelPricingNormalized(context.Background(), 10, name)
+		require.NotNil(t, p)
+		require.Equal(t, want, *p.InputPrice)
+	}
+}
+
+func TestNanoBananaGroupImageQuote(t *testing.T) {
+	for _, name := range []string{"gemini-3-pro-image", "gemini-nano-banana-2.1", "nano-banana-2.1", "nano-banana-pro", "nano-banana-3"} {
+		t.Run(name, func(t *testing.T) {
+			f := newSharedLockedFixture(t, true, false)
+			f.group.ModelPricing = nil
+			f.group.AllowImageGeneration = true
+			f.group.ImageRateIndependent = true
+			f.group.ImageRateMultiplier = 1
+			f.group.RateMultiplier = 5
+			amount := 0.085
+			f.group.ImagePrice2K = &amount
+			f.account.Credentials["model_mapping"] = map[string]any{name: name}
+			attachInflightSnapshot(f.svc, &inflightSnapshotCacheStub{byBucket: map[string][]Account{inflightBucketKey(f.group.ID, PlatformAnthropic): {*f.account}}})
+			_, bundle, err := f.svc.PrepareRequestBilling(context.Background(), f.key, InflightEstimateRequest{Model: name})
+			require.NoError(t, err)
+			scope, err := bundle.ScopeFor(f.group.ID, name, "")
+			require.NoError(t, err)
+			amount = 99
+			f.group.ImageRateMultiplier = 99
+			require.NoError(t, bundle.ValidateSharedImagePricing(scope, "2K"))
+			require.ErrorIs(t, bundle.ValidateSharedImagePricing(scope, "4K"), ErrModelPricingUnavailable)
+			quote, err := bundle.PricingFor(scope)
+			require.NoError(t, err)
+			require.Equal(t, BillingModeImage, quote.Mode())
+			for _, count := range []int{1, 2} {
+				cost, err := calculateLockedSharedQuoteCost(quote, &ForwardResult{ImageCount: count, ImageSize: "2K"}, CostInput{})
+				require.NoError(t, err)
+				require.InDelta(t, 0.085*float64(count), cost.ActualCost, 1e-12)
+			}
+		})
+	}
+}
+
+func TestPlazaMixedGroupPeakAndOffPeak(t *testing.T) {
+	ctx := context.Background()
+	b := newNativeBillingTest(t)
+	require.NoError(t, b.pricingService.UpdateControls(ctx, PricingControls{NativeCNYEnabled: true, DeepSeekPeak: &DeepSeekPeakPolicy{Mode: "all"}}))
+	unit, zero := 3e-6, 0.0
+	g := Group{ID: 100, Platform: PlatformComposite, RateMultiplier: 1, ModelPricing: []ChannelModelPricing{
+		{Models: []string{"deepseek-v4.1-flash"}, Platform: PlatformOpenAI, Currency: "USD", BillingMode: BillingModeToken, InputPrice: &unit, OutputPrice: &unit, CacheWritePrice: &zero, CacheReadPrice: &zero},
+		{Models: []string{"other-model"}, Platform: PlatformOpenAI, Currency: "USD", BillingMode: BillingModeToken, InputPrice: &unit, OutputPrice: &unit, CacheWritePrice: &zero, CacheReadPrice: &zero},
+	}}
+	const snapshot = "DeepSeek-4.1-flash-1214"
+	for _, moment := range []struct {
+		at   time.Time
+		want float64
+	}{{fixedPeakPricingAt(), 6}, {fixedOffPeakPricingAt(), 3}} {
+		s := newPlazaServiceWithBillingAt(nil, []Group{g}, nil, b.pricingService, moment.at)
+		s.accountRepo = plazaAccounts{accounts: []Account{{Platform: PlatformOpenAI, GroupIDs: []int64{100}, Credentials: map[string]any{"model_mapping": map[string]any{snapshot: "private"}}}}}
+		groups, err := s.ListGroups(ctx)
+		require.NoError(t, err)
+		require.Len(t, groups, 1)
+		models := plazaModelsByName(groups[0].Models)
+		require.Contains(t, models, "other-model")
+		require.Contains(t, models, snapshot)
+		require.NotNil(t, models[snapshot].DeepSeekPricingState)
+		require.Nil(t, models["other-model"].DeepSeekPricingState)
+		for name, want := range map[string]float64{snapshot: moment.want, "other-model": 3} {
+			require.NotNil(t, models[name].Pricing)
+			require.InDelta(t, want, *models[name].Pricing.InputPrice*1e6, 1e-9)
+			cost, err := s.billingService.CalculateCostUnified(CostInput{Ctx: ctx, Model: name, Group: &g, GroupID: &g.ID, Resolver: s.resolver, Tokens: UsageTokens{InputTokens: 1000000}, RateMultiplier: 1, PricingAt: moment.at})
+			require.NoError(t, err)
+			require.InDelta(t, want, cost.ActualCost, 1e-9)
+		}
+	}
 }

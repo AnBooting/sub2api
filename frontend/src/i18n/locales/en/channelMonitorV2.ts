@@ -1,7 +1,7 @@
 /** Channel Monitor V2 (user + admin passive monitor UI) */
 export default {
   channelMonitorV2: {
-    title: 'Channel Monitor',
+    title: 'Channel Status',
     updating: 'Updating data',
     updatedTo: 'Updated to {time}',
     partialCoverage: 'Partial historical coverage',
@@ -30,13 +30,20 @@ export default {
     groupBy: {
       label: 'Group by', platform: 'Platform', platformGroup: 'Platform / Group', platformModel: 'Platform / Model', platformGroupModel: 'Platform / Group / Model'
     },
-    trendView: { label: 'Trend view', pulse: 'Pulse matrix', line: 'Line chart' },
+    detail: {
+      filters: 'Filters', groups: 'All groups', healthy: 'Healthy', warning: 'Needs attention', critical: 'Critical', unknown: 'Insufficient data',
+      trend: '{metric} trend', changes: 'Status changes', noChange: 'No status changes in this period',
+      range: { '90m': 'Last 90 minutes', '24h': 'Last 24 hours', '7d': 'Last 7 days', '30d': 'Last 30 days' },
+    },
+    trendView: { detail: 'Details', label: 'Trend view', pulse: 'Pulse matrix', line: 'Line chart' },
     healthMode: { label: 'Health display', overall: 'Overall', success: 'Error rate', ttft: 'First token', cache: 'Cache rate' },
     tabs: { aria: 'Detail dimension', models: 'Models', errors: 'Error reasons', users: 'User ranking' },
     metrics: {
       rpm: 'RPM',
       tpm: 'TPM',
-      tps: 'Tokens/s',
+      tps: 'Throughput (tok/s)',
+      outputSpeed: 'Output speed',
+      outputSpeedDetail: 'Output tokens ÷ total request time',
   rpmDetail: 'Requests per minute',
   rpmDetailWindowed: 'Requests per minute (window average)',
       tpmDetail: 'Tokens per minute',
@@ -45,7 +52,7 @@ export default {
       ttft: 'First token',
       ttftP50: 'First token P50',
       durationP50: 'Duration P50',
-      cacheRate: 'Cache rate',
+      cacheRate: 'Cache hit rate',
       cacheDetail: 'Read cache share',
       successRate: 'Success rate',
       successRateValue: 'Success rate {value}',
@@ -64,7 +71,9 @@ export default {
       title: 'Availability trend', description: 'Each row is a channel dimension and each block is an aggregate interval; hover for details', wheelZoom: 'Scroll over blocks to zoom in (narrower range, wider blocks)', wheelZoomX: 'Scroll over blocks to zoom in (narrower range, wider blocks)', dimension: 'Channel dimension', emptyTitle: 'No matrix data for the selected window', legendAria: 'Health score legend', bad: 'Bad', good: 'Good', healthyLegend: 'Healthy (≥80)', warningLegend: 'Watch (50–79)', criticalLegend: 'Critical (<50)', unknownLegend: 'No traffic / insufficient samples', noTraffic: 'No traffic in this interval', noTrafficAt: '{time} · no traffic', scoreLine: 'Health score {score}', resetZoom: 'Reset zoom'
     },
     chart: {
-      title: 'Availability trend', description: 'Smoothed trend: error rate · first token P50 · cache rate', emptyTitle: 'No trend data for the selected window', errorLegend: 'Error rate (left axis %)', cacheLegend: 'Cache rate (left axis %)', ttftLegend: 'First token P50 (right axis)', errorDataset: 'Error rate trend %', cacheDataset: 'Cache rate trend %', ttftDataset: 'First token trend P50 (ms)', percentAxis: 'Rate %', resetZoom: 'Reset zoom'
+      title: 'Availability trend', description: 'Switch the right axis between first-token latency and output speed. Speed includes the wait for the first token.',
+      emptyTitle: 'No trend data for the selected window', errorLegend: 'Error rate', cacheLegend: 'Cache hit rate', rightAxis: 'Right axis metric',
+      errorDataset: 'Error rate', cacheDataset: 'Cache hit rate', percentAxis: 'Rate %', resetZoom: 'Reset zoom'
     },
     errorDetail: { http: 'HTTP {code}', upstream: 'Upstream {code}', noMessage: 'No error message', empty: 'Category rates only (sample messages are admin-only)' },
     errorCategories: {
@@ -131,7 +140,7 @@ export default {
       userContractTitle: 'User-facing display contract',
       userContract: {
         health: 'Health color weights: error rate 60% + first-token P50 20% + cache rate 20% (thresholds configurable above)',
-        trend: 'Trend can switch between pulse matrix and line chart (error · cache · first token)',
+        trend: 'Trend can switch between pulse matrix and line chart (error · cache hits · first token · output speed)',
         latency: 'Latency shows AVG · P50 · P90; absolute request / error counts are not shown',
         models: 'Empty model lists show real names and never dump everything into “Other”',
       },

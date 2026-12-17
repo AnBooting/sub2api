@@ -37,11 +37,15 @@ export interface MonitorMetric {
   success_requests: number
   error_requests: number
   request_count: number
+  has_samples: boolean
   token_count: number
   rpm: number
   tpm: number
   error_rate: number
+  success_rate: number
   cache_rate: number
+  cache_rate_available: boolean
+  output_tps: number | null
   cache_rate_numerator: number
   cache_rate_denominator: number
   ttft: LatencyMetric

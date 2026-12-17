@@ -12,7 +12,6 @@
         >
           <Icon name="menu" size="md" />
         </button>
-
         <div class="min-w-0">
           <div class="hidden truncate text-[0.9375rem] font-semibold sm:block" :title="pageDescription || pageTitle">{{ pageTitle }}</div>
           <div class="truncate text-sm font-semibold sm:hidden">{{ siteName }}</div>

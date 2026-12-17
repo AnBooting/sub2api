@@ -14,7 +14,7 @@ import (
 	"github.com/dgraph-io/ristretto"
 )
 
-const apiKeyAuthSnapshotVersion = 29 // v29: group chains include image_count_billing, force_openai_ultrafast and require_privacy_set
+const apiKeyAuthSnapshotVersion = 30 // v30: group block_probes
 
 type apiKeyAuthCacheConfig struct {
 	l1Size        int
@@ -425,6 +425,7 @@ func apiKeyAuthSnapshotFromGroup(source *Group) *APIKeyAuthGroupSnapshot {
 		AudioSTTPricePerHour:            group.AudioSTTPricePerHour,
 		LongContextPricingEnabled:       group.LongContextPricingEnabled,
 		ModelPricing:                    group.ModelPricing,
+		BlockProbes:                     group.BlockProbes,
 		ClaudeCodeOnly:                  group.ClaudeCodeOnly,
 		FallbackGroupID:                 group.FallbackGroupID,
 		FallbackGroupIDOnInvalidRequest: group.FallbackGroupIDOnInvalidRequest,
@@ -495,6 +496,7 @@ func apiKeyAuthGroupFromSnapshot(snapshot *APIKeyAuthGroupSnapshot) *Group {
 		AudioSTTPricePerHour:            snapshot.AudioSTTPricePerHour,
 		LongContextPricingEnabled:       snapshot.LongContextPricingEnabled,
 		ModelPricing:                    snapshot.ModelPricing,
+		BlockProbes:                     snapshot.BlockProbes,
 		ClaudeCodeOnly:                  snapshot.ClaudeCodeOnly,
 		FallbackGroupID:                 snapshot.FallbackGroupID,
 		FallbackGroupIDOnInvalidRequest: snapshot.FallbackGroupIDOnInvalidRequest,

@@ -210,7 +210,7 @@ export default {
         autoProbe: '自动探测上游声明倍率',
         autoProbeHint: '启用后按全局周期刷新上游声明倍率；此开关本身不会修改账号倍率。',
         syncRate: '同步上游声明倍率',
-        syncRateHint: '成功探测后自动更新账号倍率，同步的是不含高峰的基准倍率；探测失败或声明超出允许范围时保持不变。开启本项会同时打开“自动探测上游声明倍率”。',
+        syncRateHint: '同时开启自动探测。账号保存上游基准倍率（含专属覆盖），Token 成本和利润准入按请求时有效的峰谷规则计算。报价过期或无效时使用已保存的基准倍率。',
         syncRateManagedHint: '当前倍率由上游声明的基准倍率（不含高峰）自动维护。',
         syncedRateTooltip: '该账号倍率由上游声明的基准倍率（不含高峰）自动同步',
         manualProbe: '立即探测上游倍率',
@@ -788,9 +788,9 @@ export default {
       apiKeyPlaceholder: 'sk-ant-api03-...',
       apiKeyHint: '您的 Claude Console API Key',
       upstreamRequestIdHeader: '上游ID',
-      upstreamRequestIdHeaderPlaceholder: '留空不记录',
+      upstreamRequestIdHeaderPlaceholder: 'API Key 留空自动识别',
       upstreamRequestIdHeaderHelp: {
-        intro: '填写直接上游在响应头中声明请求标识的头名，记录到用量明细的“上游ID”列；留空则不记录。',
+        intro: '填写直接上游在响应头中声明请求标识的头名，记录到用量明细的“上游ID”列；API Key 留空时优先识别 X-Oneapi-Request-Id、X-Client-Request-ID，再识别平台响应头。填写后只读取指定头。其他接入类型留空不记录。',
         examplesTitle: '常见取值',
         sub2apiNote: '对应对方用量明细的请求ID列',
         official: '{platform} 官方 API'

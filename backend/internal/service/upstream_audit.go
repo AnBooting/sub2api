@@ -20,18 +20,21 @@ type UpstreamAuditSample struct {
 	Group     string    `json:"group"`
 	Base      string    `json:"base"`
 	Rate      *string   `json:"rate"`
+	SaleRate  string    `json:"sale_rate"`
 	Charged   string    `json:"charged"`
 	At        time.Time `json:"at"`
 }
 
 type UpstreamAuditAccount struct {
-	ID       int64                 `json:"id"`
-	Name     string                `json:"name"`
-	Platform string                `json:"platform"`
-	Groups   []string              `json:"groups"`
-	Rate     string                `json:"rate"`
-	Declared *string               `json:"declared"`
-	Samples  []UpstreamAuditSample `json:"samples"`
+	ID            int64                 `json:"id"`
+	Name          string                `json:"name"`
+	Platform      string                `json:"platform"`
+	Groups        []string              `json:"groups"`
+	Rate          string                `json:"rate"`
+	PurchasePrice *string               `json:"purchase_price"`
+	SalePrice     *string               `json:"sale_price"`
+	Declared      *string               `json:"declared"`
+	Samples       []UpstreamAuditSample `json:"samples"`
 }
 
 // Count before paging. Only the page needs group names, probes and samples. Check IDs
@@ -52,6 +55,8 @@ const upstreamAuditSQL = `WITH matched AS (
 SELECT (SELECT count(*) FROM matched), COALESCE(json_agg(json_build_object(
   'id', a.id, 'name', a.name, 'platform', a.platform, 'rate', a.rate_multiplier::text,
   'probe', a.extra->'upstream_billing_probe',
+   'purchase_price', NULLIF(buy.value, '')::numeric::text,
+   'sale_price', NULLIF(sell.value, '')::numeric::text,
   'groups', COALESCE((
     SELECT json_agg(g.name ORDER BY g.name) FROM account_groups ag JOIN groups g ON g.id = ag.group_id
     WHERE ag.account_id = a.id AND g.deleted_at IS NULL
@@ -66,12 +71,12 @@ SELECT (SELECT count(*) FROM matched), COALESCE(json_agg(json_build_object(
         ) THEN 'duplicate' ELSE 'unique' END,
       'model', COALESCE(NULLIF(u.upstream_model, ''), u.model), 'group', COALESCE(g.name, ''),
       'base', u.base::text, 'rate', u.account_rate_multiplier::text,
-      'charged', u.actual_cost::text, 'at', u.created_at
+      'sale_rate', u.rate_multiplier::text, 'charged', u.actual_cost::text, 'at', u.created_at
     ) ORDER BY u.created_at DESC, u.id DESC)
     FROM (
       SELECT id, CASE WHEN btrim(upstream_request_id) <> '' THEN upstream_request_id END AS upstream_id, upstream_model, model,
              COALESCE(served_group_id, group_id) AS served_id, COALESCE(account_stats_cost, total_cost) AS base,
-             account_rate_multiplier, actual_cost, created_at
+             account_rate_multiplier, rate_multiplier, actual_cost, created_at
       FROM usage_logs l
       WHERE l.account_id = a.id AND billing_type = 0 AND subscription_id IS NULL AND billing_mode = 'token'
         AND actual_cost > 0 AND actual_cost < 'Infinity'::numeric
@@ -93,7 +98,9 @@ SELECT (SELECT count(*) FROM matched), COALESCE(json_agg(json_build_object(
     ) u LEFT JOIN groups g ON g.id = u.served_id
   ), '[]')
 ) ORDER BY p.name, p.id), '[]')
-FROM page p JOIN accounts a ON a.id = p.id`
+FROM page p JOIN accounts a ON a.id = p.id
+LEFT JOIN settings buy ON buy.key = 'upstream_audit_buy_' || a.id::text
+LEFT JOIN settings sell ON sell.key = 'upstream_audit_sell'`
 
 func (s *UsageService) UpstreamAudit(ctx context.Context, search string, page int, now time.Time) ([]UpstreamAuditAccount, int64, error) {
 	page = min(max(page, 1), math.MaxInt/UpstreamAuditPageSize)
@@ -147,4 +154,29 @@ func upstreamAuditDeclared(raw json.RawMessage, now time.Time) *string {
 		return nil
 	}
 	return &rate
+}
+
+// Keep administrator-entered unit prices. Statement rows remain in the browser.
+func (s *UsageService) SaveUpstreamAuditPrices(ctx context.Context, id int64, prices map[string]*float64) error {
+	data, err := json.Marshal(prices)
+	if err != nil {
+		return err
+	}
+	result, err := s.entClient.ExecContext(ctx, `INSERT INTO settings (key, value, updated_at)
+SELECT CASE price.key WHEN 'purchase_price' THEN 'upstream_audit_buy_' || a.id::text ELSE 'upstream_audit_sell' END,
+       COALESCE(price.value,''), NOW()
+FROM accounts a CROSS JOIN jsonb_each_text($2::jsonb) price
+WHERE a.id=$1 AND a.type='apikey' AND a.deleted_at IS NULL
+ON CONFLICT (key) DO UPDATE SET value=excluded.value, updated_at=excluded.updated_at`, id, string(data))
+	if err != nil {
+		return err
+	}
+	n, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrAccountNotFound
+	}
+	return nil
 }

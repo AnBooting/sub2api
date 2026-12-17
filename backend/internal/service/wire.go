@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"database/sql"
+	"log/slog"
 	"os"
 	"time"
 
@@ -920,10 +921,27 @@ func ProvideAPIKeyService(
 	cfg *config.Config,
 	billingCacheService *BillingCacheService,
 	concurrencyService *ConcurrencyService,
+	db *sql.DB, cipher SecretEncryptor, rdb *redis.Client, email *EmailService, wheel *TimingWheelService,
 ) *APIKeyService {
 	svc := NewAPIKeyService(apiKeyRepo, userRepo, groupRepo, userSubRepo, userGroupRateRepo, cache, cfg)
 	svc.SetRateLimitCacheInvalidator(billingCacheService)
 	svc.SetConcurrencyService(concurrencyService)
+	svc.Cyber = &CyberCenter{db: db, cipher: cipher, persistentKey: cfg.Totp.EncryptionKeyConfigured, email: email, billing: billingCacheService, keys: svc,
+		loadTurn: func(ctx context.Context, k string) (string, error) {
+			v, err := rdb.Get(ctx, k).Result()
+			if err == redis.Nil {
+				return "", nil
+			}
+			return v, err
+		},
+		saveTurn: func(ctx context.Context, k, v string) error { return rdb.Set(ctx, k, v, 30*time.Minute).Err() }}
+	wheel.ScheduleRecurring("cyber_retention", time.Hour, func() {
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		if err := svc.Cyber.Cleanup(ctx); err != nil {
+			slog.Error("cyber retention failed", "error", err)
+		}
+	})
 	return svc
 }
 

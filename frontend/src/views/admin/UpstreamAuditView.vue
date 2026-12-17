@@ -17,7 +17,7 @@
           </select>
         </label>
         <label class="flex items-center gap-2"><input v-model="alertsOnly" type="checkbox" />{{ tr('alertsOnly') }}</label>
-        <button v-if="bills.size || salePrice" class="btn btn-ghost" type="button" @click="clearAll">{{ tr('clearAll') }}</button>
+        <button v-if="bills.size" class="btn btn-ghost" type="button" @click="clearAll">{{ tr('clearAll') }}</button>
         <button class="btn btn-primary" type="button" :disabled="busy" @click="load(query === search ? page : 1, query)">
           <Icon name="refresh" size="sm" :class="{ 'motion-safe:animate-spin': busy }" />{{ tr('reload') }}
         </button>
@@ -37,8 +37,9 @@
         <dl class="grid grid-cols-2 gap-3 xl:grid-cols-4">
           <div class="panel"><dt>{{ tr('alerts') }}</dt><dd :class="{ 'text-danger-700': summary.alerts }">{{ summary.alerts }}</dd><small>{{ tr('accounts', { count: rows.length }) }}</small></div>
           <div class="panel"><dt>{{ tr('matched') }}</dt><dd>{{ summary.matched }} / {{ summary.samples }}</dd><small>{{ tr('matchedNote') }}</small></div>
-          <div class="panel"><dt>{{ tr('debits') }}</dt><dd>{{ num(summary.actual) }}</dd><small>{{ tr('expected') }} {{ num(summary.expected) }}</small></div>
+          <div class="panel"><dt>{{ tr('debits') }}</dt><dd>{{ num(summary.actual) }}</dd><small>{{ tr('allExpected') }} {{ num(summary.estimate) }}</small></div>
           <div class="panel"><dt>{{ tr('profit') }}</dt><dd :class="profitColor(summary.profit)">{{ yuan(summary.profit) }}</dd><small>{{ summary.profit === null ? tr('prices') : `${tr('margin')} ${pct(summary.margin)}` }}</small></div>
+          <div class="panel"><dt>{{ tr('rateProfit') }}</dt><dd :class="profitColor(summary.rateProfit)">{{ num(summary.rateProfit) }}</dd><small>{{ tr('margin') }} {{ pct(summary.rateMargin) }}</small></div>
         </dl>
         <div v-if="visible.length" class="cards">
           <article v-for="row in visible" :key="row.account.id" class="panel flex min-w-0 flex-col gap-4" :class="row.state">
@@ -109,7 +110,7 @@
           </div>
         </div>
         <div class="space-y-1 text-xs leading-5 text-ink-soft">
-          <p>{{ tr('clearHint') }}</p>
+          <p>{{ tr('saveHint') }}</p>
           <p>{{ tr('applied') }} {{ tr('thresholdHint', { threshold: tolerance }) }}</p>
           <p>{{ tr('scope') }}</p>
         </div>
@@ -139,6 +140,8 @@
                   <b class="block">{{ tr(s.debit === null ? 'noMatch' : s.outlier ? 'beyond' : 'within') }}</b>
                 </td>
                 <td>{{ s.charged }}</td>
+                <td>{{ rate(s.sale_rate ?? null) }}</td>
+                <td>{{ num(s.rateProfit) }} · {{ pct(s.rateMargin) }}</td>
               </tr>
             </tbody>
           </table>
@@ -164,7 +167,7 @@ import type { PaginatedResponse } from '@/types'
 import { extractApiErrorMessage } from '@/utils/apiError'
 import { auditAccount, parseBill, summarizeAudit, validAmount, type AuditAccount } from '@/utils/upstreamAudit'
 
-const columns = ['request', 'model', 'base', 'rate', 'expected', 'actual', 'difference', 'limit', 'deviation', 'sales']
+const columns = ['request', 'model', 'base', 'rate', 'expected', 'actual', 'difference', 'limit', 'deviation', 'sales', 'saleRate', 'rateProfit']
 const { t, locale } = useI18n()
 const tr = (key: string, args = {}) => t(`admin.upstreamAudit.${key}`, args)
 const accounts = ref<AuditAccount[]>([])
@@ -175,7 +178,7 @@ const salePrice = ref('')
 const rows = computed(() => accounts.value.map(account => {
   const bill = bills.value.get(account.id)
   const history = account.samples.flatMap(s => s.rate === null ? [] : [s.rate]).reverse()
-  return { ...auditAccount(account, bill?.amounts ?? new Map(), tolerance.value, bill?.purchase, salePrice.value), history }
+  return { ...auditAccount(account, bill?.amounts ?? new Map(), tolerance.value, bill?.purchase ?? account.purchase_price ?? undefined, salePrice.value || account.sale_price || undefined), history }
 }))
 const summary = computed(() => summarizeAudit(rows.value))
 const visible = computed(() => alertsOnly.value ? rows.value.filter(row => row.different || row.outliers) : rows.value)
@@ -197,7 +200,6 @@ async function load(target: number, keyword = search.value) {
     let data = await fetchPage(target)
     if (target > 1 && (!data.items.length || target > data.pages)) data = await fetchPage(1)
     search.value = keyword
-    query.value = keyword
     accounts.value = data.items
     page.value = data.page
     pages.value = data.pages
@@ -213,8 +215,8 @@ function open(account: AuditAccount) {
   const bill = bills.value.get(account.id)
   selectedId.value = account.id
   draft.value = bill?.text ?? ''
-  buy.value = bill?.purchase ?? ''
-  sell.value = salePrice.value ?? ''
+  buy.value = bill?.purchase ?? account.purchase_price ?? ''
+  sell.value = salePrice.value || account.sale_price || ''
   invalid.value = ''
 }
 
@@ -225,16 +227,14 @@ function close() {
 
 function clearBill() {
   if (selectedId.value !== null) bills.value.delete(selectedId.value)
-  draft.value = buy.value = invalid.value = ''
-  sell.value = salePrice.value
+  draft.value = invalid.value = ''
 }
 
 function clearAll() {
   bills.value.clear()
-  salePrice.value = ''
 }
 
-function applyBill() {
+async function applyBill() {
   if (selectedId.value === null) return
   if ((buy.value && !validAmount(buy.value)) || (sell.value && !validAmount(sell.value))) {
     invalid.value = tr('invalidPrice')
@@ -242,6 +242,22 @@ function applyBill() {
   }
   try {
     const amounts = parseBill(draft.value)
+    const account = selected.value!.account
+    const purchase = buy.value || null
+    const sale = sell.value || null
+    if (purchase !== (account.purchase_price ?? null) || sale !== (account.sale_price ?? null)) {
+      try {
+        await apiClient.put('/admin/usage/upstream-audit/' + account.id + '/prices', {
+          purchase_price: purchase === null ? null : Number(purchase),
+          sale_price: sale === null ? null : Number(sale)
+        })
+      } catch (err) {
+        invalid.value = extractApiErrorMessage(err, tr('saveError'))
+        return
+      }
+      account.purchase_price = purchase
+      for (const item of accounts.value) item.sale_price = sale
+    }
     if (amounts.size || buy.value) {
       bills.value.set(selectedId.value, { text: draft.value, amounts, purchase: buy.value })
     } else {

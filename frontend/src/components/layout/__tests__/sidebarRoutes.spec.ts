@@ -14,7 +14,7 @@ const sidebarSource = () => readFileSync(SIDEBAR, 'utf8')
  * 从 AppSidebar.vue 源码里取出所有导航 path 字面量。
  *
  * 为什么解析源码而不是运行时枚举：侧栏项是 computed + featureFlag 过滤出来的，
- * 运行时通常只渲染出一部分（线上 risk_control_enabled=false 时整个安全审计分组都不渲染），
+ * 运行时通常只渲染出一部分，
  * 那样测不到被开关隐藏的项 —— 而「被开关藏起来的死菜单」恰恰最容易漏。
  */
 function sidebarPaths(): string[] {

@@ -108,11 +108,12 @@ func TestUsageLogRepositoryCreateSyncRequestTypeAndLegacyFields(t *testing.T) {
 			log.CacheCreation30mTokens,
 			log.CacheCreation12hTokens,
 			createdAt,
-			nil, // pricing_snapshot
-			nil, // requested_group_id
-			nil, // served_group_id
-			nil, // failover
-			nil, // attempt_count
+			nil,   // pricing_snapshot
+			false, // is_probe
+			nil,   // requested_group_id
+			nil,   // served_group_id
+			nil,   // failover
+			nil,   // attempt_count
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(int64(99), createdAt))
 
@@ -210,11 +211,12 @@ func TestUsageLogRepositoryCreate_PersistsServiceTier(t *testing.T) {
 			log.CacheCreation30mTokens,
 			log.CacheCreation12hTokens,
 			createdAt,
-			nil, // pricing_snapshot
-			nil, // requested_group_id
-			nil, // served_group_id
-			nil, // failover
-			nil, // attempt_count
+			nil,   // pricing_snapshot
+			false, // is_probe
+			nil,   // requested_group_id
+			nil,   // served_group_id
+			nil,   // failover
+			nil,   // attempt_count
 		).
 		WillReturnRows(sqlmock.NewRows([]string{"id", "created_at"}).AddRow(int64(100), createdAt))
 
@@ -986,6 +988,7 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			23,    // cache_creation_12h_tokens
 			now,
 			[]byte(`{"currency":"CNY","source":"fixture","quota_unit":"credits"}`), // pricing_snapshot
+			false,            // is_probe
 			sql.NullInt64{},  // requested_group_id
 			sql.NullInt64{},  // served_group_id
 			sql.NullString{}, // failover
@@ -1076,6 +1079,7 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			0,                 // cache_creation_12h_tokens
 			now,
 			[]byte(nil),      // pricing_snapshot
+			false,            // is_probe
 			sql.NullInt64{},  // requested_group_id
 			sql.NullInt64{},  // served_group_id
 			sql.NullString{}, // failover
@@ -1146,6 +1150,7 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			0,                 // cache_creation_12h_tokens
 			now,
 			[]byte(nil),      // pricing_snapshot
+			false,            // is_probe
 			sql.NullInt64{},  // requested_group_id
 			sql.NullInt64{},  // served_group_id
 			sql.NullString{}, // failover
@@ -1217,6 +1222,7 @@ func TestScanUsageLogRequestTypeAndLegacyFallback(t *testing.T) {
 			0,                 // cache_creation_12h_tokens
 			now,
 			[]byte(nil),      // pricing_snapshot
+			false,            // is_probe
 			sql.NullInt64{},  // requested_group_id
 			sql.NullInt64{},  // served_group_id
 			sql.NullString{}, // failover

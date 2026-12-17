@@ -145,3 +145,25 @@ func TestPricingControlHolidayHTTPValidationAndOmission(t *testing.T) {
 	require.Contains(t, result.Body.String(), `"deepseek_holidays":{}`)
 	require.Zero(t, net.attemptCount(), "a switch-only update with the remote pull disabled must not reach the network")
 }
+
+func TestDeepSeekPeakControlsHTTP(t *testing.T) {
+	pricing := service.NewPricingService(&config.Config{}, &noPricingNetwork{})
+	t.Cleanup(pricing.Stop)
+	h := NewChannelHandler(nil, nil, pricing, nil)
+	router := gin.New()
+	router.PUT("/pricing/settings", h.UpdatePricingControls)
+	put := func(extra string) *httptest.ResponseRecorder {
+		result := httptest.NewRecorder()
+		request := httptest.NewRequest(http.MethodPut, "/pricing/settings", strings.NewReader(`{"remote_enabled":false,"native_cny_enabled":true`+extra+`}`))
+		request.Header.Set("Content-Type", "application/json")
+		router.ServeHTTP(result, request)
+		return result
+	}
+	for _, policy := range []string{`{"mode":"selected"}`, `{"mode":"selected","channel_ids":[0]}`, `{"mode":"unknown"}`, `{"mode":"off","channel_ids":[2]}`} {
+		require.Equal(t, 400, put(`,"deepseek_peak":`+policy).Code)
+	}
+	require.Equal(t, 200, put(`,"deepseek_peak":{"mode":"selected","channel_ids":[9]}`).Code)
+	require.Contains(t, put("").Body.String(), `"deepseek_peak":{"mode":"selected","channel_ids":[9]}`)
+	require.Equal(t, 200, put(`,"deepseek_peak":{"mode":"off"}`).Code)
+	require.Contains(t, put("").Body.String(), `"deepseek_peak":{"mode":"off"}`)
+}

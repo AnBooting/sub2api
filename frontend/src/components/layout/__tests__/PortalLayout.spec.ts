@@ -124,7 +124,7 @@ describe('Portal navigation', () => {
     await wrapper.get('main button[aria-haspopup=dialog]').trigger('click')
     expect(links(dialog)).toEqual(expect.arrayContaining(['/admin/channels/pricing', '/admin/groups', '/keys']))
     expect(links('main nav')).toContain('/admin/channels/pricing')
-    for (const path of ['/admin/channels', '/admin/channels/monitor', '/admin/prompt-audit', '/admin/ops', '/admin/orders', '/batch-image']) {
+    for (const path of ['/admin/channels', '/admin/channels/monitor', '/admin/ops', '/admin/orders', '/batch-image']) {
       expect(links(dialog)).not.toContain(path)
       expect(links('main nav')).not.toContain(path)
     }
