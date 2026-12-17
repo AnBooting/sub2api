@@ -86,8 +86,8 @@ func TestSchedulingStrategyMigrationNumbering(t *testing.T) {
 	require.True(t, seen["256"], "256 迁移缺失：编号必须连续")
 	require.True(t, seen["257"], "257 迁移缺失：编号必须连续")
 	require.True(t, seen["258"], "258 迁移缺失：编号必须连续")
-	require.True(t, seen["259"] && seen["260"] && seen["261"] && seen["262"] && seen["263"], "259–263 迁移编号必须连续")
-	require.Equal(t, "263_fresh_usage_stats_boundary.sql", latest,
+	require.True(t, seen["259"] && seen["260"] && seen["262"] && seen["263"] && seen["264"], "必须保留计费、用量和审计迁移（261 由 develop 使用）")
+	require.Equal(t, "264_cyber_security_events.sql", latest,
 		"最新迁移必须与磁盘上的最高编号一致")
 
 	// 246–250 必须保持为空档：0.2.17 同步把本 fork 的迁移整体后移到 251 起，

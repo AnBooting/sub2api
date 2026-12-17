@@ -96,9 +96,10 @@ func renamedMigrationBody(t *testing.T, name string) []byte {
 // 登记的改名迁移必须与嵌入的迁移文件一致：文件被改过（校验和漂移）时，
 // 容错护栏必须失效，所以这里把两者钉在一起。
 func TestRenamedMigrationReplayRegistryMatchesEmbeddedFiles(t *testing.T) {
-	require.Len(t, renamedMigrationReplayRules, 8, "0.2.17 同步共重命名 8 个迁移")
+	require.Len(t, renamedMigrationReplayRules, 9, "包含 8 个上游同步迁移和 Cyber 迁移")
 
 	expected := map[string]string{
+		"264_cyber_security_events.sql":                "261_cyber_security_events.sql",
 		"251_native_currency_pricing.sql":              "243_native_currency_pricing.sql",
 		"252_api_key_group_links.sql":                  "244_api_key_group_links.sql",
 		"253_group_scheduling_strategy.sql":            "245_group_scheduling_strategy.sql",

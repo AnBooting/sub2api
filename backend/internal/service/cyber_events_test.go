@@ -77,7 +77,7 @@ func TestCyberCenterPostgres(t *testing.T) {
 	defer db.Close()
 	exec := func(q string, args ...any) { t.Helper(); _, err := db.Exec(q, args...); require.NoError(t, err) }
 	exec(`CREATE TABLE users(id bigint PRIMARY KEY,balance numeric(20,8),email text,deleted_at timestamptz,updated_at timestamptz);INSERT INTO users VALUES(1,100,'one@example.test'),(2,1,'two@example.test');CREATE TABLE redeem_codes(id bigserial PRIMARY KEY,code varchar(32) UNIQUE,type text,value numeric(20,8),status text,used_by bigint,used_at timestamptz,notes text,created_at timestamptz);`)
-	migration, err := os.ReadFile("../../migrations/261_cyber_security_events.sql")
+	migration, err := os.ReadFile("../../migrations/264_cyber_security_events.sql")
 	require.NoError(t, err)
 	exec(string(migration))
 	s := CyberCenter{db: db, persistentKey: true, cipher: cyberTestCipher{}}

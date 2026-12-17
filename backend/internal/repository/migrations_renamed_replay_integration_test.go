@@ -112,3 +112,37 @@ func TestRenamedMigrationReplayOnLegacyDatabase(t *testing.T) {
 	require.Equal(t, 1, countSchemaMigrations(newName), "再次执行不得产生第二条新文件名记录")
 	require.Equal(t, 1, countSchemaMigrations(oldName), "不得删除旧文件名记录（运维对账仍需要它）")
 }
+
+func TestRenamedCyberMigrationPreservesSettings(t *testing.T) {
+	ctx := context.Background()
+	const oldName = "261_cyber_security_events.sql"
+	const newName = "264_cyber_security_events.sql"
+	body, err := fs.ReadFile(migrations.FS, newName)
+	require.NoError(t, err)
+	checksum := migrationContentChecksum(string(body))
+
+	_, err = integrationDB.ExecContext(ctx, "UPDATE schema_migrations SET filename = $1 WHERE filename = $2", oldName, newName)
+	require.NoError(t, err)
+	t.Cleanup(func() {
+		_, err := integrationDB.ExecContext(ctx, "DELETE FROM schema_migrations WHERE filename IN ($1, $2)", oldName, newName)
+		require.NoError(t, err)
+		_, err = integrationDB.ExecContext(ctx, "INSERT INTO schema_migrations (filename, checksum) VALUES ($1, $2)", newName, checksum)
+		require.NoError(t, err)
+		_, err = integrationDB.ExecContext(ctx, "UPDATE cyber_policy_settings SET cache_turns = false WHERE singleton")
+		require.NoError(t, err)
+	})
+	_, err = integrationDB.ExecContext(ctx, "UPDATE cyber_policy_settings SET cache_turns = true WHERE singleton")
+	require.NoError(t, err)
+
+	files := fstest.MapFS{newName: &fstest.MapFile{Data: body}}
+	require.NoError(t, applyMigrationsFS(ctx, integrationDB, files))
+	require.NoError(t, applyMigrationsFS(ctx, integrationDB, files))
+	for _, name := range []string{oldName, newName} {
+		var recorded string
+		require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT checksum FROM schema_migrations WHERE filename = $1", name).Scan(&recorded))
+		require.Equal(t, checksum, recorded)
+	}
+	var cacheTurns bool
+	require.NoError(t, integrationDB.QueryRowContext(ctx, "SELECT cache_turns FROM cyber_policy_settings WHERE singleton").Scan(&cacheTurns))
+	require.True(t, cacheTurns)
+}

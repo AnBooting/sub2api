@@ -49,7 +49,7 @@ func TestCyberCenterGateway(t *testing.T) {
 	db, err := sql.Open("postgres", dsn+" search_path="+schema)
 	require.NoError(t, err)
 	defer db.Close()
-	migration, err := os.ReadFile("../../migrations/261_cyber_security_events.sql")
+	migration, err := os.ReadFile("../../migrations/264_cyber_security_events.sql")
 	require.NoError(t, err)
 	_, err = db.Exec(string(migration) + `CREATE TABLE users(id bigint PRIMARY KEY,deleted_at timestamptz); UPDATE cyber_policy_settings SET enabled=true;`)
 	require.NoError(t, err)
