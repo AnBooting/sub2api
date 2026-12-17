@@ -984,6 +984,11 @@ func (s *PricingService) parsePricingLayer(body []byte) (map[string]*LiteLLMMode
 			TokenPricingAbsent:    !hasTokenPrice,
 		}
 
+		// 官方 Flash 将缓存未命中计入输入，不单收写入费。运营覆盖仍需完整报价。
+		if _, overridden := priceOverrides[modelName]; !overridden && entry.LiteLLMProvider == "deepseek" &&
+			isDeepSeekFlashModel(modelName) && entry.InputCostPerToken != nil && entry.OutputCostPerToken != nil && entry.CacheReadInputTokenCost != nil {
+			pricing.TokenPricePresence.CacheWrite = true
+		}
 		if presence := entry.TokenPricePresence; presence != nil && presence.Known {
 			pricing.TokenPricePresence.Input = pricing.TokenPricePresence.Input && presence.Input
 			pricing.TokenPricePresence.Output = pricing.TokenPricePresence.Output && presence.Output
@@ -1660,6 +1665,15 @@ func (s *PricingService) GetIdentifiedModelPricing(modelName string) *LiteLLMMod
 	return s.lookupIdentifiedModelPricingLocked(s.buildModelLookupCandidates(modelLower))
 }
 
+func isDeepSeekFlashModel(model string) bool {
+	switch lastSegment(pricingCatalogKey(model)) {
+	case "deepseek-flash", "deepseek-v4-flash", "deepseek-v4-flash-vision-exp",
+		"deepseek-v4.1-flash", "deepseek-v4.1-flash-1017", "deepseek-v4.1-flash-1214":
+		return true
+	}
+	return false
+}
+
 func (s *PricingService) buildModelLookupCandidates(modelLower string) []string {
 	rawCandidates := []string{
 		modelLower,
@@ -1678,6 +1692,10 @@ func (s *PricingService) buildModelLookupCandidates(modelLower string) []string 
 	} else {
 		// Prefer canonical model names for all other aliases (including models/xxx).
 		candidates = append([]string{normalized}, candidates...)
+	}
+
+	if isDeepSeekFlashModel(modelLower) {
+		candidates = append(candidates, "deepseek-flash")
 	}
 
 	seen := make(map[string]struct{}, len(candidates))

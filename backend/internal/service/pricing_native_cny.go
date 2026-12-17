@@ -98,6 +98,9 @@ func (s *PricingService) nativeCardForModel(model string) (*NativeCNYCard, bool)
 	name := s.canonicalPricingModel(model)
 	s.mu.RLock()
 	card := s.nativeCNYCards[nativeModelKey(name)]
+	if card == nil && isDeepSeekFlashModel(name) {
+		card = s.nativeCNYCards["deepseekflash"]
+	}
 	s.mu.RUnlock()
 	return card, card != nil || isNativeCNModel(name)
 }

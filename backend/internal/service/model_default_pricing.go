@@ -23,6 +23,29 @@ type ModelDefaultPricing struct {
 	ReasoningEffortMultipliers map[string]float64 `json:"reasoning_effort_multipliers"`
 }
 
+// ModelDefaultPricingAt returns the channel editor's default price at the selected instant.
+func (s *BillingService) ModelDefaultPricingAt(model string, at time.Time) ModelDefaultPricing {
+	p, err := s.getModelPricingAt(model, at)
+	if err != nil {
+		return ModelDefaultPricing{}
+	}
+	if p.policyModel != "" {
+		model = p.policyModel
+	}
+	if p.Currency == "USD" && isDeepSeekFlashModel(model) {
+		if p.PricingSource != "catalog" {
+			return ModelDefaultPricing{}
+		}
+		// Only official mode stops applying the peak multiplier after a manual
+		// price is saved. Other modes need the base rate to avoid charging twice.
+		if s.pricingService.deepSeekPeakPolicy().Mode == "official" {
+			quote := ResolvedPricing{deepseekCalendar: s.pricingService.deepseekCalendarAt(at)}
+			p = quote.applyDeepSeekPeriod(p, at)
+		}
+	}
+	return p.DefaultPricingSnapshot()
+}
+
 func (p *ModelPricing) DefaultPricingSnapshot() ModelDefaultPricing {
 	if p == nil {
 		return ModelDefaultPricing{}

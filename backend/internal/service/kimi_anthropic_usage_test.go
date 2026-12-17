@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"testing"
+	"testing/synctest"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
@@ -231,18 +232,20 @@ func TestCNProviderAnthropicUsageBillsUncachedInput(t *testing.T) {
 			uncachedInput := max(openAIUsage.InputTokens-openAIUsage.CacheReadInputTokens-openAIUsage.CacheCreationInputTokens, 0)
 			require.Equal(t, tt.wantInput, uncachedInput)
 
-			cost, err := billing.CalculateCost(tt.model, UsageTokens{
-				InputTokens:         uncachedInput,
-				OutputTokens:        openAIUsage.OutputTokens,
-				CacheCreationTokens: openAIUsage.CacheCreationInputTokens,
-				CacheReadTokens:     openAIUsage.CacheReadInputTokens,
-			}, 1)
-			require.NoError(t, err)
-			require.Positive(t, cost.InputCost, "uncached input must contribute to the final charge")
+			synctest.Test(t, func(t *testing.T) {
+				cost, err := billing.CalculateCost(tt.model, UsageTokens{
+					InputTokens:         uncachedInput,
+					OutputTokens:        openAIUsage.OutputTokens,
+					CacheCreationTokens: openAIUsage.CacheCreationInputTokens,
+					CacheReadTokens:     openAIUsage.CacheReadInputTokens,
+				}, 1)
+				require.NoError(t, err)
+				require.Positive(t, cost.InputCost, "uncached input must contribute to the final charge")
 
-			pricing, err := billing.GetModelPricing(tt.model)
-			require.NoError(t, err)
-			require.InDelta(t, float64(tt.wantInput)*pricing.InputPricePerToken, cost.InputCost, 1e-12)
+				pricing, err := billing.GetModelPricing(tt.model)
+				require.NoError(t, err)
+				require.InDelta(t, float64(tt.wantInput)*pricing.InputPricePerToken, cost.InputCost, 1e-12)
+			})
 		})
 	}
 }
