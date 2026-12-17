@@ -53,4 +53,31 @@ func TestGeminiCompatForward_CompletedResponseReadErrorKeepsBillableUsage(t *tes
 	require.Equal(t, 10, result.Usage.InputTokens)
 	require.Equal(t, 5, result.Usage.OutputTokens)
 	require.Contains(t, rec.Body.String(), "content_block_delta", "内容分片已经写给客户端")
+	require.Equal(t, 1, svc.httpUpstream.(*geminiCompatHTTPUpstreamStub).calls)
+}
+
+func TestGeminiCompatForward_TruncatedFrameKeepsOnlyMeasuredUsage(t *testing.T) {
+	reqBody := []byte(`{"model":"gemini-3-flash-preview","max_tokens":16,"stream":true,"messages":[{"role":"user","content":"hi"}]}`)
+	const truncated = `data: {"usageMetadata":{"promptTokenCount":999},"candidates":[`
+	for _, tc := range []struct {
+		name, prefix string
+		measured     bool
+	}{
+		{"no usage", geminiAbortTextChunk, false},
+		{"partial usage", geminiAbortUsageChunk, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, c, _ := newGeminiAbortingStreamService(t, "/v1/messages", reqBody, tc.prefix+truncated, false)
+			result, err := svc.Forward(context.Background(), c, geminiVertexAPIKeyTestAccount(""), reqBody)
+			require.ErrorIs(t, err, io.ErrUnexpectedEOF)
+			require.Equal(t, 1, svc.httpUpstream.(*geminiCompatHTTPUpstreamStub).calls)
+			if !tc.measured {
+				require.Nil(t, result)
+				return
+			}
+			require.NotNil(t, result)
+			require.Equal(t, 10, result.Usage.InputTokens)
+			require.Equal(t, 2, result.Usage.OutputTokens)
+		})
+	}
 }

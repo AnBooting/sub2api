@@ -47,15 +47,15 @@ type NativeSchedule struct {
 }
 type NativeCNYCard struct {
 	ModelID         string `json:"model_id,omitempty"`
-	peakDisabled    bool
 	holidayCalendar *deepseekHolidayCalendar
 	NativeRates
-	Tiers     []NativeTier    `json:"tiers,omitempty"`
-	Schedule  *NativeSchedule `json:"schedule,omitempty"`
-	Provider  string          `json:"provider"`
-	Source    string          `json:"source"`
-	FetchedAt time.Time       `json:"fetched_at"`
-	deepSeek  bool
+	Tiers        []NativeTier    `json:"tiers,omitempty"`
+	Schedule     *NativeSchedule `json:"schedule,omitempty"`
+	Provider     string          `json:"provider"`
+	Source       string          `json:"source"`
+	FetchedAt    time.Time       `json:"fetched_at"`
+	deepSeek     bool
+	peakDisabled bool // Disabled and a missing holiday table must not have the same meaning.
 }
 
 // 4.1 Flash uses the stable deepseek-flash SKU (DeepSeek updates, 2026-12-14).
@@ -123,27 +123,21 @@ func isNativeCNModel(name string) bool {
 	return false
 }
 
-// Resolve vendor-prefixed aliases against the same catalog as USD pricing.
 func (s *PricingService) nativeCardForModel(model string) (*NativeCNYCard, bool) {
+	name := s.canonicalPricingModel(model)
 	s.mu.RLock()
-	defer s.mu.RUnlock()
-	name := strings.ToLower(strings.TrimSpace(model))
-	if card := s.nativeCNYCards[nativeModelKey(name)]; card != nil {
-		return card, true
-	}
-	for _, key := range deepSeekPriceKeys(name) {
-		if card := s.nativeCNYCards[nativeModelKey(key)]; card != nil {
-			return card, true
+	card := s.nativeCNYCards[nativeModelKey(name)]
+	if card == nil {
+		for _, key := range deepSeekPriceKeys(name) {
+			if card = s.nativeCNYCards[nativeModelKey(key)]; card != nil {
+				break
+			}
 		}
 	}
-	entry := s.pricingData[name]
-	if entry == nil {
-		entry = s.pricingData[lastSegment(name)]
+	if card == nil && isDeepSeekFlashModel(name) {
+		card = s.nativeCNYCards["deepseekflash"]
 	}
-	if entry != nil && entry.AliasOf != "" {
-		name = entry.AliasOf
-	}
-	card := s.nativeCNYCards[nativeModelKey(name)]
+	s.mu.RUnlock()
 	return card, card != nil || isNativeCNModel(name)
 }
 
@@ -560,7 +554,7 @@ func (s *PricingService) nativePricingForChannelAt(model string, at time.Time, c
 		at = time.Now()
 	}
 	clone := *card
-	clone.deepSeek = isDeepSeekModel(model) || strings.EqualFold(card.Provider, "deepseek")
+	clone.deepSeek = isDeepSeekModel(s.canonicalPricingModel(model)) || strings.EqualFold(card.Provider, "deepseek")
 	if clone.deepSeek {
 		clone.peakDisabled = !s.deepSeekPeakPolicy().applies(channelID, customTime)
 		clone.holidayCalendar = s.deepseekCalendarAt(at)
@@ -619,7 +613,8 @@ func resolveNativeTokenPricing(p *ModelPricing, tokens UsageTokens, at time.Time
 		at = time.Now()
 	}
 	r := p.NativeCard.ratesAt(tokens.InputTokens+tokens.CacheReadTokens+tokens.CacheCreationTokens, at)
-	if (tokens.CacheReadTokens > 0 && r.CacheRead == nil) || ((tokens.CacheCreationTokens > 0 || tokens.CacheCreation5mTokens > 0 || tokens.CacheCreation1hTokens > 0) && r.CacheWrite == nil) {
+	hasWrite := tokens.CacheCreationTokens > 0 || tokens.CacheCreation5mTokens > 0 || tokens.CacheCreation1hTokens > 0
+	if (tokens.CacheReadTokens > 0 && r.CacheRead == nil) || (hasWrite && r.CacheWrite == nil) {
 		key := fmt.Sprintf("%s:%t:%t", p.NativeCard.Provider, r.CacheRead == nil, r.CacheWrite == nil)
 		if _, seen := missingNativeCachePriceWarned.LoadOrStore(key, struct{}{}); !seen {
 			slog.Warn("CNY pricing unavailable: usage includes cache tokens without explicit price; refusing to assume free caching",

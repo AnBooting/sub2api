@@ -7,6 +7,7 @@ export interface DeepSeekPeakPolicy {
 }
 
 export interface PricingControls {
+  // Omit when saving unrelated controls. Older servers do not return a policy.
   deepseek_peak?: DeepSeekPeakPolicy
   remote_enabled: boolean
   native_cny_enabled: boolean

@@ -17,6 +17,7 @@ export interface PricingInterval {
   output_price: number | null
   cache_write_price: number | null
   cache_write_1h_price?: number | null
+  cache_write_12h_price?: number | null
   cache_read_price: number | null
   input_multiplier: number | null
   output_multiplier: number | null
@@ -48,9 +49,11 @@ export interface ChannelModelPricing {
   output_price: number | null
   cache_write_price: number | null
   cache_write_1h_price?: number | null
+  cache_write_12h_price?: number | null
   cache_read_price: number | null
   fast_multiplier?: number | null
   flex_multiplier?: number | null
+  ultrafast_multiplier?: number | null
   reasoning_effort_multipliers?: Record<string, number> | null
   image_input_price: number | null
   image_output_price: number | null
@@ -185,6 +188,7 @@ export interface ModelDefaultPricing {
   currency?: 'USD' | 'CNY'
   found: boolean
   snapshot_ready?: boolean
+  // Dynamic CNY rates are display-only, even when snapshot_ready is true.
   native_cny?: boolean
   // 定价来源：用来区分「官方内置价（可计费）」与「没有任何价格来源（拒绝）」
   pricing_source?: ModelPricingSource
@@ -192,6 +196,7 @@ export interface ModelDefaultPricing {
   output_price?: number
   cache_write_price?: number | null
   cache_write_1h_price?: number | null
+  cache_write_12h_price?: number | null
   cache_read_price?: number | null
   image_input_price?: number
   image_output_price?: number

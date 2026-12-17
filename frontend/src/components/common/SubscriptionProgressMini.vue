@@ -1,13 +1,17 @@
 <template>
-  <div v-if="subscriptionFeatureEnabled && hasActiveSubscriptions" class="relative" ref="containerRef">
+  <div v-if="subscriptionFeatureEnabled && hasActiveSubscriptions" class="relative" ref="containerRef" @keydown.esc="dismissTooltip">
     <!-- Mini Progress Display -->
     <button
+      ref="triggerRef"
+      type="button"
+      :aria-expanded="tooltipOpen"
+      :aria-label="t('subscriptionProgress.viewDetails')"
       @click="toggleTooltip"
-      class="flex min-h-[44px] min-w-[44px] cursor-pointer items-center justify-center gap-2 px-2 py-1.5 text-on-signal transition-colors hover:bg-on-signal/15 sm:px-3"
+      class="flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 px-2 py-1.5 text-on-signal transition-colors hover:bg-black/10"
       :title="t('subscriptionProgress.viewDetails')"
     >
       <Icon name="creditCard" size="sm" class="text-on-signal" />
-      <div class="hidden items-center gap-1.5 sm:flex">
+      <div class="hidden items-center gap-1.5 xl:flex">
         <!-- Combined progress indicator -->
         <div class="flex items-center gap-0.5">
           <div
@@ -27,7 +31,7 @@
     <transition name="dropdown">
       <div
         v-if="tooltipOpen"
-        class="dropdown fixed inset-x-2 top-12 mt-2 overflow-hidden sm:absolute sm:left-auto sm:right-0 sm:top-full sm:w-[340px]"
+        class="dropdown fixed inset-x-2 top-[50px] mt-1 max-h-[calc(100dvh-4rem)] overflow-y-auto overscroll-contain sm:absolute sm:left-auto sm:right-0 sm:top-full sm:w-[340px]"
       >
         <div class="border-b border-rule p-3">
           <h3 class="text-sm font-semibold text-ink">
@@ -45,7 +49,7 @@
             class="border-b border-rule p-3 last:border-b-0"
           >
             <div class="mb-2 flex items-center justify-between">
-              <span class="text-sm font-medium text-ink">
+              <span class="min-w-0 break-words text-sm font-medium text-ink">
                 {{ subscription.group?.name || `Group #${subscription.group_id}` }}
               </span>
               <span
@@ -283,6 +287,12 @@ function getDaysRemainingClass(expiresAt: string): string {
   if (days <= 3) return 'text-danger-600 dark:text-danger-400'
   if (days <= 7) return 'text-warning-600 dark:text-warning-400'
   return 'text-ink-faint'
+}
+
+const triggerRef = ref<HTMLButtonElement | null>(null)
+function dismissTooltip() {
+  closeTooltip()
+  triggerRef.value?.focus()
 }
 
 function toggleTooltip() {

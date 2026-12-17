@@ -16,6 +16,7 @@ var ErrPricingPullDisabled = errors.New("remote model pricing pull is disabled")
 
 var ErrInvalidDeepSeekPeak = errors.New("deepseek_peak requires official, off, all, or selected with unique positive channel IDs only for selected")
 
+// DeepSeekPeakPolicy limits official peak pricing to a price source or channel set.
 type DeepSeekPeakPolicy struct {
 	Mode       string  `json:"mode"`
 	ChannelIDs []int64 `json:"channel_ids,omitempty"`
@@ -70,6 +71,8 @@ func (s *PricingService) deepSeekPeakPolicyLocked() DeepSeekPeakPolicy {
 	return DeepSeekPeakPolicy{Mode: "official"}
 }
 
+// manual includes explicit zero prices and any custom TimePricing. When the policy
+// applies, the official schedule replaces the custom one to avoid multiplying twice.
 func (p DeepSeekPeakPolicy) applies(channelID int64, manual bool) bool {
 	switch p.Mode {
 	case "all":
@@ -422,6 +425,9 @@ func (s *PricingService) UpdateControls(ctx context.Context, controls PricingCon
 }
 
 func (s *PricingService) updateControls(ctx context.Context, controls PricingControls, calendarOnly bool) error {
+	if err := controls.DeepSeekPeak.validate(); err != nil {
+		return err
+	}
 	if err := validateDeepSeekHolidays(controls.DeepSeekHolidays); err != nil {
 		return err
 	}
@@ -434,6 +440,7 @@ func (s *PricingService) updateControls(ctx context.Context, controls PricingCon
 	if controls.DeepSeekHolidays != nil {
 		controls.DeepSeekHolidays = cloneDeepSeekHolidays(controls.DeepSeekHolidays)
 	}
+	controls.DeepSeekPeak = controls.DeepSeekPeak.clone()
 	s.calendarWriteMu.Lock()
 	defer s.calendarWriteMu.Unlock()
 	s.controlsMu.Lock()
@@ -442,10 +449,9 @@ func (s *PricingService) updateControls(ctx context.Context, controls PricingCon
 		current.DeepSeekHolidays = controls.DeepSeekHolidays
 		controls = current
 	}
+	// Resolve omissions against the latest committed controls while writes are serialized.
 	if controls.DeepSeekPeak == nil {
 		controls.DeepSeekPeak = current.DeepSeekPeak
-	} else {
-		controls.DeepSeekPeak = controls.DeepSeekPeak.clone()
 	}
 	calendarChanged := controls.DeepSeekHolidays != nil
 	// nil means the caller omitted the calendar. Preserve the latest version

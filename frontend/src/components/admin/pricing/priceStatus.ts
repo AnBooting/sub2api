@@ -19,7 +19,7 @@
  *   基础价也没有 → 拒绝。
  */
 import type { ChannelModelPricing, ModelDefaultPricing } from '@/api/admin/channels'
-import { usablePriceSnapshot } from '@/utils/channelPricingSnapshot'
+import { usableNativePreview, usablePriceSnapshot } from '@/utils/channelPricingSnapshot'
 
 /** 价格可计费性：可计费 / 会被拒绝。 */
 export type PriceAvailability = 'billable' | 'rejected'
@@ -95,6 +95,7 @@ export function ruleHasAnyPrice(rule: ChannelModelPricing): boolean {
     rule.input_price,
     rule.output_price,
     rule.cache_write_price,
+    rule.cache_write_1h_price,
     rule.cache_read_price,
     rule.image_input_price,
     rule.image_output_price,
@@ -102,9 +103,9 @@ export function ruleHasAnyPrice(rule: ChannelModelPricing): boolean {
   ].some(value => value != null)
 }
 
-/** 该模型有没有官方内置价（价卡快照可用即视为有）。 */
+/** 原生人民币动态价允许缺少缓存价，但仍需有效的输入输出价。 */
 export function builtinPriceAvailable(snapshot?: ModelDefaultPricing): boolean {
-  return snapshot?.native_cny === true || usablePriceSnapshot(snapshot)
+  return usableNativePreview(snapshot) || usablePriceSnapshot(snapshot)
 }
 
 /**

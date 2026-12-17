@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"math"
 	"strings"
 	"sync/atomic"
@@ -47,6 +46,7 @@ type Group struct {
 	// 图片生成计费配置（antigravity 和 gemini 平台使用）
 	AllowImageGeneration         bool
 	AllowBatchImageGeneration    bool
+	ImageCountBilling            bool
 	ImageRateIndependent         bool
 	ImageRateMultiplier          float64
 	ImagePrice1K                 *float64
@@ -113,6 +113,7 @@ type Group struct {
 	AllowMessagesDispatch       bool
 	AllowLive                   bool
 	ForceOpenAIFast             bool // 强制 OpenAI 网关请求使用 service_tier=priority
+	ForceOpenAIUltrafast        bool // 对支持 Ultrafast 的模型强制 service_tier=ultrafast，优先于 ForceOpenAIFast
 	FreeOpenAIFast              bool // OpenAI Fast 请求按 Standard 价格向用户计费
 	RequireOAuthOnly            bool // 仅允许非 apikey 类型账号关联（OpenAI/Antigravity/Anthropic/Gemini）
 	RequirePrivacySet           bool // 调度时仅允许 privacy 已成功设置的账号（OpenAI/Antigravity/Anthropic/Gemini）
@@ -458,14 +459,10 @@ func (g *Group) DeepSeekPricingStateAt(now time.Time) *DeepSeekPricingState {
 		return state
 	}
 	calendar := defaultDeepseekCalendar
-	if resolver := deepseekGroupPricing.Load(); resolver != nil {
+	if r := deepseekGroupPricing.Load(); r != nil {
 		var err error
-		calendar, err = resolver.deepSeekCalendarForGroup(context.Background(), PricingInput{Group: g, PricingAt: now}, false)
-		if err != nil {
-			slog.Warn("could not determine DeepSeek peak scope", "group_id", g.ID, "error", err)
-			return state
-		}
-		if calendar == nil {
+		calendar, err = r.deepSeekCalendarForGroup(context.Background(), PricingInput{Group: g, PricingAt: now}, false)
+		if err != nil || calendar == nil {
 			return state
 		}
 	}
@@ -476,7 +473,8 @@ func (g *Group) DeepSeekPricingStateAt(now time.Time) *DeepSeekPricingState {
 	return state
 }
 
-// DTO 映射没有请求级解析器，装配时注册同一个渠道与日历来源。
+// DTO mapping has no request resolver. Register only the application resolver,
+// never a resolver carrying an individual request’s frozen prices.
 var deepseekGroupPricing atomic.Pointer[ModelPricingResolver]
 
 // ValidatePeakRateConfig 是高峰倍率配置的唯一校验来源，供 handler 与 service 层共用。

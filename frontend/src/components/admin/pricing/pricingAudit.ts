@@ -19,11 +19,9 @@
  *   3. 规则「整条生效」：命中后由这条规则决定定价，缺哪个必需字段就是缺什么；
  *      默认价卡不会把它补上。因此
  *      **分组规则不完整 + 默认价卡价格完整，也必须判为缺价**。
- *   4. 例外：USD token 规则一个价格都没填时，后端 hasChannelTokenOverrides
- *      判定它「不是价格覆盖、只是登记模型」，运行时定价仍由默认价卡兜底
- *      → 这时缺不缺价看默认价卡（builtinPriceAvailable）。
- *   5. 价卡快照本身不可用时：found===false → 缺「全部必需价格字段」；
- *      非原生动态价且 snapshot_ready===false → 文案表达「价卡尚未就绪」。
+ *   4. USD token 规则只有模型名或倍率时，单价仍取自默认价卡（builtinPriceAvailable）。
+ *   5. 价卡未找到时报告全部必需价格字段。原生动态价只用于预览，即使
+ *      snapshot_ready===false 也可以有可用的输入输出价。
  *
  *   必需价格字段按计费模式判定：
  *   - token 模式：input_price、output_price；币种 CNY 时另需
@@ -35,7 +33,7 @@ import type { Channel, ChannelModelPricing, ModelDefaultPricing } from '@/api/ad
 import type { AdminGroup } from '@/types'
 import type { BillingMode } from '@/constants/channel'
 import { perTokenToMTok } from '@/components/admin/channel/types'
-import { builtinPriceAvailable } from './priceStatus'
+import { builtinPriceAvailable, ruleHasAnyPrice } from './priceStatus'
 
 export type PricingScopeKind = 'channel' | 'group'
 
@@ -230,17 +228,7 @@ export function missingPriceFields(rule: ChannelModelPricing): string[] {
 }
 
 /** 规则里是否填了任何价格（用于区分「手工」与「缺省」）。 */
-export function ruleHasPrices(rule: ChannelModelPricing): boolean {
-  return [
-    rule.input_price,
-    rule.output_price,
-    rule.cache_write_price,
-    rule.cache_read_price,
-    rule.image_input_price,
-    rule.image_output_price,
-    rule.per_request_price
-  ].some((value) => value != null)
-}
+export const ruleHasPrices = ruleHasAnyPrice
 
 /**
  * 规则是否带出了「价格意图」：
@@ -447,15 +435,15 @@ export function buildPriceTableRows(
         if (!model) continue
         const cardUsable = cardStatusOf(model, probe) === 'usable'
         const card = probe.results[model]
-        const useNative = !ruleHasPricingIntent(rule) && cardUsable && card.native_cny
-        const prices = ruleDisplayPrices(rule, useNative ? card : rule)
+        const useCard = cardUsable && !ruleHasPricingIntent(rule)
+        const native = useCard && card.native_cny === true
         rows.push({
           model,
-          currency: useNative ? 'CNY' : rule.currency || 'USD',
+          currency: native ? 'CNY' : rule.currency || 'USD',
           billingMode: rule.billing_mode,
           unit: rule.billing_mode,
-          ...prices,
-          source: ruleHasPrices(rule) ? 'manual' : cardUsable ? 'card' : 'default',
+          ...ruleDisplayPrices(rule, native ? card : rule),
+          source: ruleHasPrices(rule) ? 'manual' : useCard ? 'card' : 'default',
           scope: scope.scope,
           scopeId: scope.scopeId,
           scopeName: scope.scopeName,

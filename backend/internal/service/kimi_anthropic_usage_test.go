@@ -3,6 +3,7 @@ package service
 import (
 	"encoding/json"
 	"testing"
+	"testing/synctest"
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/apicompat"
@@ -231,18 +232,36 @@ func TestCNProviderAnthropicUsageBillsUncachedInput(t *testing.T) {
 			uncachedInput := max(openAIUsage.InputTokens-openAIUsage.CacheReadInputTokens-openAIUsage.CacheCreationInputTokens, 0)
 			require.Equal(t, tt.wantInput, uncachedInput)
 
-			cost, err := billing.CalculateCost(tt.model, UsageTokens{
-				InputTokens:         uncachedInput,
-				OutputTokens:        openAIUsage.OutputTokens,
-				CacheCreationTokens: openAIUsage.CacheCreationInputTokens,
-				CacheReadTokens:     openAIUsage.CacheReadInputTokens,
-			}, 1)
-			require.NoError(t, err)
-			require.Positive(t, cost.InputCost, "uncached input must contribute to the final charge")
+			synctest.Test(t, func(t *testing.T) {
+				cost, err := billing.CalculateCost(tt.model, UsageTokens{
+					InputTokens:         uncachedInput,
+					OutputTokens:        openAIUsage.OutputTokens,
+					CacheCreationTokens: openAIUsage.CacheCreationInputTokens,
+					CacheReadTokens:     openAIUsage.CacheReadInputTokens,
+				}, 1)
+				require.NoError(t, err)
+				require.Positive(t, cost.InputCost, "uncached input must contribute to the final charge")
 
-			pricing, err := billing.GetModelPricing(tt.model)
-			require.NoError(t, err)
-			require.InDelta(t, float64(tt.wantInput)*pricing.InputPricePerToken, cost.InputCost, 1e-12)
+				pricing, err := billing.GetModelPricing(tt.model)
+				require.NoError(t, err)
+				require.InDelta(t, float64(tt.wantInput)*pricing.InputPricePerToken, cost.InputCost, 1e-12)
+			})
 		})
 	}
+}
+
+func TestMergeAnthropicUsagePreservesCacheCreationBreakdownPresence(t *testing.T) {
+	var first apicompat.AnthropicUsage
+	require.NoError(t, json.Unmarshal([]byte(`{"input_tokens":10,"cache_creation":{"ephemeral_5m_input_tokens":2,"ephemeral_1h_input_tokens":3}}`), &first))
+	var later apicompat.AnthropicUsage
+	require.NoError(t, json.Unmarshal([]byte(`{"output_tokens":7,"cache_creation":{"ephemeral_1h_input_tokens":0}}`), &later))
+
+	usage := &ClaudeUsage{}
+	mergeAnthropicUsage(usage, first)
+	mergeAnthropicUsage(usage, later)
+
+	require.Equal(t, 2, usage.CacheCreation5mTokens)
+	require.Equal(t, 0, usage.CacheCreation1hTokens)
+	require.Equal(t, 2, usage.CacheCreationInputTokens)
+	require.Equal(t, 7, usage.OutputTokens)
 }

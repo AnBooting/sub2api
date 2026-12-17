@@ -196,37 +196,58 @@
    </span>
    </template>
 
-   <template #cell-usage="{ row }">
-   <div class="text-sm">
-   <div class="flex items-center gap-1.5">
-   <span class="text-ink-soft">{{ t('keys.today') }}:</span>
-   <span class="font-medium text-ink">
-   {{ formatCustomerCredit((usageStats[row.id]?.today_actual_cost ?? 0).toFixed(4)) }}
-   </span>
-   </div>
-   <div class="mt-0.5 flex items-center gap-1.5">
-   <span class="text-ink-soft">{{ t('keys.total') }}:</span>
-   <span class="font-medium text-ink">
-   {{ formatCustomerCredit((usageStats[row.id]?.total_actual_cost ?? 0).toFixed(4)) }}
-   </span>
-   </div>
-   <!-- Quota progress (if quota is set) -->
-   <div v-if="row.quota > 0" class="mt-1.5">
-   <div class="flex items-center gap-1.5">
-   <span class="text-ink-soft">{{ t('keys.quota') }}:</span>
-   <span :class="[ 'font-medium', row.quota_used >= row.quota ? 'text-danger-500' : row.quota_used >= row.quota * 0.8 ? 'text-warning-500' : 'text-ink ' ]">
-   {{ formatCustomerCredit(row.quota_used?.toFixed(2) || '0.00') }} / {{ formatCustomerCredit(row.quota?.toFixed(2)) }}
-   </span>
-   </div>
-   <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-rule">
-   <div
-   :class="[ 'h-full rounded-full transition-all', row.quota_used >= row.quota ? 'bg-danger-500' : row.quota_used >= row.quota * 0.8 ? 'bg-warning-500' : 'bg-primary-500' ]"
-   :style="{ width: Math.min((row.quota_used / row.quota) * 100, 100) + '%' }"
-   />
-   </div>
-   </div>
-   </div>
-   </template>
+          <template #cell-usage="{ row }">
+            <div class="text-sm">
+              <div class="flex items-center gap-1.5">
+                <span class="text-ink-soft">{{ t('keys.today') }}:</span>
+                <span
+                  v-if="usageLoading"
+                  data-test="usage-pending"
+                  class="inline-block h-3 w-14 animate-pulse rounded bg-rule"
+                />
+                <span v-else-if="usageStats[row.id]" class="font-medium text-ink">
+                  {{ formatCustomerCredit(usageStats[row.id].today_actual_cost, 4) }}
+                </span>
+                <span v-else :title="t('usage.statsUnavailable')">—</span>
+              </div>
+              <div class="mt-0.5 flex items-center gap-1.5">
+                <span class="text-ink-soft">{{ t('keys.total') }}:</span>
+                <span
+                  v-if="usageLoading"
+                  class="inline-block h-3 w-14 animate-pulse rounded bg-rule"
+                />
+                <span v-else-if="usageStats[row.id]" class="font-medium text-ink">
+                  {{ formatCustomerCredit(usageStats[row.id].total_actual_cost, 4) }}
+                </span>
+                <span v-else :title="t('usage.statsUnavailable')">—</span>
+              </div>
+              <!-- Quota progress (if quota is set) -->
+              <div v-if="row.quota > 0" class="mt-1.5">
+                <div class="flex items-center gap-1.5">
+                  <span class="text-ink-soft">{{ t('keys.quota') }}:</span>
+                  <span :class="[
+                    'font-medium',
+                    row.quota_used >= row.quota ? 'text-danger-500' :
+                    row.quota_used >= row.quota * 0.8 ? 'text-warning-500' :
+                    'text-ink'
+                  ]">
+                    {{ formatCustomerCredit(row.quota_used ?? 0, 2) }} / {{ formatCustomerCredit(row.quota, 2) }}
+                  </span>
+                </div>
+                <div class="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-rule">
+                  <div
+                    :class="[
+                      'h-full rounded-full transition-all',
+                      row.quota_used >= row.quota ? 'bg-danger-500' :
+                      row.quota_used >= row.quota * 0.8 ? 'bg-warning-500' :
+                      'bg-primary-500'
+                    ]"
+                    :style="{ width: Math.min((row.quota_used / row.quota) * 100, 100) + '%' }"
+                  />
+                </div>
+              </div>
+            </div>
+          </template>
 
    <template #cell-rate_limit="{ row }">
    <div v-if="row.rate_limit_5h > 0 || row.rate_limit_1d > 0 || row.rate_limit_7d > 0" class="space-y-1.5 min-w-[140px]">
@@ -967,63 +988,54 @@
    @cancel="showResetRateLimitDialog = false"
    />
 
-   <!-- Use Key Modal -->
-   <UseKeyModal
-   :show="showUseKeyModal"
-   :api-key="selectedKey?.key || ''"
-   :base-url="publicSettings?.api_base_url || ''"
-   :platform="selectedKey?.group?.platform || null"
-   :claude-code-only="selectedKey?.group?.claude_code_only || false"
-   :allow-messages-dispatch="selectedKey?.group?.allow_messages_dispatch || false"
-   @close="closeUseKeyModal"
-   />
+    <!-- Use Key Modal -->
+    <UseKeyModal
+      :show="showUseKeyModal"
+      :api-key="selectedKey?.key || ''"
+      :base-url="publicSettings?.api_base_url || ''"
+      :platform="selectedKey?.group?.platform || null"
+      :claude-code-only="selectedKey?.group?.claude_code_only || false"
+      :allow-messages-dispatch="selectedKey?.group?.allow_messages_dispatch || false"
+      @close="closeUseKeyModal"
+    />
 
-   <!-- CCS Client Selection Dialog for Antigravity -->
-   <BaseDialog
-   :show="showCcsClientSelect"
-   :title="t('keys.ccsClientSelect.title')"
-   width="narrow"
-   @close="closeCcsClientSelect"
-   >
-   <div class="space-y-4">
-   <p class="text-sm text-ink-soft">
-   {{ t('keys.ccsClientSelect.description') }}
-	   </p>
-	   <div class="grid grid-cols-2 gap-3">
-	   <button
-	   @click="handleCcsClientSelect('claude')"
-	   class="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-rule dark:border-dark-600 hover:border-primary-500 dark:hover:border-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-all"
-	   >
-	   <Icon name="terminal" size="xl" class="text-ink-soft" />
-	   <span class="font-medium text-ink">{{
-	   t('keys.ccsClientSelect.claudeCode')
-	   }}</span>
-	   <span class="text-xs text-ink-soft">{{
-	   t('keys.ccsClientSelect.claudeCodeDesc')
-	   }}</span>
-	   </button>
-	   <button
-	   @click="handleCcsClientSelect('gemini')"
-	   class="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-rule dark:border-dark-600 hover:border-primary-500 dark:hover:border-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-all"
-	   >
-	   <Icon name="sparkles" size="xl" class="text-ink-soft" />
-	   <span class="font-medium text-ink">{{
-	   t('keys.ccsClientSelect.geminiCli')
-	   }}</span>
-	   <span class="text-xs text-ink-soft">{{
-	   t('keys.ccsClientSelect.geminiCliDesc')
-	   }}</span>
-	   </button>
-	   </div>
-	   </div>
-   <template #footer>
-   <div class="flex justify-end">
-   <button @click="closeCcsClientSelect" class="btn btn-secondary">
-   {{ t('common.cancel') }}
-   </button>
-   </div>
-   </template>
-   </BaseDialog>
+    <!-- CC Switch import options -->
+    <BaseDialog
+      :show="pendingCcsRow !== null"
+      :title="t(selectingCodexTransport ? 'keys.ccsClientSelect.transportTitle' : 'keys.ccsClientSelect.title')"
+      width="narrow"
+      @close="closeCcsClientSelect"
+    >
+      <div class="space-y-4">
+        <p v-if="!selectingCodexTransport" class="text-sm text-ink-soft">
+          {{ t('keys.ccsClientSelect.description') }}
+        </p>
+        <div class="grid grid-cols-2 gap-3">
+          <button
+            v-for="option in ccsClientOptions"
+            :key="option.clientType"
+            type="button"
+            @click="handleCcsClientSelect(option.clientType)"
+            class="flex flex-col items-center gap-2 p-4 rounded-xl border-2 border-rule dark:border-dark-600 hover:border-primary-500 dark:hover:border-primary-500 hover:bg-primary-50 dark:hover:bg-primary-900/20 transition-all"
+          >
+            <Icon :name="option.icon" size="xl" class="text-ink-soft" />
+            <span class="font-medium text-ink">{{
+              t(`keys.ccsClientSelect.${option.label}`)
+            }}</span>
+            <span class="text-xs text-ink-soft">{{
+              t(`keys.ccsClientSelect.${option.label}Desc`)
+            }}</span>
+          </button>
+        </div>
+      </div>
+      <template #footer>
+        <div class="flex justify-end">
+          <button @click="closeCcsClientSelect" class="btn btn-secondary">
+            {{ t('common.cancel') }}
+          </button>
+        </div>
+      </template>
+    </BaseDialog>
 
    <!-- Group Selector Dropdown (Teleported to body to avoid overflow clipping) -->
    <Teleport to="body">
@@ -1277,6 +1289,7 @@ const submitting = ref(false)
 const now = ref(new Date())
 let resetTimer: ReturnType<typeof setInterval> | null = null
 const usageStats = ref<Record<string, BatchApiKeyUsageStats>>({})
+const usageLoading = ref(false)
 const userGroupRates = ref<Record<number, number>>({})
 
 const pagination = ref({
@@ -1301,9 +1314,18 @@ const showDeleteDialog = ref(false)
 const showResetQuotaDialog = ref(false)
 const showResetRateLimitDialog = ref(false)
 const showUseKeyModal = ref(false)
-const showCcsClientSelect = ref(false)
 const showColumnDropdown = ref(false)
 const pendingCcsRow = ref<ApiKey | null>(null)
+const selectingCodexTransport = computed(() => pendingCcsRow.value?.group?.platform === 'openai')
+const ccsClientOptions = computed(() => selectingCodexTransport.value
+  ? [
+      { clientType: 'codex-http', icon: 'terminal', label: 'codexHttp' },
+      { clientType: 'codex-websocket', icon: 'terminal', label: 'codexWebSocket' }
+    ] as const
+  : [
+      { clientType: 'claude', icon: 'terminal', label: 'claudeCode' },
+      { clientType: 'gemini', icon: 'sparkles', label: 'geminiCli' }
+    ] as const)
 const selectedKey = ref<ApiKey | null>(null)
 const copiedKeyId = ref<number | null>(null)
 const groupSelectorKeyId = ref<number | null>(null)
@@ -1495,6 +1517,8 @@ const loadApiKeys = async () => {
   abortController = controller
   const { signal } = controller
   loading.value = true
+  usageStats.value = {}
+  usageLoading.value = false
   try {
    // Build filters
    const filters: {
@@ -1519,19 +1543,11 @@ const loadApiKeys = async () => {
    pagination.value.total = response.total
    pagination.value.pages = response.pages
 
-   // Load usage stats for all API keys in the list
-   if (response.items.length > 0) {
-   const keyIds = response.items.map((k) => k.id)
-   try {
-   const usageResponse = await usageAPI.getDashboardApiKeysUsage(keyIds, { signal })
-   if (signal.aborted) return
-   usageStats.value = usageResponse.stats
-   } catch (e) {
-   if (!isAbortError(e)) {
-   console.error('Failed to load usage stats:', e)
-   }
-   }
-   }
+    // 用量统计要聚合 30 天的 usage_logs，可能比列表慢很多：不阻塞表格渲染，单独加载
+    usageLoading.value = response.items.length > 0
+    if (response.items.length > 0) {
+      void loadUsageStats(response.items.map((k) => k.id), signal)
+    }
   } catch (error) {
    if (isAbortError(error)) {
    return
@@ -1541,6 +1557,22 @@ const loadApiKeys = async () => {
    if (abortController === controller) {
    loading.value = false
    }
+  }
+}
+
+const loadUsageStats = async (keyIds: number[], signal: AbortSignal) => {
+  try {
+    const usageResponse = await usageAPI.getDashboardApiKeysUsage(keyIds, { signal })
+    if (signal.aborted) return
+    usageStats.value = usageResponse.stats
+  } catch (e) {
+    if (!isAbortError(e)) {
+      console.error('Failed to load usage stats:', e)
+    }
+  } finally {
+    if (!signal.aborted) {
+      usageLoading.value = false
+    }
   }
 }
 
@@ -1942,14 +1974,11 @@ const resetRateLimitUsage = async () => {
 const importToCcswitch = (row: ApiKey) => {
   const platform = row.group?.platform || 'anthropic'
 
-  // For antigravity platform, show client selection dialog
-  if (platform === 'antigravity') {
-   pendingCcsRow.value = row
-   showCcsClientSelect.value = true
-   return
+  if (platform === 'antigravity' || platform === 'openai') {
+    pendingCcsRow.value = row
+    return
   }
 
-  // For other platforms, execute directly
   executeCcsImport(row, platform === 'gemini' ? 'gemini' : 'claude')
 }
 
@@ -1984,15 +2013,12 @@ const executeCcsImport = (row: ApiKey, clientType: CcSwitchClientType) => {
 }
 
 const handleCcsClientSelect = (clientType: CcSwitchClientType) => {
-  if (pendingCcsRow.value) {
-   executeCcsImport(pendingCcsRow.value, clientType)
-  }
-  showCcsClientSelect.value = false
-  pendingCcsRow.value = null
+  const row = pendingCcsRow.value
+  closeCcsClientSelect()
+  if (row) executeCcsImport(row, clientType)
 }
 
 const closeCcsClientSelect = () => {
-  showCcsClientSelect.value = false
   pendingCcsRow.value = null
 }
 

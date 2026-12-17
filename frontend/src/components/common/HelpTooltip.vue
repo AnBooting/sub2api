@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, useTemplateRef, nextTick } from 'vue'
+import { getTooltipPosition } from '@/utils/floatingPanel'
 
 const props = withDefaults(defineProps<{
   content?: string
@@ -14,6 +15,9 @@ const show = ref(false)
 const triggerRef = useTemplateRef<HTMLElement>('trigger')
 const tooltipRef = useTemplateRef<HTMLElement>('tooltip')
 const tooltipStyle = ref({ top: '0px', left: '0px' })
+// 上方放不下时翻到图标下方；箭头始终对准图标中心
+const placeBelow = ref(false)
+const arrowLeft = ref('50%')
 
 function openTooltip() {
   show.value = true
@@ -34,7 +38,7 @@ function isInside(container: HTMLElement | null, target: EventTarget | null): bo
 }
 
 // 悬停模式下指针在触发图标与提示框之间往返时保持打开，便于选中提示里的文字。
-function onLeave(event: MouseEvent) {
+function onLeave(event: MouseEvent | FocusEvent) {
   if (props.trigger !== 'hover') return
   if (isInside(tooltipRef.value, event.relatedTarget)) return
   closeTooltip()
@@ -78,12 +82,19 @@ function onViewportChange() {
 
 function updatePosition() {
   const el = triggerRef.value
-  if (!el) return
+  const tip = tooltipRef.value
+  if (!el || !tip) return
   const rect = el.getBoundingClientRect()
-  tooltipStyle.value = {
-    top: `${rect.top + window.scrollY}px`,
-    left: `${rect.left + rect.width / 2 + window.scrollX}px`,
-  }
+  const { width, height } = tip.getBoundingClientRect()
+  const { left, top } = getTooltipPosition(
+    rect,
+    { width, height },
+    document.documentElement.clientWidth || window.innerWidth,
+    window.innerHeight
+  )
+  placeBelow.value = top >= rect.bottom
+  arrowLeft.value = `${rect.left + rect.width / 2 - left}px`
+  tooltipStyle.value = { top: `${top}px`, left: `${left}px` }
 }
 
 onMounted(() => {
@@ -107,6 +118,8 @@ onBeforeUnmount(() => {
     class="group relative ml-1 inline-flex items-center align-middle"
     @mouseenter="onEnter"
     @mouseleave="onLeave"
+    @focusin="onEnter"
+    @focusout="onLeave"
     @click="onClick"
   >
     <!-- 触发图标：视觉 16px，触控面靠 padding 撑到 44px（手机上尤其重要） -->
@@ -129,16 +142,17 @@ onBeforeUnmount(() => {
 
     <!-- Teleport 到 body：躲开弹层/表格的 overflow 裁剪 -->
     <Teleport to="body">
-      <!-- before: 伪元素向下延伸一段透明区域，盖住提示框与触发图标之间的空隙，让指针能连续移入提示框。 -->
+      <!-- before: 伪元素朝触发图标延伸一段透明区域，盖住提示框与图标之间的空隙，让指针能连续移入提示框。 -->
       <div
         ref="tooltip"
         v-show="show"
         role="tooltip"
         :class="[
-          'fixed z-[99999] -translate-x-1/2 -translate-y-full border border-rule-strong bg-surface p-3 text-xs leading-relaxed text-ink shadow-float selection:bg-signal/20 selection:text-ink before:absolute before:inset-x-0 before:top-full before:h-3',
+          'fixed z-[99999] border border-rule-strong bg-surface p-3 text-xs leading-relaxed text-ink shadow-float selection:bg-signal/20 selection:text-ink before:absolute before:inset-x-0 before:h-3',
+          placeBelow ? 'before:bottom-full' : 'before:top-full',
           props.widthClass,
         ]"
-        :style="{ top: `calc(${tooltipStyle.top} - 8px)`, left: tooltipStyle.left, borderRadius: 'var(--radius-cut)' }"
+        :style="{ ...tooltipStyle, borderRadius: 'var(--radius-cut)' }"
         @mouseleave="onTooltipLeave"
       >
         <button
@@ -153,6 +167,10 @@ onBeforeUnmount(() => {
           </svg>
         </button>
         <slot>{{ content }}</slot>
+        <div
+          :class="['absolute h-2 w-2 -translate-x-1/2 rotate-45 border-rule-strong bg-surface', placeBelow ? '-top-1 border-l border-t' : '-bottom-1 border-b border-r']"
+          :style="{ left: arrowLeft }"
+        ></div>
       </div>
     </Teleport>
   </div>

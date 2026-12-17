@@ -21,14 +21,15 @@ const ContextPricingBasisWholeRequest ContextPricingBasis = "whole_request"
 // ContextPricingTier (MinTokens, MaxTokens] 区间内的有效 per-token 单价（USD）。
 // nil 表示该项无价/不计费；MaxTokens 为 nil 表示无上限。
 type ContextPricingTier struct {
-	MinTokens    int
-	MaxTokens    *int
-	Label        string
-	Input        *float64
-	Output       *float64
-	CacheWrite   *float64
-	CacheWrite1h *float64
-	CacheRead    *float64
+	MinTokens     int
+	MaxTokens     *int
+	Label         string
+	Input         *float64
+	Output        *float64
+	CacheWrite    *float64
+	CacheWrite1h  *float64
+	CacheWrite12h *float64
+	CacheRead     *float64
 }
 
 // TimePricingPeriod 分时倍率时段：配置时区当天 [StartTime, EndTime) 内整单费用乘 Multiplier。
@@ -50,6 +51,7 @@ type TimePricingSchedule struct {
 // 单价由真实计费函数探针得出，与扣费同源；单档表示无阶梯。
 // Tiers 为标准时段单价；TimePricing 非 nil 时，落在时段内的请求整单再乘对应倍率。
 type ContextPricingSchedule struct {
+	Currency    string
 	Basis       ContextPricingBasis
 	Tiers       []ContextPricingTier
 	TimePricing *TimePricingSchedule
@@ -126,11 +128,32 @@ func (s *BillingService) ResolveContextPricingSchedule(ctx context.Context, reso
 				}
 			}
 		}
+		if len(resolved.Intervals) > 0 {
+			plan := s.contextPricingBreakpoints(resolver, resolved, in.Model, at)
+			bounds = append(bounds, plan.bounds...)
+		}
 		sort.Ints(bounds)
-		out := &ContextPricingSchedule{Basis: ContextPricingBasisWholeRequest}
+		out := &ContextPricingSchedule{Currency: resolved.BasePricing.Currency, Basis: ContextPricingBasisWholeRequest, TimePricing: resolvedTimePricingSchedule(resolved)}
 		for _, seg := range buildContextSegments(bounds) {
-			rates := card.ratesAt(seg.min+1, at)
-			out.Tiers = append(out.Tiers, ContextPricingTier{MinTokens: seg.min, MaxTokens: seg.max, Input: nativePerToken(rates.Input), Output: nativePerToken(rates.Output), CacheRead: nativePerToken(rates.CacheRead), CacheWrite: nativePerToken(rates.CacheWrite)})
+			n := seg.min + 1
+			tierTokens := n
+			if !resolved.longContextPricingEnabled {
+				tierTokens = 1
+			}
+			price, err := resolver.tokenPricingForUsage(resolved, tierTokens, UsageTokens{InputTokens: n}, at)
+			if err != nil {
+				return nil, err
+			}
+			tier := ContextPricingTier{MinTokens: seg.min, MaxTokens: seg.max, Input: &price.InputPricePerToken, Output: &price.OutputPricePerToken}
+			// Native rate pointers distinguish an unsupported dimension from a free one.
+			rates := card.ratesAt(n, at)
+			if rates.CacheRead != nil {
+				tier.CacheRead = &price.CacheReadPricePerToken
+			}
+			if rates.CacheWrite != nil {
+				tier.CacheWrite = &price.CacheCreationPricePerToken
+			}
+			out.Tiers = append(out.Tiers, tier)
 		}
 		return out, nil
 	}
@@ -164,7 +187,11 @@ func (s *BillingService) ResolveContextPricingSchedule(ctx context.Context, reso
 	tiers = mergeEqualContextTiers(tiers)
 	applyContextTierLabels(tiers, plan)
 
-	return &ContextPricingSchedule{Basis: ContextPricingBasisWholeRequest, Tiers: tiers, TimePricing: resolvedTimePricingSchedule(resolved)}, nil
+	out := &ContextPricingSchedule{Basis: ContextPricingBasisWholeRequest, Tiers: tiers, TimePricing: resolvedTimePricingSchedule(resolved)}
+	if resolved.BasePricing != nil {
+		out.Currency = resolved.BasePricing.Currency
+	}
+	return out, nil
 }
 
 // standardPriceResolved 返回阶梯表探针专用的解析结果副本：剥掉渠道分时倍率。
@@ -276,8 +303,7 @@ func (s *BillingService) contextPricingBreakpoints(resolver *ModelPricingResolve
 	if pricing == nil {
 		return plan
 	}
-	// 此处 pricing 仅取 LongContextInputThreshold 等时间无关字段，
-	// DeepSeek pro→Flash 切换不影响断点结果；时点仍与探针保持一致。
+	// 此处仅取与时间无关的上下文阶梯断点。
 	pricing = s.applyModelSpecificPricingPolicyEx(model, pricing, true, at)
 	if pricing.LongContextInputThreshold <= 0 {
 		return plan
@@ -354,12 +380,18 @@ func probeContextTier(seg contextSegment, resolved *ResolvedPricing, probe func(
 	if err != nil {
 		return tier, err
 	}
-
 	explicit := explicitContextPricingFields(resolved, c)
+	if explicit.cacheWrite12h || (resolved.BasePricing != nil && resolved.BasePricing.CacheCreation12hPricePerToken != nil) {
+		tier.CacheWrite12h, err = probeComponentPrice(func(n int) UsageTokens { return UsageTokens{CacheCreationTokens: n, CacheCreation12hTokens: n} }, c, delta, probe)
+		if err != nil {
+			return tier, err
+		}
+	}
 	tier.Input = contextPricePtr(tier.Input, explicit.input)
 	tier.Output = contextPricePtr(tier.Output, explicit.output)
 	tier.CacheWrite = contextPricePtr(tier.CacheWrite, explicit.cacheWrite)
 	tier.CacheWrite1h = contextPricePtr(tier.CacheWrite1h, explicit.cacheWrite1h)
+	tier.CacheWrite12h = contextPricePtr(tier.CacheWrite12h, explicit.cacheWrite12h)
 	tier.CacheRead = contextPricePtr(tier.CacheRead, explicit.cacheRead)
 	return tier, nil
 }
@@ -403,7 +435,7 @@ func roundContextPrice(v float64) float64 {
 }
 
 type explicitContextFields struct {
-	input, output, cacheWrite, cacheWrite1h, cacheRead bool
+	input, output, cacheWrite, cacheWrite1h, cacheWrite12h, cacheRead bool
 }
 
 // explicitContextPricingFields 判断各项是否被分组卡/渠道定价（含命中区间）显式配置。
@@ -418,12 +450,14 @@ func explicitContextPricingFields(resolved *ResolvedPricing, contextTokens int) 
 	out.output = cp.OutputPrice != nil
 	out.cacheWrite = cp.CacheWritePrice != nil
 	out.cacheWrite1h = cp.CacheWrite1hPrice != nil || cp.CacheWritePrice != nil
+	out.cacheWrite12h = cp.CacheWrite12hPrice != nil
 	out.cacheRead = cp.CacheReadPrice != nil
 	if iv := FindMatchingInterval(resolved.Intervals, contextTokens); iv != nil {
 		out.input = out.input || iv.InputPrice != nil
 		out.output = out.output || iv.OutputPrice != nil
 		out.cacheWrite = out.cacheWrite || iv.CacheWritePrice != nil
 		out.cacheWrite1h = out.cacheWrite1h || iv.CacheWrite1hPrice != nil || iv.CacheWritePrice != nil
+		out.cacheWrite12h = out.cacheWrite12h || iv.CacheWrite12hPrice != nil
 		out.cacheRead = out.cacheRead || iv.CacheReadPrice != nil
 	}
 	return out
@@ -457,7 +491,8 @@ func mergeEqualContextTiers(tiers []ContextPricingTier) []ContextPricingTier {
 
 func sameContextPrices(a, b ContextPricingTier) bool {
 	return samePricePtr(a.Input, b.Input) && samePricePtr(a.Output, b.Output) &&
-		samePricePtr(a.CacheWrite, b.CacheWrite) && samePricePtr(a.CacheWrite1h, b.CacheWrite1h) && samePricePtr(a.CacheRead, b.CacheRead)
+		samePricePtr(a.CacheWrite, b.CacheWrite) && samePricePtr(a.CacheWrite1h, b.CacheWrite1h) &&
+		samePricePtr(a.CacheWrite12h, b.CacheWrite12h) && samePricePtr(a.CacheRead, b.CacheRead)
 }
 
 func samePricePtr(a, b *float64) bool {

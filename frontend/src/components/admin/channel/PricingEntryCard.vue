@@ -61,6 +61,16 @@
       </button>
     </div>
 
+    <p v-if="preview" class="mt-2 text-xs text-ink-soft">
+      {{ t('admin.channels.form.nativePricing') }} · {{ t('admin.channels.form.inputPrice') }} ¥{{ perTokenToMTok(preview.input_price) }}
+      · {{ t('admin.channels.form.outputPrice') }} ¥{{ perTokenToMTok(preview.output_price) }}
+      <span v-if="preview.cache_read_price != null"> · {{ t('admin.channels.form.cacheReadPrice') }} ¥{{ perTokenToMTok(preview.cache_read_price) }}</span>
+      <span v-if="preview.cache_write_price != null"> · {{ t('admin.channels.form.cacheWrite5mPrice') }} ¥{{ perTokenToMTok(preview.cache_write_price) }}</span>
+      <span v-if="preview.cache_write_1h_price != null"> · {{ t('admin.channels.form.cacheWrite1hPrice') }} ¥{{ perTokenToMTok(preview.cache_write_1h_price) }}</span>
+      / MTok
+    </p>
+    <p v-if="lookupError" role="alert" class="mt-2 text-xs text-danger-600">{{ lookupError }}</p>
+
     <!-- Expandable content with transition -->
     <p v-if="preview" class="mt-2 text-xs text-ink-soft">
       {{ t('admin.channels.form.nativePricing') }} · {{ t('admin.channels.form.inputPrice') }} ¥{{ perTokenToMTok(preview.input_price) }}
@@ -134,13 +144,18 @@
                 type="number" step="any" min="0" class="input mt-0.5 text-sm" :placeholder="t('admin.channels.form.pricePlaceholder')" />
             </div>
             <div>
-              <label class="text-xs text-gray-400">{{ t('admin.channels.form.cacheWrite5mPrice') }}</label>
+              <label class="text-xs text-gray-400">{{ t(props.platform === 'openai' ? 'admin.channels.form.cacheWrite30mPrice' : 'admin.channels.form.cacheWrite5mPrice') }}</label>
               <input :value="entry.cache_write_price" @input="emitField('cache_write_price', ($event.target as HTMLInputElement).value)"
                 type="number" step="any" min="0" class="input mt-0.5 text-sm" :placeholder="t('admin.channels.form.pricePlaceholder')" />
             </div>
-            <div>
+            <div v-if="props.platform !== 'openai'">
               <label class="text-xs text-gray-400">{{ t('admin.channels.form.cacheWrite1hPrice') }}</label>
               <input :value="entry.cache_write_1h_price" @input="emitField('cache_write_1h_price', ($event.target as HTMLInputElement).value)"
+                type="number" step="any" min="0" class="input mt-0.5 text-sm" :placeholder="t('admin.channels.form.pricePlaceholder')" />
+            </div>
+            <div v-if="props.platform === 'openai'">
+              <label class="text-xs text-gray-400" :title="t('admin.channels.form.cacheWrite12hHint')">{{ t('admin.channels.form.cacheWrite12hPrice') }}</label>
+              <input :value="entry.cache_write_12h_price" @input="emitField('cache_write_12h_price', ($event.target as HTMLInputElement).value)"
                 type="number" step="any" min="0" class="input mt-0.5 text-sm" :placeholder="t('admin.channels.form.pricePlaceholder')" />
             </div>
             <div>
@@ -160,7 +175,7 @@
             </div>
           </div>
 
-          <div v-if="enableTierMultipliers" class="mt-3 grid max-w-md grid-cols-1 gap-2 sm:grid-cols-2">
+          <div v-if="enableTierMultipliers" class="mt-3 grid max-w-3xl grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-3">
             <div>
               <label class="text-xs text-gray-400">{{ t('admin.channels.form.fastMultiplier') }}</label>
               <input :value="entry.fast_multiplier" @input="emitField('fast_multiplier', ($event.target as HTMLInputElement).value)"
@@ -169,6 +184,11 @@
             <div>
               <label class="text-xs text-gray-400">{{ t('admin.channels.form.flexMultiplier') }}</label>
               <input :value="entry.flex_multiplier" @input="emitField('flex_multiplier', ($event.target as HTMLInputElement).value)"
+                type="number" step="any" min="0.000001" class="input mt-0.5 text-sm" :placeholder="t('admin.channels.form.multiplierPlaceholder')" />
+            </div>
+            <div v-if="props.platform === 'openai'">
+              <label class="text-xs text-gray-400">{{ t('admin.channels.form.ultrafastMultiplier') }}</label>
+              <input :value="entry.ultrafast_multiplier" @input="emitField('ultrafast_multiplier', ($event.target as HTMLInputElement).value)"
                 type="number" step="any" min="0.000001" class="input mt-0.5 text-sm" :placeholder="t('admin.channels.form.multiplierPlaceholder')" />
             </div>
           </div>
@@ -189,6 +209,7 @@
                 v-for="(iv, idx) in entry.intervals"
                 :key="idx"
                 :interval="iv"
+                :platform="props.platform"
                 :mode="entry.billing_mode"
                 :enable-multipliers="enableTierMultipliers"
                 @update="updateInterval(idx, $event)"
@@ -315,7 +336,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed } from 'vue'
+import { ref, computed, nextTick } from 'vue'
 import { useI18n } from 'vue-i18n'
 import Select from '@/components/common/Select.vue'
 import Icon from '@/components/icons/Icon.vue'
@@ -327,7 +348,7 @@ import { perTokenToMTok, getPlatformTagClass, isValidPositiveMultiplier, validat
 import { REASONING_EFFORT_LEVELS, type ReasoningEffortLevel } from '@/constants/channel'
 import type { BillingMode } from '@/api/admin/channels'
 import channelsAPI from '@/api/admin/channels'
-import { applyPriceSnapshot, hasManualBasePricing, hasManualPricing, usablePriceSnapshot } from '@/utils/channelPricingSnapshot'
+import { applyPriceSnapshot, canAutoPrice } from '@/utils/channelPricingSnapshot'
 
 const { t } = useI18n()
 
@@ -389,6 +410,7 @@ function addInterval() {
     min_tokens: 0, max_tokens: null, tier_label: '',
     input_price: null, output_price: null, cache_write_price: null,
     cache_write_1h_price: null,
+    cache_write_12h_price: null,
     cache_read_price: null, per_request_price: null,
     input_multiplier: null, output_multiplier: null,
     cache_write_multiplier: null, cache_read_multiplier: null,
@@ -406,6 +428,7 @@ function addMediaTier() {
     min_tokens: 0, max_tokens: null, tier_label: labels[intervals.length] || '',
     input_price: null, output_price: null, cache_write_price: null,
     cache_write_1h_price: null,
+    cache_write_12h_price: null,
     cache_read_price: null, per_request_price: null,
     input_multiplier: null, output_multiplier: null,
     cache_write_multiplier: null, cache_read_multiplier: null,
@@ -426,7 +449,7 @@ function removeInterval(idx: number) {
   emit('update', { ...props.entry, intervals })
 }
 
-const preview = computed(() => !hasManualPricing(props.entry) && props.entry.nativePreview)
+const preview = computed(() => canAutoPrice(props.entry) && props.entry.nativePreview)
 const lookupError = ref('')
 let lookupId = 0
 
@@ -436,22 +459,23 @@ async function onModelsUpdate(newModels: string[]) {
   const oldModels = props.entry.models
   const entry = { ...props.entry, models: newModels, nativePreview: undefined }
   emit('update', entry)
-  if (oldModels.length || newModels.length !== 1 || hasManualBasePricing(entry) || newModels[0].includes('*')) return
+  // Only the first model in a new entry may supply a default price.
+  if (oldModels.length || newModels.length !== 1 || !canAutoPrice(entry) || newModels[0].includes('*')) return
 
   const model = newModels[0]
+  const isCurrent = () => id === lookupId && props.entry.models.length === 1 &&
+    props.entry.models[0] === model && canAutoPrice(props.entry)
   try {
     const price = await channelsAPI.getModelDefaultPricing(model)
-    if (id !== lookupId || hasManualBasePricing(props.entry)) return
-    const current = { ...props.entry, models: newModels, nativePreview: undefined }
-    if (price.native_cny && !hasManualPricing(current)) {
-      emit('update', { ...current, nativePreview: price })
-    } else if (!price.native_cny && usablePriceSnapshot(price)) {
-      emit('update', applyPriceSnapshot(current, price))
-    } else {
-      lookupError.value = t('admin.channels.form.autoPricingMissing', { models: model })
-    }
-  } catch (error) {
-    if (id === lookupId) lookupError.value = error instanceof Error ? error.message : t('admin.channels.form.autoPricingError')
+    // Wait for the parent to propagate any pending manual edits before applying the quote.
+    await nextTick()
+    if (!isCurrent()) return
+    const updated = applyPriceSnapshot(props.entry, price)
+    if (updated) emit('update', updated)
+    else lookupError.value = t('admin.channels.form.autoPricingMissing', { models: model })
+  } catch {
+    await nextTick()
+    if (isCurrent()) lookupError.value = t('admin.channels.form.autoPricingError')
   }
 }
 </script>

@@ -2,6 +2,15 @@ import { describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import PlazaModelPricingTable from '../PlazaModelPricingTable.vue'
 import type { PlazaModel } from '@/api/modelPlaza'
+import { configureBillingCredits } from '@/utils/billingCredits'
+
+const { copyToClipboard } = vi.hoisted(() => ({
+  copyToClipboard: vi.fn().mockResolvedValue(true)
+}))
+
+vi.mock('@/composables/useClipboard', () => ({
+  useClipboard: () => ({ copyToClipboard })
+}))
 
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
@@ -58,6 +67,47 @@ function mountTable(
 }
 
 describe('PlazaModelPricingTable', () => {
+  it('copies the exact model ID from the clicked pricing row', async () => {
+    const model = tokenModel({
+      name: 'provider/Model-v2',
+      time_pricing: {
+        timezone: 'Asia/Shanghai',
+        periods: [{ start_time: '09:00', end_time: '12:00', multiplier: 0.5 }]
+      }
+    })
+    const wrapper = mountTable([tokenModel(), model], 1)
+    const rows = wrapper.findAll('tbody tr').filter(row => row.text().includes(model.name))
+    expect(rows).toHaveLength(2)
+
+    for (const row of rows) {
+      const button = row.get('button[aria-label="modelPlaza.table.copyModelId"]')
+      await button.trigger('click')
+    }
+
+    expect(copyToClipboard.mock.calls).toEqual([[model.name], [model.name]])
+    wrapper.unmount()
+  })
+
+  it.each([false, true])('shows independent 12h prices without a 1h label (intervals=%s)', (intervals) => {
+    const model = tokenModel({ name: 'gpt-6-luna', platform: 'openai' })
+    model.pricing!.cache_write_price = null
+    model.pricing!.cache_write_12h_price = 2e-6
+    model.pricing!.cache_read_price = null
+    model.official_pricing = { input_price: 1e-6, output_price: 5e-6, cache_write_price: null, cache_write_12h_price: 4e-6, cache_read_price: null }
+    if (intervals) {
+      model.pricing!.intervals = [{ min_tokens: 0, max_tokens: null, input_price: null, output_price: null, cache_write_price: null, cache_write_12h_price: 2e-6, cache_read_price: null, per_request_price: null }]
+      model.official_pricing.intervals = [{ min_tokens: 0, max_tokens: null, input_price: 1e-6, output_price: 5e-6, cache_write_price: null, cache_write_12h_price: 4e-6, cache_read_price: null, per_request_price: null }]
+    }
+    const wrapper = mountTable([model], 0.5)
+    try {
+      expect(wrapper.text()).toContain('(12h $1.00)')
+      expect(wrapper.text()).toContain('(12h $4.00)')
+      expect(wrapper.text()).not.toContain('(1h')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it.each([
     { enabled: true, multiplier: 1, userRate: 0.05, expected: 1 },
     { enabled: true, multiplier: 0.5, userRate: null, expected: 0.5 },
@@ -85,6 +135,68 @@ describe('PlazaModelPricingTable', () => {
     }
   })
 
+
+  it('keeps 30m and 12h independent in timed CNY and official USD tiers without inventing 1h', () => {
+    const model = tokenModel({
+      platform: 'openai',
+      time_pricing: { timezone: 'UTC', periods: [{ start_time: '00:00', end_time: '06:00', multiplier: 0.25 }] }
+    })
+    const interval = {
+      min_tokens: 0, max_tokens: null, input_price: null, output_price: null,
+      cache_write_price: null, cache_read_price: null, per_request_price: null
+    }
+    model.pricing = {
+      ...model.pricing!, currency: 'CNY', cache_write_price: 2e-6, cache_write_12h_price: 4e-6,
+      intervals: [
+        { ...interval, max_tokens: 1000, cache_write_multiplier: 2 },
+        { ...interval, min_tokens: 1000, max_tokens: 2000, cache_write_price: 6e-6 },
+        { ...interval, min_tokens: 2000, cache_write_price: 8e-6, cache_write_12h_price: 0 }
+      ]
+    }
+    model.official_pricing = {
+      ...model.official_pricing!, currency: 'USD', cache_write_1h_price: null,
+      intervals: [{ ...interval, cache_write_price: 9e-6, cache_write_12h_price: 12e-6 }]
+    }
+    const wrapper = mountTable([model], 1, 0.5)
+    try {
+      const [normal, timed] = wrapper.findAll('tbody tr')
+      const tiers = normal.findAll('td')[3].findAll('[data-tier]')
+      expect(tiers[0].text()).toContain('(30m ¥2.00)')
+      expect(tiers[0].text()).toContain('(12h ¥4.00)')
+      expect(tiers[1].text()).toContain('(12h ¥3.00)')
+      expect(tiers[2].text()).toContain('(12h ¥0.00)')
+      expect(timed.findAll('td')[3].text()).toContain('(12h ¥1.00)')
+      for (const row of [normal, timed]) {
+        expect(row.findAll('td')[6].text()).toContain('(30m $9.00)')
+        expect(row.findAll('td')[6].text()).toContain('(12h $12.00)')
+        expect(row.text()).not.toContain('(1h ')
+      }
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('labels OpenAI short writes only with real TTL data, leaving legacy 1h quotes untouched', () => {
+    const legacy = tokenModel({ platform: 'openai' })
+    const current = tokenModel({ platform: 'openai', name: 'with-ttl' })
+    current.pricing = { ...current.pricing!, cache_write_1h_price: 3.75e-6, cache_write_12h_price: 6e-6 }
+    current.official_pricing = { ...current.official_pricing!, currency: 'CNY', cache_write_1h_price: null, cache_write_12h_price: 8e-6 }
+    const wrapper = mountTable([legacy, current], 0.5)
+    try {
+      const rows = wrapper.findAll('tbody tr')
+      const old = rows.find(row => row.text().includes(legacy.name))!
+      expect(old.text()).not.toMatch(/30m|12h/)
+      expect(old.text()).toContain('(1h $6.00)')
+      const row = rows.find(row => row.text().includes(current.name))!
+      expect(row.text()).toContain('(30m $1.875)')
+      expect(row.text()).toContain('(12h $3.00)')
+      expect(row.text()).toContain('(12h ¥8.00)')
+      expect(row.text()).not.toContain('(1h ')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('applies video independent rates to resolution tiers', () => {
     const model = tokenModel({ name: 'video-tier-test', official_pricing: null })
     model.pricing!.billing_mode = 'video'
@@ -100,6 +212,45 @@ describe('PlazaModelPricingTable', () => {
     expect(wrapper.text()).toContain('availableChannels.pricing.unitPerSecond')
     expect(wrapper.text()).not.toContain('modelPlaza.table.perUnitRequest')
     expect(wrapper.text()).toContain('$1.00')
+    wrapper.unmount()
+  })
+
+  it('uses each source currency without applying the paid rate to the reference price', () => {
+    const model = tokenModel()
+    model.pricing!.currency = 'CNY'
+    model.official_pricing!.currency = 'USD'
+    const wrapper = mountTable([model], 0.5)
+    const cells = wrapper.findAll('tbody td')
+    expect(cells[1].text()).toBe('¥1.50')
+    expect(cells[2].text()).toBe('¥7.50')
+    expect(cells[3].text()).toContain('¥1.875')
+    expect(cells[4].text()).toBe('$3.00')
+    wrapper.unmount()
+  })
+
+  it('keeps configured credit mode independent of the original official currency without FX', () => {
+    const model = tokenModel()
+    model.official_pricing!.currency = 'CNY'
+    configureBillingCredits(true)
+    try {
+      const wrapper = mountTable([model], 0.5)
+      const cells = wrapper.findAll('tbody td')
+      expect(cells[1].text()).toMatch(/^1[.]50 (credits|额度)$/)
+      expect(cells[4].text()).toBe('¥3.00')
+      wrapper.unmount()
+    } finally {
+      configureBillingCredits(false)
+    }
+  })
+
+  it('does not round a small time multiplier before calculating the price', () => {
+    const model = tokenModel({
+      time_pricing: { timezone: 'UTC', periods: [{ start_time: '01:00', end_time: '08:00', multiplier: 0.25 }] }
+    })
+    const wrapper = mountTable([model], 0.05)
+    const cells = wrapper.findAll('tbody tr')[1].findAll('td')
+    expect(cells[1].text()).toBe('$0.0375')
+    expect(cells[7].text()).toBe('0.0125x')
     wrapper.unmount()
   })
 

@@ -2,8 +2,8 @@
   <BaseDialog :show="show" :title="t('admin.users.attributes.title')" width="wide" @close="emit('close')">
     <div class="space-y-4">
       <!-- Header with Add Button -->
-      <div class="flex items-center justify-between">
-   <p class="text-sm text-ink-soft">
+      <div class="flex flex-wrap items-center justify-between gap-3">
+        <p class="text-sm text-ink-soft">
           {{ t('admin.users.attributes.description') }}
         </p>
         <button @click="openCreateModal" class="btn btn-primary btn-sm">
@@ -48,9 +48,9 @@
 
           <!-- Attribute Info -->
           <div class="min-w-0 flex-1">
-            <div class="flex items-center gap-2">
-   <span class="font-medium text-ink">{{ attr.name }}</span>
-   <span class="rounded bg-paper-inset px-1.5 py-0.5 font-mono text-xs text-ink-soft">
+            <div class="flex flex-wrap items-center gap-2 [overflow-wrap:anywhere]">
+              <span class="font-medium text-ink">{{ attr.name }}</span>
+              <span class="rounded bg-paper-inset px-1.5 py-0.5 font-mono text-xs text-ink-soft">
                 {{ attr.key }}
               </span>
               <span v-if="attr.required" class="badge badge-danger text-xs">

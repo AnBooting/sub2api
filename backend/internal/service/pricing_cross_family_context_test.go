@@ -21,17 +21,27 @@ type crossFamilySnapshotCacheStub struct {
 	inflightSnapshotCacheStub
 }
 
+// Snapshot reads now omit disabled or temporarily unschedulable accounts.
+func (s *crossFamilySnapshotCacheStub) setTargets(id int64, platform string, accounts []Account) {
+	targets := append([]Account(nil), accounts...)
+	for i := range targets {
+		targets[i].Status = StatusActive
+		targets[i].Schedulable = true
+	}
+	s.set(id, platform, targets)
+}
+
 func crossFamilyGatewaySnapshot(svc *GatewayService, groupIDs map[int64]string, accounts []Account) {
 	snap := &crossFamilySnapshotCacheStub{inflightSnapshotCacheStub{byBucket: map[string][]Account{}}}
 	for gid, platform := range groupIDs {
-		snap.set(gid, platform, accounts)
+		snap.setTargets(gid, platform, accounts)
 	}
 	attachInflightSnapshot(svc, &snap.inflightSnapshotCacheStub)
 }
 
 func crossFamilyOpenAISnapshot(svc *OpenAIGatewayService, groupID *int64, platform string, accounts []Account) {
 	snap := &crossFamilySnapshotCacheStub{inflightSnapshotCacheStub{byBucket: map[string][]Account{}}}
-	snap.set(derefGroupID(groupID), platform, accounts)
+	snap.setTargets(derefGroupID(groupID), platform, accounts)
 	repo := &inflightCountingAccountRepo{}
 	svc.accountRepo = repo
 	svc.schedulerSnapshot = NewSchedulerSnapshotService(snap, nil, repo, nil, svc.cfg)

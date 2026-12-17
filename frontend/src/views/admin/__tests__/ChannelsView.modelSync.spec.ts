@@ -8,7 +8,8 @@ import {
 } from '@/constants/platformCatalog'
 import ChannelsView from '@/views/admin/ChannelsView.vue'
 
-const { listChannels, getGroups, syncUpstreamModels, getModelDefaultPricing, getModelMappingCandidates, showSuccess, showError } = vi.hoisted(() => ({
+const { listChannels, createChannel, getGroups, syncUpstreamModels, getModelDefaultPricing, getModelMappingCandidates, showSuccess, showError } = vi.hoisted(() => ({
+  createChannel: vi.fn(),
   listChannels: vi.fn(),
   getGroups: vi.fn(),
   syncUpstreamModels: vi.fn(),
@@ -20,7 +21,7 @@ const { listChannels, getGroups, syncUpstreamModels, getModelDefaultPricing, get
 
 vi.mock('@/api/admin', () => ({
   adminAPI: {
-    channels: { list: listChannels, getModelDefaultPricing },
+    channels: { list: listChannels, create: createChannel, getModelDefaultPricing },
     groups: { getAll: getGroups, getModelMappingCandidates, syncUpstreamModels },
     settings: { getWebSearchEmulationConfig: vi.fn().mockResolvedValue({ enabled: false }) }
   }
@@ -207,6 +208,21 @@ describe('ChannelsView pricing model sync', () => {
       models: ['deepseek-flash-latest'], nativePreview: card, input_price: null, output_price: null, cache_write_price: null
     })
     expect(showSuccess).toHaveBeenCalledWith('admin.channels.form.autoPricingNative')
+    const component = wrapper.findComponent({ name: 'PricingEntryCard' })
+    component.vm.$emit('update', { ...component.props('entry'), fast_multiplier: 1.7 })
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'admin.channels.form.autoPricing')!.trigger('click')
+    await flushPromises()
+    expect(getModelDefaultPricing).toHaveBeenCalledTimes(2)
+    expect(component.props('entry')).toMatchObject({ fast_multiplier: 1.7, nativePreview: card })
+    await wrapper.get('#channel-form input[required]').setValue('native preview')
+    await wrapper.get('#channel-form').trigger('submit')
+    await flushPromises()
+    expect(createChannel).toHaveBeenCalledOnce()
+    const saved = createChannel.mock.calls[0][0].model_pricing[0]
+    expect(saved).toMatchObject({ currency: 'USD', input_price: null, output_price: null, cache_write_price: null, fast_multiplier: 1.7 })
+    expect(saved).not.toHaveProperty('nativePreview')
+    expect(saved).not.toHaveProperty('native_cny')
     expect(showError).not.toHaveBeenCalled()
     wrapper.unmount()
   })

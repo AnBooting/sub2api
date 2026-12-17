@@ -176,6 +176,90 @@
     @apply panel-foot;
   }
 
+  /* 仅登录布局采用门户色；独立页、主题切换和 Teleport 弹窗仍沿用各自的令牌。 */
+  .portal-layout {
+    --portal-blue: 0 114 191;
+    --portal-header-height: 50px;
+    --portal-sidebar-width: 213px;
+    --font-display: var(--font-ui);
+    --radius-cut: 6px;
+    --on-signal: 255 255 255;
+  }
+  .portal-layout.portal-collapsed {
+    --portal-sidebar-width: 68px;
+  }
+  :root:not(.dark) .portal-layout {
+    --paper: 245 246 248;
+    --paper-inset: 237 241 246;
+    --surface: 255 255 255;
+    --surface-raised: 255 255 255;
+    --rule: 224 230 238;
+    --rule-strong: 200 209 221;
+    --ink: 32 39 49;
+    --ink-soft: 66 80 99;
+    --ink-faint: 93 106 125;
+    --signal: var(--portal-blue);
+    --c-cobalt-50: 235 245 255;
+    --c-cobalt-100: 222 237 251;
+    --c-cobalt-500: var(--portal-blue);
+    --c-cobalt-600: 0 98 173;
+    --c-cobalt-700: 0 82 147;
+    --c-cobalt-800: 0 67 120;
+  }
+  .portal-header,
+  .sidebar-header {
+    height: var(--portal-header-height);
+    background: rgb(var(--portal-blue));
+  }
+  .portal-header :focus-visible,
+  .sidebar-header :focus-visible {
+    outline-color: rgb(var(--on-signal));
+  }
+  :is(.portal-header, .sidebar-header) .dropdown :focus-visible {
+    outline-color: rgb(var(--signal));
+  }
+  @media (min-width: 1024px) {
+    .portal-content {
+      margin-left: var(--portal-sidebar-width);
+    }
+  }
+
+  .gateway-dashboard h1 {
+    @apply text-xl font-semibold;
+  }
+  .gateway-dashboard :is(.panel, .card) {
+    box-shadow: none;
+  }
+  .gateway-dashboard .stat-value {
+    font-variant-numeric: tabular-nums;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .gateway-dashboard .stat-trend {
+    flex-wrap: wrap;
+    overflow-wrap: anywhere;
+  }
+
+  /* 旧日期选择器固定最小宽度为 320px，手机上改为留边的可滚动浮层。 */
+  @media (max-width: 639px) {
+    .portal-layout .gateway-dashboard .date-picker-dropdown {
+      position: fixed;
+      inset: calc(var(--portal-header-height) + 0.5rem) 0.75rem auto;
+      margin: 0;
+      min-width: 0;
+      max-height: calc(100dvh - 8rem);
+      overflow-y: auto;
+      overscroll-behavior: contain;
+    }
+    .portal-layout .gateway-dashboard .date-picker-custom {
+      flex-direction: column;
+      align-items: stretch;
+    }
+    .portal-layout .gateway-dashboard .date-picker-separator {
+      display: none;
+    }
+  }
+
   /* ============ 图签（页面顶部） ============ */
   .gateway-dashboard h1 {
     @apply text-xl font-semibold;
@@ -607,10 +691,10 @@
   }
 
   /* ============ 侧栏与导航 ============ */
-  /* 桌面：常驻导轨，宽度由 lg:w-60 / lg:w-[76px] 控制。
-   * 移动：抽屉，宽度走下面的媒体查询，位置由 translate-x 控制。 */
+  /* 桌面导轨及正文共用宽度；移动抽屉不受桌面折叠偏好影响。 */
   .sidebar {
-    @apply fixed inset-y-0 left-0 z-40 flex w-60 flex-col border-r border-rule bg-surface;
+    @apply fixed inset-y-0 left-0 z-40 flex flex-col border-r border-rule bg-surface;
+    width: var(--portal-sidebar-width);
     @apply transition-transform duration-200;
     transition-property: width, transform;
     transition-timing-function: var(--ease-cut);
@@ -619,30 +703,35 @@
   }
 
   .sidebar-header {
-    @apply flex h-12 shrink-0 items-center gap-2.5 px-3 sm:h-14;
-    background: rgb(var(--c-cobalt-500));
+    @apply flex shrink-0 items-center gap-2.5 px-3;
     transition: padding var(--motion-base) var(--ease-cut), gap var(--motion-base) var(--ease-cut);
   }
 
   .sidebar-nav {
-    @apply flex-1 overflow-y-auto px-2 py-3;
+    @apply flex-1 overflow-y-auto px-[7px] py-2.5;
     -webkit-overflow-scrolling: touch;
     overscroll-behavior: contain;
   }
 
   .sidebar-link {
-    @apply relative flex items-center gap-2.5 overflow-hidden px-2.5 py-2 text-[0.8125rem] font-medium;
+    @apply relative flex items-center gap-2 overflow-hidden px-2.5 py-1.5 text-xs font-medium;
     @apply text-ink-soft transition-colors duration-100;
     @apply hover:bg-paper-inset hover:text-ink;
-    border-radius: var(--radius-cut);
-    min-height: 2.125rem;
+    border-radius: 3px;
+    min-height: 33px;
+  }
+  @media (min-width: 1024px) {
+    .sidebar-link > svg {
+      @apply h-4 w-4;
+    }
   }
   .dark .sidebar-link {
     @apply hover:bg-dark-800;
   }
 
+  /* 浅蓝色块和左侧导轨共同标记当前页。 */
   .sidebar-link-active {
-    @apply bg-primary-100 font-semibold text-primary-800 hover:bg-primary-100 hover:text-primary-800;
+    @apply bg-primary-100 font-semibold text-primary-700 hover:bg-primary-100 hover:text-primary-800;
   }
   .sidebar-link-active::before {
     content: '';

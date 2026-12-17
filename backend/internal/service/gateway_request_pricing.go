@@ -143,7 +143,7 @@ type gatewayTokenRequestPricingAtCtxKey struct{}
 type gatewayTokenRequestBillingGroupCtxKey struct{}
 type requestPricingSnapshotCtxKey struct{}
 
-// RequestPricingSnapshot holds immutable peak scope and calendar rules captured at admission.
+// RequestPricingSnapshot captures the peak scope and calendar together.
 // It does not claim to freeze unrelated catalogue updates or group settings.
 type RequestPricingSnapshot struct {
 	deepseekPeak     DeepSeekPeakPolicy
@@ -247,6 +247,17 @@ func gatewayTokenRequestPricingAtFromContext(ctx context.Context) (time.Time, bo
 func GatewayTokenRequestPricingAtFromContext(ctx context.Context) time.Time {
 	pricingAt, _ := gatewayTokenRequestPricingAtFromContext(ctx)
 	return pricingAt
+}
+
+// RequestPricingAtFromContext returns the frozen request pricing timestamp from
+// either the OpenAI gateway or shared gateway request context.
+func RequestPricingAtFromContext(ctx context.Context) time.Time {
+	if ctx != nil {
+		if pricingAt, ok := ctx.Value(openAIPricingAtCtxKey{}).(time.Time); ok && !pricingAt.IsZero() {
+			return pricingAt
+		}
+	}
+	return GatewayTokenRequestPricingAtFromContext(ctx)
 }
 
 func gatewayTokenRequestBillingGroupFromContext(ctx context.Context) *Group {
