@@ -382,7 +382,8 @@ func directDeepSeekGroupID(ctx context.Context, groupID *int64, platform string)
 
 func isOpenAIAPIKeyBoundToDeepSeekGroup(account *Account, groupID int64) bool {
 	return groupID != 0 && account.IsOpenAIApiKey() &&
-		account.matchesSchedulingGroup(&groupID) && isCustomOpenAITierEndpoint(account.GetOpenAIBaseURL())
+		account.matchesSchedulingGroup(&groupID) && isCustomOpenAITierEndpoint(account.GetOpenAIBaseURL()) &&
+		account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityChatCompletions)
 }
 
 func openAIAPIKeyClaimsDeepSeekModel(account *Account, model string) bool {

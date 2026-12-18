@@ -266,7 +266,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 				platform := a.Platform
 				boundOpenAI := g.Platform == PlatformDeepseek && a.Platform == PlatformOpenAI
 				if boundOpenAI {
-					if !isOpenAIAPIKeyBoundToDeepSeekGroup(a, g.ID) || !a.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityChatCompletions) {
+					if !isOpenAIAPIKeyBoundToDeepSeekGroup(a, g.ID) {
 						continue
 					}
 					platform = PlatformDeepseek

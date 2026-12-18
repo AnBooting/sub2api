@@ -121,6 +121,86 @@ func TestRegularDeepSeekGroupRoutesOpenAIAPIKey(t *testing.T) {
 	})
 }
 
+func TestRegularDeepSeekChatSettlesBoundOpenAIAPIKeyAtSelectedGroupPrice(t *testing.T) {
+	const model = "deepseek-flash"
+	peak := time.Date(2026, 10, 12, 10, 0, 0, 0, deepSeekLocation)
+	// 1,000 input and 250 output tokens cost 0.005 at the manual base rates.
+	// The group's independent 0.8 multiplier makes the balance debit 0.004.
+	for _, tc := range []struct {
+		name       string
+		at         time.Time
+		groupID    int64
+		channelIDs []int64
+		wantDebit  float64
+	}{
+		{"selected at peak", peak, 17, nil, 0.008},
+		{"other group at peak", peak, 42, nil, 0.004},
+		{"selected at noon", peak.Add(2 * time.Hour), 17, nil, 0.004},
+		{"group and channel match once", peak, 17, []int64{9}, 0.008},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logs := &openAIRecordUsageLogRepoStub{inserted: true}
+			bills := &openAIRecordUsageBillingRepoStub{}
+			svc := newOpenAIRecordUsageServiceWithBillingRepoForTest(logs, bills, nil, nil, nil)
+			svc.cfg = rawChatCompletionsTestConfig()
+			svc.cfg.RunMode = config.RunModeStandard
+			svc.billingService = newNativeBillingTest(t)
+			in, out, zero := 3e-6, 8e-6, 0.0
+			resolver, key := pricingSafetyResolver(t, svc.billingService, model, "channel", ChannelModelPricing{
+				Models: []string{model}, Currency: "CNY", InputPrice: &in, OutputPrice: &out, CacheReadPrice: &zero, CacheWritePrice: &zero,
+			})
+			svc.resolver, svc.channelService = resolver, resolver.channelService
+			key.ID, key.User = 81, &User{ID: 91}
+			key.Group.Status, key.Group.Hydrated, key.Group.RateMultiplier = StatusActive, true, 0.8
+			account := Account{
+				ID: 61, GroupIDs: []int64{key.Group.ID}, Platform: PlatformOpenAI, Type: AccountTypeAPIKey,
+				Status: StatusActive, Schedulable: true, Concurrency: 1,
+				Credentials: map[string]any{"base_url": "https://deepseek.example/v1", "api_key": "test-key", "model_mapping": map[string]any{model: model}},
+				Extra:       map[string]any{openai_compat.ExtraKeyResponsesMode: "force_chat_completions"},
+			}
+			svc.accountRepo = schedulerGroupAwareOpenAIAccountRepo{schedulerTestOpenAIAccountRepo{accounts: []Account{account}}}
+			upstream := &httpUpstreamRecorder{resp: &http.Response{
+				StatusCode: http.StatusOK, Header: http.Header{"Content-Type": {"application/json"}, "X-Request-Id": {"chat-deepseek"}},
+				Body: io.NopCloser(strings.NewReader(`{"id":"chatcmpl_1","object":"chat.completion","model":"deepseek-flash","choices":[{"index":0,"message":{"role":"assistant","content":"hello"},"finish_reason":"stop"}],"usage":{"prompt_tokens":1000,"completion_tokens":250,"total_tokens":1250}}`)),
+			}}
+			svc.httpUpstream = upstream
+			ctx := context.WithValue(context.Background(), ctxkey.Group, key.Group)
+			pricing := svc.billingService.pricingService
+			require.NoError(t, pricing.UpdateControls(ctx, PricingControls{NativeCNYEnabled: true, DeepSeekPeak: &DeepSeekPeakPolicy{
+				Mode: "selected", GroupIDs: []int64{tc.groupID}, ChannelIDs: tc.channelIDs,
+			}}))
+			mapping, _ := svc.ResolveChannelMappingAndRestrict(ctx, key.GroupID, model)
+			require.NoError(t, svc.ValidateNativePricingRequest(ctx, key, InflightEstimateRequest{Kind: InflightEstimateToken, Model: model, PricingAt: tc.at}))
+			// Direct DeepSeek Chat captures the policy without an OpenAI locked billing bundle.
+			ctx, _ = svc.WithOpenAIRequestPricingContext(ctx, key.GroupID)
+			selection, _, err := svc.SelectAccountWithSchedulerForCapability(ctx, key.GroupID, "", "", mapping.MappedModel, nil,
+				OpenAIUpstreamTransportAny, OpenAIEndpointCapabilityChatCompletions, false, false, true, key.Group.Platform)
+			require.NoError(t, err)
+			require.Equal(t, account.ID, selection.Account.ID)
+			body := []byte(`{"model":"deepseek-flash","messages":[{"role":"user","content":"hello"}]}`)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/chat/completions", bytes.NewReader(body)).WithContext(ctx)
+			result, err := svc.ForwardAsChatCompletions(ctx, c, selection.Account, body, "", "")
+			require.NoError(t, err)
+			require.Equal(t, "https://deepseek.example/v1/chat/completions", upstream.lastReq.URL.String())
+
+			// A settings change before asynchronous settlement must not reprice this request.
+			require.NoError(t, pricing.UpdateControls(ctx, PricingControls{NativeCNYEnabled: true, DeepSeekPeak: &DeepSeekPeakPolicy{Mode: "off"}}))
+			usageCtx := WithRequestPricingSnapshot(context.Background(), RequestPricingSnapshotFromContext(ctx))
+			require.NoError(t, svc.RecordUsage(usageCtx, &OpenAIRecordUsageInput{
+				Result: result, APIKey: key, User: key.User, Account: selection.Account, PricingAt: tc.at,
+				QuotaPlatform: QuotaPlatform(ctx, key), ChannelUsageFields: mapping.ToUsageFields(model, result.UpstreamModel),
+			}))
+			require.Equal(t, 1, bills.calls)
+			require.Equal(t, account.ID, bills.lastCmd.AccountID)
+			require.InDelta(t, tc.wantDebit, bills.lastCmd.BalanceCost, 1e-12)
+			require.Equal(t, 1, logs.calls)
+			require.Equal(t, key.GroupID, logs.lastLog.GroupID)
+			require.InDelta(t, tc.wantDebit, logs.lastLog.ActualCost, 1e-12)
+		})
+	}
+}
+
 func TestRegularDeepSeekGroupFreezesBoundOpenAIAPIKeyForBilling(t *testing.T) {
 	const requested, upstream = "deepseek-v4-flash", "deepseek-flash"
 	groupID := int64(41)

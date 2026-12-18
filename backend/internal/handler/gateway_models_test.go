@@ -1095,6 +1095,61 @@ func TestDefaultModelIDsForPlatform_TypeSafeUsesJev(t *testing.T) {
 	require.Equal(t, []string{"jev-latest"}, defaultModelIDsForPlatform(service.PlatformTypeSafe))
 }
 
+func TestGatewayModels_DeepSeekRelayRequiresChatCapability(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const groupID int64 = 130
+	relay := service.Account{
+		ID: 1, Platform: service.PlatformOpenAI, Type: service.AccountTypeAPIKey, GroupIDs: []int64{groupID},
+		Credentials: map[string]any{
+			"base_url": "https://relay.example/v1", "model_mapping": map[string]any{"deepseek-v4-flash": "deepseek-flash"},
+			"openai_capabilities": map[string]any{"chat_completions": false, "embeddings": true},
+		},
+	}
+	for _, tc := range []struct {
+		name      string
+		allowlist []string
+		other     []service.Account
+		want      []string
+	}{
+		{name: "no chat provider", want: []string{}},
+		{name: "allowlist cannot restore unavailable model", allowlist: []string{"deepseek-v4-flash"}, want: []string{}},
+		{name: "native provider remains visible", other: []service.Account{{
+			ID: 2, Platform: service.PlatformDeepseek, Type: service.AccountTypeAPIKey,
+			Credentials: map[string]any{"model_mapping": map[string]any{"deepseek-v4-pro": "deepseek-v4-pro"}},
+		}}, want: []string{"deepseek-v4-pro"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newGatewayModelsHandlerForTest(&gatewayModelsAccountRepoStub{
+				byGroup: map[int64][]service.Account{groupID: append([]service.Account{relay}, tc.other...)},
+			})
+			group := &service.Group{ID: groupID, Platform: service.PlatformDeepseek,
+				ModelAllowlist: service.GroupModelAllowlist{Enabled: tc.allowlist != nil, Models: tc.allowlist},
+			}
+			rec := httptest.NewRecorder()
+			c, _ := gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodGet, "/v1/models", nil)
+			c.Set(string(middleware2.ContextKeyAPIKey), &service.APIKey{Group: group})
+			h.Models(c)
+			require.Equal(t, http.StatusOK, rec.Code)
+			var got gatewayModelsResponseForTest
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+			require.NotNil(t, got.Data)
+			require.Equal(t, tc.want, modelIDsForTest(got.Data))
+
+			rec = httptest.NewRecorder()
+			c, _ = gin.CreateTestContext(rec)
+			c.Request = httptest.NewRequest(http.MethodGet, "/models?client_version=0.150.0", nil)
+			c.Set(string(middleware2.ContextKeyAPIKey), &service.APIKey{Group: group})
+			h.CodexModels(c)
+			require.Equal(t, http.StatusOK, rec.Code)
+			var codex codexModelsResponseForTest
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &codex))
+			require.NotNil(t, codex.Models)
+			require.ElementsMatch(t, tc.want, codexModelSlugsForTest(codex.Models))
+		})
+	}
+}
+
 func TestGatewayCodexModels_DeepSeekWithoutMappingUsesDeepSeekDefaults(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	const groupID int64 = 130

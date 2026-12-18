@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -1643,6 +1644,11 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 		}
 	}
 	if !hasAnyMapping {
+		// A relay-only DeepSeek group has no implicit models. An empty list
+		// prevents clients from receiving unrelated provider defaults.
+		if boundDeepSeekGroup != 0 && !slices.ContainsFunc(accounts, func(a Account) bool { return a.Platform == PlatformDeepseek }) {
+			return []string{}
+		}
 		if s.modelsListCache != nil {
 			s.modelsListCache.Set(cacheKey, []string(nil), s.modelsListCacheTTL)
 			modelsListCacheStoreTotal.Add(1)
