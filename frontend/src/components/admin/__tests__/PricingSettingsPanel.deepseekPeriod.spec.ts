@@ -7,6 +7,8 @@ const api = vi.hoisted(() => ({ get: vi.fn(), update: vi.fn(), refresh: vi.fn(),
 vi.mock('@/composables/useStepUp', () => ({ useStepUp: () => ({ run: api.stepUp }), isStepUpCancelled: () => false, isStepUpBlocked: () => false, stepUpBlockReason: () => '' }))
 const listChannels = vi.hoisted(() => vi.fn())
 vi.mock('@/api/admin/channels', () => ({ list: listChannels }))
+const listGroups = vi.hoisted(() => vi.fn())
+vi.mock('@/api/admin/groups', () => ({ getAllIncludingInactive: listGroups }))
 vi.mock('@/components/auth/TotpStepUpDialog.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/api/admin/pricing', () => ({ getPricingControls: api.get, updatePricingControls: api.update, refreshPricing: api.refresh, updateDeepseekHolidays: api.holidays }))
 const app = vi.hoisted(() => ({ fetchPublicSettings: vi.fn(), showSuccess: vi.fn() }))
@@ -41,6 +43,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   api.stepUp.mockImplementation((action) => action())
   app.fetchPublicSettings.mockResolvedValue(undefined)
+  listGroups.mockResolvedValue([])
 })
 
 describe('DeepSeek 官方峰谷当前档位', () => {
@@ -132,6 +135,24 @@ describe('DeepSeek 峰谷计费范围', () => {
         remote_enabled: true, native_cny_enabled: false, deepseek_peak: { mode: value }
       })
     }
+  })
+
+  it('可同时保存渠道和不同平台的分组，也可以只保存分组', async () => {
+    listChannels.mockResolvedValue(list)
+    listGroups.mockResolvedValue([{ id: 17, name: 'OpenAI Relay', platform: 'openai' }])
+    api.update.mockImplementation(async patch => ({ ...initial, ...patch }))
+    const wrapper = await mountPanel(saved)
+    const group = '[data-testid="deepseek-group-17"]'
+    expect(wrapper.get<HTMLInputElement>(alpha).element.checked).toBe(true)
+    await wrapper.get(group).setValue(true)
+    await wrapper.get(save).trigger('click')
+    await flushPromises()
+    expect(api.update.mock.calls[0][0].deepseek_peak).toEqual({ mode: 'selected', channel_ids: [9], group_ids: [17] })
+    expect(wrapper.get<HTMLInputElement>(group).element.checked).toBe(true)
+    await wrapper.get(alpha).setValue(false)
+    await wrapper.get(save).trigger('click')
+    await flushPromises()
+    expect(api.update.mock.calls[1][0].deepseek_peak).toEqual({ mode: 'selected', group_ids: [17] })
   })
 
   it('回显已有选择，独立开关和模式切换保留草稿，确认关闭后才隐藏档位', async () => {

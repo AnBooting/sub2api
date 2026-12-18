@@ -15,6 +15,7 @@
       </div>
     </div>
     <div v-if="loading" class="flex justify-center py-12"><LoadingSpinner /></div>
+    <UsageStatsIncompleteNotice v-else-if="incomplete" />
     <p v-else-if="failed" role="alert" class="card p-5 text-sm">{{ t('dashboard.rangeFailed') }}</p>
     <template v-else>
       <div class="grid grid-cols-2 gap-3 sm:grid-cols-3" role="group" :aria-label="t('dashboard.trendTitle')">
@@ -88,6 +89,7 @@ import { formatCustomerCredit } from '@/utils/billingCredits'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import UsageStatsIncompleteNotice from '@/components/common/UsageStatsIncompleteNotice.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import { Doughnut, Line } from 'vue-chartjs'
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
@@ -99,7 +101,7 @@ import { useChartTheme } from '@/features/chart-theme/useChartTheme'
 import type { ChartOptions } from 'chart.js'
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, ArcElement, Title, Tooltip, Legend, Filler)
 
-const props = defineProps<{ loading: boolean, refreshing: boolean, failed: boolean, startDate: string, endDate: string, granularity: string, trend: TrendDataPoint[], models: ModelStat[], groups: GroupStat[] }>()
+const props = defineProps<{ loading: boolean, refreshing: boolean, incomplete: boolean, failed: boolean, startDate: string, endDate: string, granularity: string, trend: TrendDataPoint[], models: ModelStat[], groups: GroupStat[] }>()
 defineEmits(['update:startDate', 'update:endDate', 'update:granularity', 'refresh'])
 const { t } = useI18n()
 

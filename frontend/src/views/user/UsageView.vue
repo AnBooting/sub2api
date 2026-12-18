@@ -58,7 +58,9 @@
         </div>
 
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <p v-if="!endpointStatsLoading && !usageStats" class="card p-4 text-sm text-ink-soft" role="status">{{ t('usage.statsUnavailable') }}</p>
           <EndpointDistributionChart
+            v-else
             v-model:source="endpointDistributionSource"
             v-model:metric="endpointDistributionMetric"
             :endpoint-stats="inboundEndpointStats"

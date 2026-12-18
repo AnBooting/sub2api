@@ -62,5 +62,17 @@ func TestDeepSeekPeakControlsHTTPValidationAndPersistence(t *testing.T) {
 		require.Equal(t, http.StatusBadRequest, put(policy).Code, policy)
 	}
 	check(put(""), `{"mode":"selected","channel_ids":[9]}`)
+	for _, policy := range []string{
+		`{"mode":"selected","group_ids":[17]}`, `{"mode":"selected","channel_ids":[17],"group_ids":[17]}`,
+	} {
+		check(put(policy), policy)
+		check(put(""), policy)
+	}
+	for _, policy := range []string{
+		`{"mode":"all","group_ids":[17]}`, `{"mode":"selected","group_ids":[]}`,
+		`{"mode":"selected","channel_ids":[9],"group_ids":[0]}`, `{"mode":"selected","group_ids":[17,17]}`,
+	} {
+		require.Equal(t, http.StatusBadRequest, put(policy).Code, policy)
+	}
 	require.Zero(t, net.attemptCount())
 }

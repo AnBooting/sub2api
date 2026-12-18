@@ -1575,10 +1575,15 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 	// Filter by platform if specified. Mixed scheduling (a gemini group routing
 	// to antigravity accounts) is honoured here as well, so the advertised list
 	// stays in sync with what the request path can actually serve.
+	boundDeepSeekGroup := int64(0)
+	if groupID != nil && platform == PlatformDeepseek {
+		boundDeepSeekGroup = *groupID
+	}
 	if platform != "" {
 		filtered := make([]Account, 0)
 		for _, acc := range accounts {
-			if acc.Platform == platform || mixedListingAccountAllowed(platform, &acc) {
+			if acc.Platform == platform || mixedListingAccountAllowed(platform, &acc) ||
+				isOpenAIAPIKeyBoundToDeepSeekGroup(&acc, boundDeepSeekGroup) {
 				filtered = append(filtered, acc)
 			}
 		}
@@ -1605,8 +1610,14 @@ func (s *GatewayService) GetAvailableModels(ctx context.Context, groupID *int64,
 				// Accounts pulled in through mixed scheduling only contribute the
 				// models that belong to the listing platform (e.g. an antigravity
 				// account's claude-* mappings must not surface on a gemini group).
-				if platform != "" && acc.Platform != platform && !mixedListingModelAllowed(platform, model) {
-					continue
+				if platform != "" && acc.Platform != platform {
+					if acc.Platform == PlatformOpenAI {
+						if !openAIAPIKeyClaimsDeepSeekModel(&acc, model) {
+							continue
+						}
+					} else if !mixedListingModelAllowed(platform, model) {
+						continue
+					}
 				}
 				modelSet[model] = struct{}{}
 				hasAnyMapping = true

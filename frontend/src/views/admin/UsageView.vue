@@ -1,7 +1,10 @@
 <template>
   <AppLayout>
     <div class="space-y-6">
-      <UsageStatsCards :stats="usageStats" />
+      <p v-if="endpointStatsLoading || !usageStats" class="card p-4 text-sm text-ink-soft" role="status">
+        {{ endpointStatsLoading ? t('common.loading') : t('usage.statsUnavailable') }}
+      </p>
+      <UsageStatsCards v-else :stats="usageStats" />
       <!-- Charts Section -->
       <div class="space-y-4">
         <div class="card p-4">
@@ -35,8 +38,16 @@
             :start-date="startDate"
             :end-date="endDate"
             :filters="breakdownFilters"
-          />
+          >
+            <template v-if="modelStatsError" #unavailable>
+              <UsageStatsIncompleteNotice v-if="modelStatsError === 'incomplete'" />
+              <p v-else role="status">{{ t('usage.statsUnavailable') }}</p>
+            </template>
+          </ModelDistributionChart>
+          <UsageStatsIncompleteNotice v-if="groupsUnavailable && !chartsLoading" />
+          <p v-else-if="chartsFailed && !chartsLoading" class="card p-4 text-sm text-ink-soft" role="status">{{ t('usage.statsUnavailable') }}</p>
           <GroupDistributionChart
+            v-else
             v-model:metric="groupDistributionMetric"
             :group-stats="groupStats"
             :loading="chartsLoading"
@@ -47,7 +58,9 @@
           />
         </div>
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
+          <p v-if="!endpointStatsLoading && !usageStats" class="card p-4 text-sm text-ink-soft" role="status">{{ t('usage.statsUnavailable') }}</p>
           <EndpointDistributionChart
+            v-else
             v-model:source="endpointDistributionSource"
             v-model:metric="endpointDistributionMetric"
             :endpoint-stats="inboundEndpointStats"
@@ -61,7 +74,9 @@
             :end-date="endDate"
             :filters="breakdownFilters"
           />
-          <TokenUsageTrend exclude-probes :trend-data="trendData" :loading="chartsLoading" />
+          <UsageStatsIncompleteNotice v-if="trendUnavailable && !chartsLoading" />
+          <p v-else-if="chartsFailed && !chartsLoading" class="card p-4 text-sm text-ink-soft" role="status">{{ t('usage.statsUnavailable') }}</p>
+          <TokenUsageTrend v-else exclude-probes :trend-data="trendData" :loading="chartsLoading" />
         </div>
       </div>
       <!-- 明细区：tab 栏 + 筛选 + 内容收进同一张卡片，消除割裂感 -->
@@ -209,6 +224,8 @@ import type { OpsErrorLog } from '@/api/admin/ops'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'; import GroupDistributionChart from '@/components/charts/GroupDistributionChart.vue'; import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart.vue'
 import Icon from '@/components/icons/Icon.vue'
+import UsageStatsIncompleteNotice from '@/components/common/UsageStatsIncompleteNotice.vue'
+import { isUsageStatsIncomplete } from '@/utils/usageStatsAvailability'
 import type { AdminUsageLog, TrendDataPoint, ModelStat, GroupStat, EndpointStat, AdminUser } from '@/types'; import type { AdminUsageStatsResponse, AdminUsageQueryParams } from '@/api/admin/usage'
 
 const { t } = useI18n()
@@ -219,6 +236,10 @@ type ModelDistributionSource = 'requested' | 'upstream' | 'mapping'
 const route = useRoute()
 const usageStats = ref<AdminUsageStatsResponse | null>(null); const usageLogs = ref<AdminUsageLog[]>([]); const loading = ref(false); const exporting = ref(false)
 const trendData = ref<TrendDataPoint[]>([]); const requestedModelStats = ref<ModelStat[]>([]); const upstreamModelStats = ref<ModelStat[]>([]); const mappingModelStats = ref<ModelStat[]>([]); const groupStats = ref<GroupStat[]>([]); const chartsLoading = ref(false); const modelStatsLoading = ref(false); const granularity = ref<'day' | 'hour'>('hour')
+const chartsFailed = ref(false)
+const trendUnavailable = ref(false)
+const groupsUnavailable = ref(false)
+const modelStatsError = ref<'incomplete' | 'failed' | null>(null)
 const modelDistributionMetric = ref<DistributionMetric>('tokens')
 const modelDistributionSource = ref<ModelDistributionSource>('requested')
 const loadedModelSources = reactive<Record<ModelDistributionSource, boolean>>({
@@ -420,7 +441,8 @@ const loadStats = async (force = false) => {
     endpointPathStats.value = s.endpoint_paths || []
   } catch (error) {
     if (seq !== statsReqSeq) return
-    console.error('Failed to load usage stats:', error)
+    if (!isUsageStatsIncomplete(error)) console.error('Failed to load usage stats:', error)
+    usageStats.value = null
     inboundEndpointStats.value = []
     upstreamEndpointStats.value = []
     endpointPathStats.value = []
@@ -437,11 +459,13 @@ const invalidateModelStatsCache = () => {
 }
 
 const loadModelStats = async (source: ModelDistributionSource, force = false) => {
+  const seq = ++modelStatsReqSeq
+  modelStatsError.value = null
   if (!force && loadedModelSources[source]) {
+    modelStatsLoading.value = false
     return
   }
 
-  const seq = ++modelStatsReqSeq
   modelStatsLoading.value = true
   try {
     const requestType = filters.value.request_type
@@ -476,7 +500,8 @@ const loadModelStats = async (source: ModelDistributionSource, force = false) =>
     loadedModelSources[source] = true
   } catch (error) {
     if (seq !== modelStatsReqSeq) return
-    console.error('Failed to load model stats:', error)
+    modelStatsError.value = isUsageStatsIncomplete(error) ? 'incomplete' : 'failed'
+    if (modelStatsError.value === 'failed') console.error('Failed to load model stats:', error)
     if (source === 'requested') {
       requestedModelStats.value = []
     } else if (source === 'upstream') {
@@ -517,9 +542,22 @@ const loadChartData = async () => {
       include_users_trend: false
     })
     if (seq !== chartReqSeq) return
+    chartsFailed.value = false
+    trendUnavailable.value = snapshot.unavailable_sections?.includes('trend') ?? false
+    groupsUnavailable.value = snapshot.unavailable_sections?.includes('groups') ?? false
     trendData.value = snapshot.trend || []
     groupStats.value = snapshot.groups || []
-  } catch (error) { console.error('Failed to load chart data:', error) } finally { if (seq === chartReqSeq) chartsLoading.value = false }
+  } catch (error) {
+    if (seq !== chartReqSeq) return
+    chartsFailed.value = true
+    trendUnavailable.value = false
+    groupsUnavailable.value = false
+    trendData.value = []
+    groupStats.value = []
+    console.error('Failed to load chart data:', error)
+  } finally {
+    if (seq === chartReqSeq) chartsLoading.value = false
+  }
 }
 const applyFilters = () => {
   pagination.page = 1

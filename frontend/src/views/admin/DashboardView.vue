@@ -40,8 +40,8 @@
             </div>
             <div class="border-b border-rule p-4 sm:border-b-0">
               <p class="stat-label">{{ t('admin.dashboard.todayRequests') }}</p>
-              <p class="stat-value mt-1">{{ formatNumber(stats.today_requests) }}</p>
-              <p class="stat-trend">{{ t('common.total') }} {{ formatNumber(stats.total_requests) }}</p>
+              <p class="stat-value mt-1">{{ formatNumber(usageAvailable('today') ? stats.today_requests : null) }}</p>
+              <p class="stat-trend">{{ t('common.total') }} {{ formatNumber(usageAvailable('total') ? stats.total_requests : null) }}</p>
             </div>
             <div class="p-4">
               <p class="stat-label">{{ t('admin.dashboard.users') }}</p>
@@ -62,36 +62,36 @@
           <div class="grid grid-cols-1 divide-rule sm:grid-cols-2 sm:divide-x lg:grid-cols-4">
             <div class="border-b border-rule p-4 lg:border-b-0">
               <p class="stat-label">{{ t('admin.dashboard.todayTokens') }}</p>
-              <p class="stat-value mt-1">{{ formatTokens(stats.today_tokens) }}</p>
+              <p class="stat-value mt-1">{{ formatTokens(usageAvailable('today') ? stats.today_tokens : null) }}</p>
               <p v-if="usageAvailable('today')" class="stat-trend">
                 <span class="text-success-600 dark:text-success-400" :title="t('admin.dashboard.actual')">
-                  {{ formatCustomerCredit(formatCost(stats.today_actual_cost)) }}
+                  {{ formatUsageCost(stats.today_actual_cost) }}
                 </span>
                 <span class="text-ink-faint">/</span>
                 <span class="text-warning-600 dark:text-warning-400" :title="t('admin.dashboard.accountCost')">
-                  ${{ formatCost(stats.today_account_cost, true) }}
+                  {{ formatUsageCost(stats.today_account_cost, true) }}
                 </span>
                 <span class="text-ink-faint">/</span>
                 <span class="text-ink-faint" :title="t('admin.dashboard.standard')">
-                  {{ formatCustomerCredit(formatCost(stats.today_cost)) }}
+                  {{ formatUsageCost(stats.today_cost) }}
                 </span>
               </p>
               <p v-else class="stat-trend text-warning-700 dark:text-warning-300">{{ t('admin.dashboard.unavailable') }}</p>
             </div>
             <div class="border-b border-rule p-4 lg:border-b-0">
               <p class="stat-label">{{ t('admin.dashboard.totalTokens') }}</p>
-              <p data-testid="total-tokens" class="stat-value mt-1">{{ formatTokens(stats.total_tokens) }}</p>
+              <p data-testid="total-tokens" class="stat-value mt-1">{{ formatTokens(usageAvailable('total') ? stats.total_tokens : null) }}</p>
               <p v-if="usageAvailable('total')" class="stat-trend">
                 <span class="text-success-600 dark:text-success-400" :title="t('admin.dashboard.actual')">
-                  {{ formatCustomerCredit(formatCost(stats.total_actual_cost)) }}
+                  {{ formatUsageCost(stats.total_actual_cost) }}
                 </span>
                 <span class="text-ink-faint">/</span>
                 <span class="text-warning-600 dark:text-warning-400" :title="t('admin.dashboard.accountCost')">
-                  ${{ formatCost(stats.total_account_cost, true) }}
+                  {{ formatUsageCost(stats.total_account_cost, true) }}
                 </span>
                 <span class="text-ink-faint">/</span>
                 <span class="text-ink-faint" :title="t('admin.dashboard.standard')">
-                  {{ formatCustomerCredit(formatCost(stats.total_cost)) }}
+                  {{ formatUsageCost(stats.total_cost) }}
                 </span>
               </p>
               <p v-else class="stat-trend text-warning-700 dark:text-warning-300">{{ t('admin.dashboard.unavailable') }}</p>
@@ -101,14 +101,14 @@
                 {{ t('admin.dashboard.performance') }}
                 <span class="font-normal">· {{ t('admin.dashboard.performanceWindow') }}</span>
               </p>
-              <p class="stat-value mt-1">{{ formatTokens(stats.rpm) }}<span class="ml-1 font-read text-[11px] text-ink-faint">RPM</span></p>
-              <p class="stat-trend">{{ formatTokens(stats.tpm) }} TPM</p>
+              <p class="stat-value mt-1">{{ formatTokens(usageAvailable('performance') ? stats.rpm : null) }}<span class="ml-1 font-read text-[11px] text-ink-faint">RPM</span></p>
+              <p class="stat-trend">{{ formatTokens(usageAvailable('performance') ? stats.tpm : null) }} TPM</p>
             </div>
             <div class="p-4">
               <p class="stat-label">{{ t('admin.dashboard.avgResponse') }}</p>
-              <p class="stat-value mt-1">{{ formatDuration(stats.average_duration_ms) }}</p>
+              <p class="stat-value mt-1">{{ formatDuration(usageAvailable('total') ? stats.average_duration_ms : null) }}</p>
               <p class="stat-trend">
-                {{ stats.active_users ?? t('admin.dashboard.unavailable') }} {{ t('admin.dashboard.activeUsers') }}
+                {{ (usageAvailable('today') ? stats.active_users : null) ?? t('admin.dashboard.unavailable') }} {{ t('admin.dashboard.activeUsers') }}
               </p>
             </div>
           </div>
@@ -139,14 +139,16 @@
             </div>
           </div>
 
-          <div v-if="chartsUnavailable" data-testid="charts-unavailable" role="status"
-            class="px-4 py-3 text-sm text-warning-700 dark:text-warning-300">
-            {{ t('admin.dashboard.chartsUnavailable') }}
-          </div>
+          <p v-if="snapshotFailed && !chartsLoading" role="alert" class="px-4 py-3 text-sm text-ink-soft">
+            {{ t('admin.dashboard.failedToLoad') }}
+          </p>
           <div v-else class="grid grid-cols-1 gap-4 border-t border-rule p-4 sm:p-5 xl:grid-cols-2">
+            <UsageStatsIncompleteNotice v-if="modelsUnavailable && !chartsLoading" />
             <ModelDistributionChart
+              v-else
+              :key="String(rankingAvailable)"
               :model-stats="modelStats"
-              :enable-ranking-view="true"
+              :enable-ranking-view="rankingAvailable"
               :ranking-items="rankingItems"
               :ranking-total-actual-cost="rankingTotalActualCost"
               :ranking-total-requests="rankingTotalRequests"
@@ -158,7 +160,8 @@
               :end-date="endDate"
               @ranking-click="goToUserUsage"
             />
-            <TokenUsageTrend :trend-data="trendData" :loading="chartsLoading" />
+            <UsageStatsIncompleteNotice v-if="trendUnavailable && !chartsLoading" data-testid="charts-unavailable" />
+            <TokenUsageTrend v-else :trend-data="trendData" :loading="chartsLoading" />
           </div>
         </section>
 
@@ -178,11 +181,14 @@
             </div>
           </div>
           <div class="h-64 border-t border-rule p-4">
-            <div v-if="userTrendLoading" class="flex h-full items-center justify-center">
+            <div v-if="chartsLoading || userTrendLoading" class="flex h-full items-center justify-center">
               <LoadingSpinner size="md" />
             </div>
-            <div v-else-if="chartsUnavailable" class="flex h-full items-center justify-center text-sm text-warning-700 dark:text-warning-300">
+            <div v-else-if="userTrendIncomplete || (trendUnavailable && modelsUnavailable)" class="flex h-full items-center justify-center text-sm text-warning-700 dark:text-warning-300">
               {{ t('admin.dashboard.chartsUnavailable') }}
+            </div>
+            <div v-else-if="userTrendFailed" role="alert" class="flex h-full items-center justify-center text-sm text-ink-soft">
+              {{ t('admin.dashboard.failedToLoad') }}
             </div>
             <Line v-else-if="userTrendChartData" :data="userTrendChartData" :options="lineOptions" />
             <div v-else class="flex h-full items-center justify-center text-sm text-ink-soft">
@@ -222,6 +228,8 @@ import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import Select from '@/components/common/Select.vue'
 import ModelDistributionChart from '@/components/charts/ModelDistributionChart.vue'
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
+import UsageStatsIncompleteNotice from '@/components/common/UsageStatsIncompleteNotice.vue'
+import { isUsageStatsIncomplete } from '@/utils/usageStatsAvailability'
 import { withAlpha } from '@/styles/chartPalette'
 import { useChartTheme } from '@/features/chart-theme/useChartTheme'
 
@@ -253,9 +261,16 @@ const router = useRouter()
 const stats = ref<DashboardStats | null>(null)
 const loading = ref(true)
 const chartsLoading = ref(false)
-const chartsUnavailable = ref(false)
-const hasPartialUsage = computed(() => chartsUnavailable.value || Object.values(stats.value?.usage_availability ?? {}).some(available => !available))
-const usageAvailable = (section: 'total' | 'today') => stats.value?.usage_availability?.[section] !== false
+const snapshotFailed = ref(false)
+const trendUnavailable = ref(false)
+const modelsUnavailable = ref(false)
+const userTrendIncomplete = ref(false)
+const userTrendFailed = ref(false)
+const hasPartialUsage = computed(() => trendUnavailable.value || modelsUnavailable.value || userTrendIncomplete.value
+  || Object.values(stats.value?.usage_availability ?? {}).some(available => !available))
+const usageAvailable = (section: 'total' | 'today' | 'performance') => stats.value?.usage_availability?.[section] !== false
+// The ranking endpoint does not enforce raw coverage itself.
+const rankingAvailable = computed(() => !snapshotFailed.value && !trendUnavailable.value && !modelsUnavailable.value)
 const userTrendLoading = ref(false)
 const rankingLoading = ref(false)
 const rankingError = ref(false)
@@ -423,8 +438,7 @@ const formatUserTrendValue = (value: number): string =>
   userTrendMetric.value === 'tokens' ? formatTokens(value) : `$${formatCost(value, true)}`
 
 const formatTokens = (value: number | null | undefined): string => {
-  if (value === null) return t('admin.dashboard.unavailable')
-  if (value === undefined) return '0'
+  if (value == null) return t('admin.dashboard.unavailable')
   if (value >= 1_000_000_000) {
     return `${(value / 1_000_000_000).toFixed(2)}B`
   } else if (value >= 1_000_000) {
@@ -441,12 +455,12 @@ const toFiniteNumber = (value: unknown): number => {
 }
 
 const formatNumber = (value: number | null | undefined): string => {
-  if (value === null) return t('admin.dashboard.unavailable')
-  return toFiniteNumber(value).toLocaleString()
+  if (value == null) return t('admin.dashboard.unavailable')
+  return value.toLocaleString()
 }
 
 // Credit helpers parse numeric strings; abbreviated amounts are for USD labels only.
-const formatCost = (value: number | null | undefined, compactUSD = false): string => {
+const formatCost = (value: number, compactUSD = false): string => {
   const safeValue = toFiniteNumber(value)
   if (compactUSD && safeValue >= 1000) {
     return (safeValue / 1000).toFixed(2) + 'K'
@@ -456,6 +470,11 @@ const formatCost = (value: number | null | undefined, compactUSD = false): strin
     return safeValue.toFixed(3)
   }
   return safeValue.toFixed(4)
+}
+
+const formatUsageCost = (value: number | null | undefined, usd = false): string => {
+  if (value == null) return t('admin.dashboard.unavailable')
+  return usd ? `$${formatCost(value, true)}` : formatCustomerCredit(formatCost(value))
 }
 
 const formatDuration = (ms: number | null): string => {
@@ -501,6 +520,14 @@ const onDateRangeChange = (range: {
 // Load data
 const loadDashboardSnapshot = async (includeStats: boolean) => {
   const currentSeq = ++chartLoadSeq
+  usersTrendLoadSeq++
+  rankingLoadSeq++
+  userTrend.value = []
+  userTrendLoading.value = false
+  userTrendIncomplete.value = false
+  userTrendFailed.value = false
+  rankingItems.value = []
+  rankingLoading.value = true
   if (includeStats && !stats.value) {
     loading.value = true
   }
@@ -516,37 +543,45 @@ const loadDashboardSnapshot = async (includeStats: boolean) => {
       include_group_stats: false,
       include_users_trend: false
     })
-    if (currentSeq !== chartLoadSeq) return
+    if (currentSeq !== chartLoadSeq) return false
     if (includeStats && response.stats) {
       stats.value = response.stats
     }
-    chartsUnavailable.value = (response.unavailable_sections?.length ?? 0) > 0
+    snapshotFailed.value = false
+    trendUnavailable.value = response.unavailable_sections?.includes('trend') ?? false
+    modelsUnavailable.value = response.unavailable_sections?.includes('models') ?? false
     trendData.value = response.trend || []
     modelStats.value = response.models || []
   } catch (error) {
-    if (currentSeq !== chartLoadSeq) return
-    chartsUnavailable.value = true
+    if (currentSeq !== chartLoadSeq) return false
+    snapshotFailed.value = true
+    trendUnavailable.value = false
+    modelsUnavailable.value = false
     if (stats.value) appStore.showError(t('admin.dashboard.failedToLoad'))
     console.error('Error loading dashboard snapshot:', error)
   } finally {
     if (currentSeq === chartLoadSeq) {
       loading.value = false
       chartsLoading.value = false
+      rankingLoading.value = false
     }
   }
+  return true
 }
 
 const setUserTrendMetric = (metric: 'tokens' | 'actual_cost') => {
   if (userTrendMetric.value === metric) return
   userTrendMetric.value = metric
   userTrend.value = []
-  loadUsersTrend()
+  if (!chartsLoading.value) loadUsersTrend()
 }
 
 const loadUsersTrend = async () => {
-  if (chartsUnavailable.value) { userTrend.value = []; return }
+  if (trendUnavailable.value && modelsUnavailable.value) return
   const currentSeq = ++usersTrendLoadSeq
   userTrendLoading.value = true
+  userTrendIncomplete.value = false
+  userTrendFailed.value = false
   try {
     const response = await adminAPI.dashboard.getUserUsageTrend({
       start_date: startDate.value,
@@ -559,8 +594,10 @@ const loadUsersTrend = async () => {
     userTrend.value = response.trend || []
   } catch (error) {
     if (currentSeq !== usersTrendLoadSeq) return
-    console.error('Error loading users trend:', error)
     userTrend.value = []
+    userTrendIncomplete.value = isUsageStatsIncomplete(error)
+    userTrendFailed.value = !userTrendIncomplete.value
+    if (userTrendFailed.value) console.error('Error loading users trend:', error)
   } finally {
     if (currentSeq === usersTrendLoadSeq) {
       userTrendLoading.value = false
@@ -569,7 +606,7 @@ const loadUsersTrend = async () => {
 }
 
 const loadUserSpendingRanking = async () => {
-  if (chartsUnavailable.value) { rankingItems.value = []; return }
+  if (!rankingAvailable.value) return
   const currentSeq = ++rankingLoadSeq
   rankingLoading.value = true
   rankingError.value = false
@@ -600,13 +637,12 @@ const loadUserSpendingRanking = async () => {
 }
 
 const loadDashboardStats = async () => {
-  await loadDashboardSnapshot(true)
-  if (!stats.value) return
+  if (!await loadDashboardSnapshot(true) || !stats.value) return
   await Promise.all([loadUsersTrend(), loadUserSpendingRanking()])
 }
 
 const loadChartData = async () => {
-  await loadDashboardSnapshot(false)
+  if (!await loadDashboardSnapshot(false)) return
   await Promise.all([loadUsersTrend(), loadUserSpendingRanking()])
 }
 

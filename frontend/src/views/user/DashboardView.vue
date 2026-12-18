@@ -8,8 +8,8 @@
       <div v-if="loading" role="status" :aria-label="t('common.loading')" class="flex items-center justify-center py-12">
         <LoadingSpinner />
       </div>
-      <template v-else-if="stats">
-        <nav v-if="!authStore.isSimpleMode" class="panel flex flex-wrap items-center gap-4 p-4 text-sm" :aria-label="t('portal.steps')">
+      <template v-else>
+        <nav v-if="stats && !authStore.isSimpleMode" class="panel flex flex-wrap items-center gap-4 p-4 text-sm" :aria-label="t('portal.steps')">
           <strong>{{ t('portal.steps') }}</strong>
           <RouterLink v-for="(step, index) in steps" :key="step.path" :to="step.path" class="flex items-center gap-2 font-medium text-signal hover:underline">
             <span class="grid h-6 w-6 place-items-center rounded-full bg-signal/10">{{ step.done ? '✓' : index + 1 }}</span>{{ t('portal.' + step.key) }}
@@ -20,9 +20,13 @@
           {{ t('portal.quotaFailed') }}
           <button type="button" class="btn btn-secondary" @click="loadPlatformQuotas">{{ t('common.refresh') }}</button>
         </div>
+        <div v-if="!stats" role="alert" class="panel flex flex-wrap items-center justify-between gap-3 p-5">
+          {{ t('usage.statsUnavailable') }}
+          <button type="button" class="btn btn-secondary" @click="loadStats">{{ t('common.refresh') }}</button>
+        </div>
         <UserDashboardStats
           :stats="stats"
-          :balance="user?.balance || 0"
+          :balance="user?.balance"
           :frozen-balance="user?.frozen_balance"
           :is-simple="authStore.isSimpleMode"
           :platform-quotas="platformQuotas"
@@ -34,6 +38,7 @@
           v-model:granularity="granularity"
           :loading="loadingCharts"
           :refreshing="loadingUsage"
+          :incomplete="chartsIncomplete"
           :failed="chartsFailed"
           :trend="trendData"
           :models="modelStats"
@@ -46,10 +51,6 @@
         </div>
         <UserDashboardRecentUsage v-else :show-all="!authStore.isSimpleMode" :data="recentUsage" :loading="loadingUsage" />
       </template>
-      <div v-else role="alert" class="panel flex flex-wrap items-center justify-between gap-3 p-5">
-        {{ t('portal.loadFailed') }}
-        <button type="button" class="btn btn-secondary" @click="refreshAll">{{ t('common.refresh') }}</button>
-      </div>
     </div>
   </AppLayout>
 </template>
@@ -67,6 +68,7 @@ import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardR
 import type { UsageLog, TrendDataPoint, ModelStat, GroupStat, PlatformQuotaItem } from '@/types'
 import { getMyPlatformQuotas } from '@/api/user'
 import { formatDateLocalInput } from '@/utils/format'
+import { isUsageStatsIncomplete } from '@/utils/usageStatsAvailability'
 
 const { t } = useI18n()
 const authStore = useAuthStore()
@@ -81,6 +83,7 @@ const loading = ref(true)
 const loadingUsage = ref(false)
 const loadingCharts = ref(false)
 const chartsFailed = ref(false)
+const chartsIncomplete = ref(false)
 const recentFailed = ref(false)
 const quotaFailed = ref(false)
 const trendData = ref<TrendDataPoint[]>([])
@@ -112,6 +115,7 @@ async function loadCharts() {
   const request = ++chartRequest
   loadingCharts.value = true
   chartsFailed.value = false
+  chartsIncomplete.value = false
   const range = { start_date: startDate.value, end_date: endDate.value }
   try {
     const snapshot = await usageAPI.getDashboardSnapshotV2({ ...range, granularity: granularity.value, include_group_stats: true })
@@ -119,9 +123,10 @@ async function loadCharts() {
     trendData.value = snapshot.trend ?? []
     modelStats.value = snapshot.models ?? []
     groupStats.value = snapshot.groups ?? []
-  } catch {
+  } catch (error) {
     if (request !== chartRequest) return
-    chartsFailed.value = true
+    chartsIncomplete.value = isUsageStatsIncomplete(error)
+    chartsFailed.value = !chartsIncomplete.value
     trendData.value = []
     modelStats.value = []
     groupStats.value = []

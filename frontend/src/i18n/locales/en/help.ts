@@ -50,7 +50,7 @@ export default {
       peak: {
         title: 'DeepSeek peak and off-peak hours',
         intro:
-          'By default, the DeepSeek peak schedule applies only to official rates. Manual prices (including explicit zero prices) and all custom channel schedules remain unchanged. Admins can turn off the schedule or apply it to all or selected channels.',
+          'By default, the DeepSeek peak schedule applies only to official rates. Manual prices (including explicit zero prices) and all custom channel schedules remain unchanged. Admins can turn off the schedule or apply it to all channels or to selected channels and groups.',
         bullets: {
           window:
             'Detection is fixed to the Asia/Shanghai time zone. On weekdays (excluding public holidays) the peak windows are 09:00-12:00 and 14:00-18:00; every other time is off-peak.',
@@ -64,7 +64,7 @@ export default {
           lock:
             'Peak and off-peak detection follows price lock like everything else: the state at the moment the request starts decides the pricing of that request, and crossing into another period does not change it.',
           scope:
-            'Only channels covered by All or Selected use manual DeepSeek token rates as off-peak prices. Peak prices are 2× the manual base rates. The official schedule replaces custom channel schedules so the two adjustments never stack. When disabled or outside the selection, no official surcharge applies and custom schedules remain in effect.'
+            'When the scope is All, or either the channel or group is selected, manual DeepSeek token rates are the off-peak prices. Peak prices are 2× the manual base rates. The official schedule replaces custom channel schedules and applies once even if both the group and channel match. Custom schedules still apply when the official schedule is disabled or out of scope.'
         },
         note:
           'If a year has neither a maintained holiday calendar nor built-in coverage, the platform disables the official peak surcharge for that year (everything is billed off-peak) instead of charging the weekday peak rate.'
@@ -278,7 +278,7 @@ export default {
           missingListLimit:
             'Neither view is an authoritative site-wide price catalogue: the default price card only offers a single-model query, so the price overview lists only the models appearing in channel and group rules; the probe results may differ from actual billing, and wildcard rules are not probed per model.',
           peak:
-            'By default, the DeepSeek peak schedule applies only to official rates. Manual prices (including explicit zero prices) and all custom channel schedules remain unchanged. Only channels covered by All or Selected use manual DeepSeek token rates as off-peak prices. Peak prices are 2× the manual base rates. The official schedule replaces custom channel schedules so the two adjustments never stack. Peak hours are 09:00–12:00 and 14:00–18:00 on weekdays in Asia/Shanghai. Weekends, holidays and years without calendar coverage are off-peak. Group peak multipliers are separate.'
+            'By default, the DeepSeek peak schedule applies only to official rates. Manual prices (including explicit zero prices) and all custom channel schedules remain unchanged. When the scope is All, or either the channel or group is selected, manual DeepSeek token rates are the off-peak prices. Peak prices are 2× the manual base rates. The official schedule replaces custom channel schedules so the two adjustments never stack. Peak hours are 09:00–12:00 and 14:00–18:00 on weekdays in Asia/Shanghai. Weekends, holidays and years without calendar coverage are off-peak. Group peak multipliers are separate.'
         }
       },
 

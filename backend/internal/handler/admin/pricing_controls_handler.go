@@ -43,7 +43,7 @@ func (h *ChannelHandler) UpdateDeepseekHolidays(c *gin.Context) {
 
 // UpdatePricingControls preserves deepseek_peak when omitted. The default (official)
 // leaves manual prices (including explicit zero) and custom time schedules alone.
-// Only all or a matching selected channel replaces custom schedules with official periods.
+// All or a matching selected channel or group replaces custom schedules with official periods.
 func (h *ChannelHandler) UpdatePricingControls(c *gin.Context) {
 	var req struct {
 		RemoteEnabled    *bool           `json:"remote_enabled" binding:"required"`

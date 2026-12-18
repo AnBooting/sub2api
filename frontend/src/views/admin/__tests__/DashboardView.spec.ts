@@ -76,6 +76,7 @@ const createDashboardStats = (): DashboardStats => ({
   total_tokens: 0,
   total_cost: 0,
   total_actual_cost: 0,
+  total_account_cost: 0,
   today_requests: 0,
   today_input_tokens: 0,
   today_output_tokens: 0,
@@ -84,6 +85,7 @@ const createDashboardStats = (): DashboardStats => ({
   today_tokens: 0,
   today_cost: 0,
   today_actual_cost: 0,
+  today_account_cost: 0,
   average_duration_ms: 0,
   uptime: 0,
   rpm: 0,
@@ -158,6 +160,60 @@ describe('admin DashboardView', () => {
     expect(wrapper.findComponent({ name: 'TokenUsageTrend' }).exists()).toBe(true)
     expect(getUserUsageTrend).toHaveBeenCalledTimes(1)
     expect(getUserSpendingRanking).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps verified models and user trends when the overall trend is unavailable', async () => {
+    getSnapshotV2.mockResolvedValue({
+      stats: { ...createDashboardStats(), today_account_cost: undefined, rpm: undefined },
+      unavailable_sections: ['trend'],
+      models: [{ model: 'verified-model', requests: 2, total_tokens: 5 }]
+    })
+    getUserUsageTrend.mockResolvedValue({
+      trend: [{ date: '2026-01-01', user_id: 2, username: 'test-user', requests: 2, tokens: 5, cost: 1, actual_cost: 1 }]
+    })
+    const wrapper = mount(DashboardView, { global: { stubs: {
+      AppLayout: { template: '<div><slot /></div>' }, LoadingSpinner: true,
+      Icon: true, DateRangePicker: true, Select: true, ModelDistributionChart: true, TokenUsageTrend: true
+    } } })
+    await flushPromises()
+    expect(wrapper.getComponent({ name: 'ModelDistributionChart' }).props('modelStats')).toEqual([
+      { model: 'verified-model', requests: 2, total_tokens: 5 }
+    ])
+    expect(wrapper.findComponent({ name: 'TokenUsageTrend' }).exists()).toBe(false)
+    expect(wrapper.getComponent({ name: 'Line' }).props('data').datasets[0].data).toEqual([5])
+    expect(wrapper.get('[title="admin.dashboard.accountCost"]').text()).toBe('admin.dashboard.unavailable')
+    expect(wrapper.text()).toContain('admin.dashboard.unavailableRPM')
+    expect(wrapper.text()).toContain('0 TPM')
+    expect(getUserSpendingRanking).not.toHaveBeenCalled()
+    wrapper.unmount()
+  })
+
+  it('ignores an older snapshot that reports a gap after the current range loads', async () => {
+    let finishOlder!: (value: { unavailable_sections: string[] }) => void
+    getSnapshotV2
+      .mockResolvedValueOnce({ stats: createDashboardStats(), trend: [], models: [] })
+      .mockReturnValueOnce(new Promise(resolve => { finishOlder = resolve }))
+      .mockResolvedValueOnce({ trend: [{ date: '2026-12-16', requests: 7 }], models: [] })
+
+    const wrapper = mount(DashboardView, { global: { stubs: {
+      AppLayout: { template: '<div><slot /></div>' }, LoadingSpinner: true,
+      Icon: true, DateRangePicker: true, Select: true, ModelDistributionChart: true, TokenUsageTrend: true
+    } } })
+    await flushPromises()
+    const picker = wrapper.getComponent({ name: 'DateRangePicker' })
+    for (const date of ['2026-12-15', '2026-12-16']) {
+      picker.vm.$emit('update:startDate', date)
+      picker.vm.$emit('update:endDate', date)
+      picker.vm.$emit('change', { startDate: date, endDate: date, preset: null })
+      await flushPromises()
+    }
+
+    finishOlder({ unavailable_sections: ['trend', 'models'] })
+    await flushPromises()
+    expect(wrapper.find('[data-testid="charts-unavailable"]').exists()).toBe(false)
+    expect(wrapper.getComponent({ name: 'TokenUsageTrend' }).props('trendData')).toEqual([{ date: '2026-12-16', requests: 7 }])
+    expect(getUserSpendingRanking).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
   })
 
   it('switches metrics and ignores a stale tokens response', async () => {

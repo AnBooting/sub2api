@@ -1,8 +1,8 @@
 <template>
   <!-- Core Stats -->
-  <div class="usage-cards portal-metrics grid grid-cols-2 gap-px overflow-hidden rounded-md border border-rule bg-rule tabular-nums xl:grid-cols-4">
+  <div v-if="stats || (!isSimple && balance != null)" class="usage-cards portal-metrics grid grid-cols-2 gap-px overflow-hidden rounded-md border border-rule bg-rule tabular-nums xl:grid-cols-4">
     <!-- Balance -->
-    <div v-if="!isSimple" class="wallet">
+    <div v-if="!isSimple && balance != null" class="wallet">
       <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.balance') }}</p>
       <p class="text-xl font-bold text-success-700 dark:text-success-400">{{ formatCustomerCredit(balance, 2) }}</p>
       <p class="text-xs text-ink-soft">{{ t('common.available') }}</p>
@@ -10,21 +10,21 @@
     </div>
 
     <!-- API Keys -->
-    <div :class="{ 'col-span-2': isSimple }">
+    <div v-if="stats" :class="{ 'col-span-2': isSimple }">
       <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.apiKeys') }}</p>
       <p class="text-xl font-bold text-ink">{{ stats?.total_api_keys || 0 }}</p>
       <p class="text-xs text-success-700 dark:text-success-400">{{ stats?.active_api_keys || 0 }} {{ t('common.active') }}</p>
     </div>
 
     <!-- Today Requests -->
-    <div>
+    <div v-if="stats">
       <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.todayRequests') }}</p>
       <p class="text-xl font-bold text-ink">{{ stats?.today_requests || 0 }}</p>
       <p class="text-xs text-ink-soft">{{ t('common.total') }}: {{ formatNumber(stats?.total_requests || 0) }}</p>
     </div>
 
     <!-- Today Cost -->
-    <div>
+    <div v-if="stats">
       <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.todayCost') }}</p>
       <p class="text-xl font-bold text-ink">
         <span class="text-primary-600 dark:text-primary-400" :title="t('dashboard.actual')">{{ formatCustomerCredit(formatCost(stats?.today_actual_cost || 0)) }}</span>
@@ -39,21 +39,21 @@
 
     <!-- Token Stats -->
     <!-- Today Tokens -->
-    <div>
+    <div v-if="stats">
       <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.todayTokens') }}</p>
       <p class="text-xl font-bold text-ink">{{ formatTokens(stats?.today_tokens || 0) }}</p>
       <p class="text-xs text-ink-soft">{{ t('dashboard.input') }}: {{ formatTokens(stats?.today_input_tokens || 0) }} / {{ t('dashboard.output') }}: {{ formatTokens(stats?.today_output_tokens || 0) }} / {{ t('dashboard.cache') }}: {{ formatTokens((stats?.today_cache_creation_tokens || 0) + (stats?.today_cache_read_tokens || 0)) }}</p>
     </div>
 
     <!-- Total Tokens -->
-    <div>
+    <div v-if="stats">
       <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.totalTokens') }}</p>
       <p class="text-xl font-bold text-ink">{{ formatTokens(stats?.total_tokens || 0) }}</p>
       <p class="text-xs text-ink-soft">{{ t('dashboard.input') }}: {{ formatTokens(stats?.total_input_tokens || 0) }} / {{ t('dashboard.output') }}: {{ formatTokens(stats?.total_output_tokens || 0) }} / {{ t('dashboard.cache') }}: {{ formatTokens((stats?.total_cache_creation_tokens || 0) + (stats?.total_cache_read_tokens || 0)) }}</p>
     </div>
 
     <!-- Performance (RPM/TPM) -->
-    <div>
+    <div v-if="stats">
       <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.performance') }}</p>
       <div class="flex flex-wrap items-baseline gap-2">
         <p class="text-xl font-bold text-ink">{{ formatTokens(stats?.rpm || 0) }}</p>
@@ -66,7 +66,7 @@
     </div>
 
     <!-- Avg Response Time -->
-    <div>
+    <div v-if="stats">
       <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.avgResponse') }}</p>
       <p class="text-xl font-bold text-ink">{{ formatDuration(stats?.average_duration_ms || 0) }}</p>
       <p class="text-xs text-ink-soft">{{ t('dashboard.averageTime') }}</p>
@@ -93,11 +93,11 @@
    <span class="text-sm font-semibold text-ink">
    {{ item.isOther ? t('dashboard.platformOther') : platformLabel(item.platform) }}
    </span>
-   <span class="font-mono text-sm text-primary-600 dark:text-primary-400" :title="t('dashboard.actual')">
+   <span v-if="stats" class="font-mono text-sm text-primary-600 dark:text-primary-400" :title="t('dashboard.actual')">
    {{ formatCustomerCredit(formatCost(item.total_actual_cost)) }}
    </span>
    </div>
-   <div class="mt-2 space-y-1 text-xs">
+   <div v-if="stats" class="mt-2 space-y-1 text-xs">
    <div class="flex items-center justify-between">
    <span class="text-ink-soft">{{ t('dashboard.todayCost') }}</span>
    <span class="font-mono text-ink">{{ formatCustomerCredit(formatCost(item.today_actual_cost)) }}</span>
@@ -161,14 +161,14 @@
    </div>
    </div>
   </div>
-  <section v-if="!isSimple && stats.wallet_cost_7d != null" class="wallet-history card space-y-3 p-4 tabular-nums" aria-labelledby="wallet-history-title">
+  <section v-if="!isSimple && wallet" class="wallet-history card space-y-3 p-4 tabular-nums" aria-labelledby="wallet-history-title">
     <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <h2 id="wallet-history-title" class="font-semibold">{{ t('dashboard.walletHistory') }}</h2>
       <p class="text-xs text-ink-soft">{{ t('dashboard.walletBasis') }}</p>
     </div>
     <div class="grid gap-3 xl:grid-cols-4">
       <div class="grid gap-2 sm:grid-cols-3 xl:col-span-3" role="group" aria-labelledby="wallet-history-title">
-        <button v-for="(period, index) in periods" :key="period.days" type="button"
+        <button v-for="(period, index) in wallet.periods" :key="period.days" type="button"
           class="flex min-w-0 items-center justify-between gap-1 rounded-xl border p-3 text-left hover:bg-paper-inset sm:flex-col sm:items-start"
           :class="index === selectedPeriod ? 'border-signal bg-paper-inset text-signal' : 'border-rule'"
           :aria-pressed="index === selectedPeriod" @click="selectedPeriod = index">
@@ -178,8 +178,8 @@
       </div>
       <div class="flex min-w-0 flex-col justify-center gap-1 text-xs text-ink-soft xl:pl-2" aria-live="polite">
         <span>{{ t('dashboard.walletRemaining') }}</span>
-        <strong class="text-lg text-ink">{{ timeRemaining }}</strong>
-        <span>{{ t('dashboard.walletDaily', { period: selected.label, cost: formatCustomerCredit(dailySpend) }) }}</span>
+        <strong class="text-lg text-ink">{{ wallet.timeRemaining }}</strong>
+        <span>{{ t('dashboard.walletDaily', { period: wallet.selected.label, cost: formatCustomerCredit(wallet.dailySpend) }) }}</span>
       </div>
     </div>
   </section>
@@ -203,30 +203,32 @@ interface FusedPlatformCard {
 }
 
 const props = defineProps<{
-  stats: UserStatsType
+  stats: UserStatsType | null
   frozenBalance?: number
-  balance: number
+  balance?: number
   isSimple: boolean
   platformQuotas?: PlatformQuotaItem[] | null
 }>()
 const { t } = useI18n()
-const periods = computed(() => [
-  { label: t('dashboard.wallet24h'), days: 1, cost: props.stats.wallet_cost_24h },
-  { label: t('dashboard.wallet7d'), days: 7, cost: props.stats.wallet_cost_7d },
-  { label: t('dashboard.wallet30d'), days: 30, cost: props.stats.wallet_cost_30d },
-])
 const selectedPeriod = ref(1)
-const selected = computed(() => periods.value[selectedPeriod.value])
-const dailySpend = computed(() => selected.value.cost / selected.value.days)
-const timeRemaining = computed(() => {
-  if (props.balance <= 0) return t('dashboard.walletEmpty')
-  if (dailySpend.value <= 0) return t('dashboard.walletNoSpend')
-  const days = props.balance / dailySpend.value
-  if (days >= 1) return t('dashboard.walletDays', { count: Math.round(days * 10) / 10 })
-  if (days * 24 < 1) return t('dashboard.walletUnderHour')
-  return t('dashboard.walletHours', { count: Math.round(days * 24 * 10) / 10 })
+const wallet = computed(() => {
+  const { stats, balance } = props
+  if (stats?.wallet_cost_7d == null || balance == null) return null
+  const periods = [
+    { label: t('dashboard.wallet24h'), days: 1, cost: stats.wallet_cost_24h },
+    { label: t('dashboard.wallet7d'), days: 7, cost: stats.wallet_cost_7d },
+    { label: t('dashboard.wallet30d'), days: 30, cost: stats.wallet_cost_30d },
+  ]
+  const selected = periods[selectedPeriod.value]
+  const dailySpend = selected.cost / selected.days
+  const days = balance / dailySpend
+  const timeRemaining = balance <= 0 ? t('dashboard.walletEmpty')
+    : dailySpend <= 0 ? t('dashboard.walletNoSpend')
+    : days >= 1 ? t('dashboard.walletDays', { count: Math.round(days * 10) / 10 })
+    : days * 24 < 1 ? t('dashboard.walletUnderHour')
+    : t('dashboard.walletHours', { count: Math.round(days * 24 * 10) / 10 })
+  return { periods, selected, dailySpend, timeRemaining }
 })
-
 
 const PLATFORM_LABELS: Record<string, string> = {
   anthropic: 'Claude',

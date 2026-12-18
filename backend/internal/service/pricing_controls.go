@@ -14,12 +14,13 @@ const SettingKeyPricingControls = "model_pricing_controls"
 
 var ErrPricingPullDisabled = errors.New("remote model pricing pull is disabled")
 
-var ErrInvalidDeepSeekPeak = errors.New("deepseek_peak requires official, off, all, or selected with unique positive channel IDs only for selected")
+var ErrInvalidDeepSeekPeak = errors.New("deepseek_peak requires official, off, all, or selected with unique positive channel or group IDs")
 
-// DeepSeekPeakPolicy limits official peak pricing to a price source or channel set.
+// DeepSeekPeakPolicy limits official peak pricing to a price source, channels or groups.
 type DeepSeekPeakPolicy struct {
 	Mode       string  `json:"mode"`
 	ChannelIDs []int64 `json:"channel_ids,omitempty"`
+	GroupIDs   []int64 `json:"group_ids,omitempty"`
 }
 
 func (p *DeepSeekPeakPolicy) validate() error {
@@ -28,19 +29,21 @@ func (p *DeepSeekPeakPolicy) validate() error {
 	}
 	switch p.Mode {
 	case "official", "off", "all":
-		if len(p.ChannelIDs) != 0 {
+		if len(p.ChannelIDs)+len(p.GroupIDs) != 0 {
 			return ErrInvalidDeepSeekPeak
 		}
 	case "selected":
-		if len(p.ChannelIDs) == 0 {
+		if len(p.ChannelIDs)+len(p.GroupIDs) == 0 {
 			return ErrInvalidDeepSeekPeak
 		}
-		seen := make(map[int64]bool, len(p.ChannelIDs))
-		for _, id := range p.ChannelIDs {
-			if id <= 0 || seen[id] {
-				return ErrInvalidDeepSeekPeak
+		for _, ids := range [][]int64{p.ChannelIDs, p.GroupIDs} {
+			seen := make(map[int64]bool, len(ids))
+			for _, id := range ids {
+				if id <= 0 || seen[id] {
+					return ErrInvalidDeepSeekPeak
+				}
+				seen[id] = true
 			}
-			seen[id] = true
 		}
 	default:
 		return ErrInvalidDeepSeekPeak
@@ -52,7 +55,7 @@ func (p *DeepSeekPeakPolicy) clone() *DeepSeekPeakPolicy {
 	if p == nil {
 		return nil
 	}
-	return &DeepSeekPeakPolicy{Mode: p.Mode, ChannelIDs: slices.Clone(p.ChannelIDs)}
+	return &DeepSeekPeakPolicy{Mode: p.Mode, ChannelIDs: slices.Clone(p.ChannelIDs), GroupIDs: slices.Clone(p.GroupIDs)}
 }
 
 // Published policies are immutable; the hot path reads without copying the holiday map.
@@ -73,12 +76,12 @@ func (s *PricingService) deepSeekPeakPolicyLocked() DeepSeekPeakPolicy {
 
 // manual includes explicit zero prices and any custom TimePricing. When the policy
 // applies, the official schedule replaces the custom one to avoid multiplying twice.
-func (p DeepSeekPeakPolicy) applies(channelID int64, manual bool) bool {
+func (p DeepSeekPeakPolicy) applies(channelID, groupID int64, manual bool) bool {
 	switch p.Mode {
 	case "all":
 		return true
 	case "selected":
-		return slices.Contains(p.ChannelIDs, channelID)
+		return slices.Contains(p.ChannelIDs, channelID) || slices.Contains(p.GroupIDs, groupID)
 	case "off":
 		return false
 	default:

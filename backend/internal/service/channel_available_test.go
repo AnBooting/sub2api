@@ -330,3 +330,23 @@ func TestDeepSeekPeakUSDChannelDisplayUsesBillingBase(t *testing.T) {
 		require.InDelta(t, want*4, *models[0].Pricing.OutputPrice*1e6, 1e-9)
 	}
 }
+
+func TestListAvailableDeepSeekPeakUsesSelectedGroupScope(t *testing.T) {
+	ctx := context.Background()
+	base := 3e-6
+	channel := Channel{ID: 9, GroupIDs: []int64{17, 21}, ModelPricing: []ChannelModelPricing{
+		{Models: []string{"deepseek-v4-flash"}, Platform: PlatformOpenAI, BillingMode: BillingModeToken, InputPrice: &base,
+			TimePricing: &ChannelTimePricing{Timezone: "Asia/Shanghai", Periods: []ChannelTimePricingPeriod{{StartTime: "09:00", EndTime: "12:00", Multiplier: 3}}}},
+	}}
+	groups := &stubGroupRepoForAvailable{activeGroups: []Group{{ID: 17, Platform: PlatformOpenAI}, {ID: 21, Platform: PlatformOpenAI}}}
+	s := newAvailableChannelService([]Channel{channel}, groups)
+	s.pricingService = newNativeBillingTest(t).pricingService
+	require.NoError(t, s.pricingService.UpdateControls(ctx, PricingControls{DeepSeekPeak: &DeepSeekPeakPolicy{Mode: "selected", GroupIDs: []int64{17}}}))
+	got, err := s.ListAvailable(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 1)
+	require.NotNil(t, got[0].SupportedModels[0].Pricing.TimePricing)
+	require.Contains(t, got[0].GroupScopeModels, int64(17))
+	require.Nil(t, got[0].GroupScopeModels[17][0].Pricing.TimePricing)
+	require.NotContains(t, got[0].GroupScopeModels, int64(21))
+}
