@@ -384,6 +384,7 @@ func (c *openAIWSConn) hasReaderLoop() bool {
 	return c != nil && c.readerLoopResults != nil
 }
 
+//nolint:unused // 调用点只在 //go:build unit 的测试文件里，默认标签构建看不到
 func (c *openAIWSConn) readerLoopClosedByPeer() bool {
 	return c != nil && c.readerLoopPeerClosed.Load()
 }

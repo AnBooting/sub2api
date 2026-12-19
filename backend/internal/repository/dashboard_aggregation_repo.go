@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	dbent "github.com/Wei-Shaw/sub2api/ent"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/lib/pq"
@@ -80,15 +81,13 @@ func (r *dashboardAggregationRepository) AggregateRange(ctx context.Context, sta
 		dayEnd = dayEnd.AddDate(0, 0, 1)
 	}
 
-	db, ok := r.sql.(*sql.DB)
-	if !ok {
-		return fmt.Errorf("cannot aggregate usage statistics without a database transaction")
-	}
-	tx, err := db.BeginTx(ctx, nil)
+	tx, ownedTx, err := r.aggregationTx(ctx)
 	if err != nil {
 		return err
 	}
-	defer func() { _ = tx.Rollback() }()
+	if ownedTx != nil {
+		defer func() { _ = ownedTx.Rollback() }()
+	}
 	if _, err := tx.ExecContext(ctx, "LOCK TABLE ONLY usage_logs IN ACCESS SHARE MODE"); err != nil {
 		return err
 	}
@@ -137,10 +136,31 @@ func (r *dashboardAggregationRepository) AggregateRange(ctx context.Context, sta
 	}
 	// Commit safe days even when a preceding gap prevents publishing a complete
 	// watermark. Otherwise an upgrade-day quarantine would halt all later days.
-	if err := tx.Commit(); err != nil {
-		return err
+	if ownedTx != nil {
+		if err := ownedTx.Commit(); err != nil {
+			return err
+		}
 	}
 	return incomplete
+}
+
+// aggregationTx 返回聚合使用的执行器：
+//   - *sql.DB：自建事务，由 AggregateRange 负责提交/回滚（ownedTx 非 nil）；
+//   - 调用方已开启的事务（*sql.Tx、ent.Tx）：直接复用，提交/回滚由调用方负责；
+//   - 其它执行器（例如 ent.Client）无法保证聚合的原子性，直接报错。
+func (r *dashboardAggregationRepository) aggregationTx(ctx context.Context) (sqlExecutor, *sql.Tx, error) {
+	if db, ok := r.sql.(*sql.DB); ok {
+		tx, err := db.BeginTx(ctx, nil)
+		if err != nil {
+			return nil, nil, err
+		}
+		return tx, tx, nil
+	}
+	switch r.sql.(type) {
+	case *sql.Tx, *dbent.Tx:
+		return r.sql, nil, nil
+	}
+	return nil, nil, fmt.Errorf("cannot aggregate usage statistics without a database transaction")
 }
 
 func (r *dashboardAggregationRepository) aggregateRangeInTx(ctx context.Context, hourStart, hourEnd, dayStart, dayEnd time.Time) error {
@@ -234,17 +254,17 @@ type usageRepairControl struct {
 	timezoneName string
 }
 
-func readUsageRepairControl(ctx context.Context, tx *sql.Tx) (usageRepairControl, error) {
+func readUsageRepairControl(ctx context.Context, q sqlExecutor) (usageRepairControl, error) {
 	var control usageRepairControl
-	err := tx.QueryRowContext(ctx, `SELECT raw_safe_from, timezone_name FROM usage_stats_repair_control WHERE id = 1 FOR UPDATE`).Scan(&control.rawSafeFrom, &control.timezoneName)
+	err := scanSingleRow(ctx, q, `SELECT raw_safe_from, timezone_name FROM usage_stats_repair_control WHERE id = 1 FOR UPDATE`, nil, &control.rawSafeFrom, &control.timezoneName)
 	if err != nil {
 		return usageRepairControl{}, fmt.Errorf("read usage statistics repair control: %w", err)
 	}
 	return control, nil
 }
 
-func quarantineUsageRepairDay(ctx context.Context, tx *sql.Tx, day, next time.Time, reason string) error {
-	result, err := tx.ExecContext(ctx, `INSERT INTO usage_stats_repair_days
+func quarantineUsageRepairDay(ctx context.Context, q sqlExecutor, day, next time.Time, reason string) error {
+	result, err := q.ExecContext(ctx, `INSERT INTO usage_stats_repair_days
 		(timezone_name, day_start, day_end, generation, applied_generation, state, reason_code, updated_at)
 	VALUES ($1, $2, $3, 1, 0, 'quarantine', $4, clock_timestamp())
 	ON CONFLICT (timezone_name, day_start) DO UPDATE SET
@@ -269,9 +289,9 @@ func quarantineUsageRepairDay(ctx context.Context, tx *sql.Tx, day, next time.Ti
 
 // loadQuarantinedRepairDays 返回范围内已被持久隔离（quarantine）的日，
 // 这些日不得被聚合/重算覆盖，即使 raw_safe_from 已经越过它们。
-func loadQuarantinedRepairDays(ctx context.Context, tx *sql.Tx, start, end time.Time) (map[time.Time]struct{}, error) {
+func loadQuarantinedRepairDays(ctx context.Context, q sqlExecutor, start, end time.Time) (map[time.Time]struct{}, error) {
 	loc := timezone.Location()
-	rows, err := tx.QueryContext(ctx, `SELECT day_start
+	rows, err := q.QueryContext(ctx, `SELECT day_start
 		FROM usage_stats_repair_days
 		WHERE timezone_name = $1
 			AND state = 'quarantine'

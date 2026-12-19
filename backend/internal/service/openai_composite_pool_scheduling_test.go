@@ -1,3 +1,5 @@
+//go:build unit
+
 package service
 
 // 增量2A：OpenAI 兼容族 selector 跨平台候选池（composite account_pool）测试。

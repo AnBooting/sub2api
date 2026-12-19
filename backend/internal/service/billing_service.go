@@ -2514,7 +2514,9 @@ func (s *BillingService) calculateCostInternalWithPolicy(
 		in := CostInput{Model: model, Tokens: tokens, RateMultiplier: rateMultiplier, ServiceTier: serviceTier, Resolver: resolver, PricingAt: timezone.Now(), DisableModelLongContextPricing: !longContextBillingEnabled}
 		if channelPricing != nil {
 			in.Resolved = resolver.resolveConfiguredPricing(channelPricing, model, PricingSourceChannel, in.PricingAt)
-			resolver.applyDeepSeekPeak(nil, PricingInput{Model: model, PricingAt: in.PricingAt}, in.Resolved)
+			// 这条调用链没有 context（CalculateCost 是无 ctx 的公开 API），用 TODO 占位；
+			// 代价是取不到请求级定价快照，DeepSeek 峰谷策略回落全局策略。
+			resolver.applyDeepSeekPeak(context.TODO(), PricingInput{Model: model, PricingAt: in.PricingAt}, in.Resolved)
 		}
 		return s.CalculateCostUnified(in)
 	}

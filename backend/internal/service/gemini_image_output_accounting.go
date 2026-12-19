@@ -106,6 +106,8 @@ func resolveGeminiImageCount(c *gin.Context, originalModel, mappedModel string) 
 
 // countGeminiImageOutputs 统计一段 Gemini 响应 JSON 里的图片 part。
 // 同时识别 inlineData、fileData 及 SDK/中转使用的 snake_case 字段。
+//
+//nolint:unused // 调用点只在 //go:build unit 的测试文件里，默认标签构建看不到
 func countGeminiImageOutputs(payload []byte) int {
 	return geminiImageOutputsInChunk(payload).count
 }
