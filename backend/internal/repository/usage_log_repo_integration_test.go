@@ -46,6 +46,28 @@ func truncateToDayUTC(t time.Time) time.Time {
 	return time.Date(t.Year(), t.Month(), t.Day(), 0, 0, 0, 0, time.UTC)
 }
 
+// clearDashboardStatsWindow 在被测事务里清空统计窗口内的既有数据。
+//
+// 同一包内更早的用例会向 usage_logs 与 usage_dashboard_* 预聚合表提交（不回滚）
+// 近期数据；本组用例断言的是全局口径的绝对值，不清空就会把残留算进来
+// （实测：ActiveUsers 期望 1 实得 2、日汇总 total_requests 期望 3 实得 5）。
+// 清空只发生在被测事务内，事务结束回滚，数据库内容不变。
+func (s *UsageLogRepoSuite) clearDashboardStatsWindow(start, end time.Time) {
+	s.T().Helper()
+	statements := []string{
+		`DELETE FROM usage_logs WHERE created_at >= $1 AND created_at < $2`,
+		`DELETE FROM usage_dashboard_hourly WHERE bucket_start >= $1 AND bucket_start < $2`,
+		`DELETE FROM usage_dashboard_hourly_users WHERE bucket_start >= $1 AND bucket_start < $2`,
+		`DELETE FROM usage_dashboard_daily WHERE bucket_date >= ($1)::date AND bucket_date < ($2)::date`,
+		`DELETE FROM usage_dashboard_daily_users WHERE bucket_date >= ($1)::date AND bucket_date < ($2)::date`,
+	}
+	for _, statement := range statements {
+		if _, err := s.tx.ExecContext(s.ctx, statement, start, end); err != nil {
+			s.Require().NoError(err, "clear dashboard stats window: %s", statement)
+		}
+	}
+}
+
 func (s *UsageLogRepoSuite) createUsageLog(user *service.User, apiKey *service.APIKey, account *service.Account, inputTokens, outputTokens int, cost float64, createdAt time.Time) *service.UsageLog {
 	log := &service.UsageLog{
 		UserID:       user.ID,
@@ -693,6 +715,7 @@ func (s *UsageLogRepoSuite) TestListWithFilters() {
 func (s *UsageLogRepoSuite) TestDashboardStats_TodayTotalsAndPerformance() {
 	now := time.Now().UTC()
 	todayStart := truncateToDayUTC(now)
+	s.clearDashboardStatsWindow(todayStart, todayStart.AddDate(0, 0, 1))
 	baseStats, err := s.repo.GetDashboardStats(s.ctx)
 	s.Require().NoError(err, "GetDashboardStats base")
 
@@ -1028,6 +1051,7 @@ func (s *UsageLogRepoSuite) TestDashboardAggregationConsistency() {
 		hour1 = dayStart.Add(2 * time.Hour)
 		hour2 = dayStart.Add(3 * time.Hour)
 	}
+	s.clearDashboardStatsWindow(dayStart, dayStart.AddDate(0, 0, 1))
 
 	user1 := mustCreateUser(s.T(), s.client, &service.User{Email: "agg-u1@test.com"})
 	user2 := mustCreateUser(s.T(), s.client, &service.User{Email: "agg-u2@test.com"})

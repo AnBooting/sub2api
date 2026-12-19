@@ -108,7 +108,7 @@ func (s *UsageService) UpstreamAudit(ctx context.Context, search string, page in
 	if err != nil {
 		return nil, 0, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	var total int64
 	var payload []byte
 	for rows.Next() {

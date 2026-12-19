@@ -48,12 +48,12 @@ func IsGatewayProbe(cfg *config.Config, protocol string, body []byte) bool {
 		return !instructions.Exists()
 	}
 	// Only the exact built-in account-test envelopes may carry nonempty instructions.
-	if instructions.Type != gjson.Null && !(instructions.Type == gjson.String && strings.TrimSpace(instructions.Str) == "") {
+	if instructions.Type != gjson.Null && (instructions.Type != gjson.String || strings.TrimSpace(instructions.Str) != "") {
 		if protocol != ContentModerationProtocolOpenAIResponses || instructions.Str != openai.DefaultInstructions || !root.Get("stream").Bool() || input.Get("0.content.0.type").Str != "input_text" {
 			return false
 		}
 	}
-	if system.Type != gjson.Null && !(system.Type == gjson.String && strings.TrimSpace(system.Str) == "") {
+	if system.Type != gjson.Null && (system.Type != gjson.String || strings.TrimSpace(system.Str) != "") {
 		if protocol != ContentModerationProtocolAnthropicMessages || !system.IsArray() || system.Get("1").Exists() || system.Get("0.text").Str != claudeCodeSystemPrompt || system.Get("0.cache_control.type").Str != "ephemeral" || input.Get("0.content.0.cache_control.type").Str != "ephemeral" || !root.Get("stream").Bool() || limit.Int() != 1024 || root.Get("metadata.user_id").Str == "" {
 			return false
 		}
@@ -71,7 +71,7 @@ func IsGatewayProbe(cfg *config.Config, protocol string, body []byte) bool {
 }
 
 func probeOptionSet(v gjson.Result) bool {
-	return v.Type != gjson.Null && !(v.IsArray() && !v.Get("0").Exists()) && !(v.Type == gjson.String && v.Str == "")
+	return v.Type != gjson.Null && (!v.IsArray() || v.Get("0").Exists()) && (v.Type != gjson.String || v.Str != "")
 }
 
 // Gemini accepts either spelling at each level. A MIME type alone can request
@@ -115,7 +115,7 @@ func singleProbeText(input gjson.Result, protocol string) string {
 		return ""
 	}
 	gemini := protocol == ContentModerationProtocolGemini
-	if role := msg.Get("role"); role.Str != "user" && !(gemini && !role.Exists()) {
+	if role := msg.Get("role"); role.Str != "user" && (!gemini || role.Exists()) {
 		return ""
 	}
 	for _, key := range []string{"tool_calls", "tool_call_id", "function_call", "attachments", "audio", "images", "files"} {

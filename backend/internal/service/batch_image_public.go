@@ -672,7 +672,7 @@ func (s *BatchImagePublicService) ListModels(ctx context.Context, owner BatchIma
 				continue
 			}
 			for _, model := range batchImageModelsFromAccountMapping(&account) {
-				if !groupPriced || !(isGeminiCompatibleImageModel(model) || isGeminiCompatibleImageModel(account.GetMappedModel(model))) {
+				if !groupPriced || (!isGeminiCompatibleImageModel(model) && !isGeminiCompatibleImageModel(account.GetMappedModel(model))) {
 					if s.Pricing == nil {
 						continue
 					}

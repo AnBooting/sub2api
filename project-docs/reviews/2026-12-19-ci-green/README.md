@@ -15,6 +15,16 @@
 | 3 | `TestUsageLogRepoSuite/TestDashboardStatsWithRange_Fallback`：`TotalRequests` 期望 2 实得 4 | 该用例断言全局窗口内的绝对计数，而同包更早的用例（`usage_billing_*` 等）会向 `usage_logs` 提交不回滚的近期记录 | 用例先在被测事务内清空统计窗口（`DELETE FROM usage_logs WHERE created_at >= $1 AND created_at < $2`），再写入自身数据；事务结束回滚，数据库内容不变。生产查询本身正确 |
 | 4 | `TestAuthRegisterRateLimitThresholdHitReturns429`：第 6 次请求期望 429 实得 400 | 用例请求体是 `{}`；`middleware.AccountKeyFromJSONBodyField` 对缺失 email 直接 `Abort 400`（响应已写出），限流中间件在 `rateLimitDimensions` 之前就返回，IP 维度从未计数 | 请求体改为 `{"email":"a@example.com"}`（只给 email 不给 password：绑定校验先失败 → 业务校验 400），第 6 次由 IP 阈值（5）返回 429。**生产中间件未改动** |
 
+## 第二轮：CI 跑起来后暴露的下一层问题
+
+第一轮修复推送后 CI 仍红，原因不是第一轮改错，而是「原本整包编译失败、从未执行」的代码与「被 typecheck 掩盖」的 lint 债浮出来了：
+
+| # | 现象 | 根因 | 修复 |
+|---|---|---|---|
+| 5 | `golangci-lint` 仍失败：typecheck 修好后，此前被它掩盖的既有 lint 债全部出现（errcheck 5 条、staticcheck 6 条、unused 5 条）。CI 只显示 14 条，是因为 golangci-lint 默认 `max-same-issues: 3` 截断了同类问题 | 2026-10-22 起 CI 停摆期间累积的 lint 债；typecheck 一失败，其它 linter 的结果不会输出 | 逐条最小修复：未检查的 `rows.Close`/`tx.Rollback`/`db.Close` 改为显式 `_ =`；3 处 `QF1001` 按 De Morgan 重写（语义等价）；`resolver.applyDeepSeekPeak(nil, ...)` 改为 `context.TODO()`（该调用链是无 ctx 的公开 API，注释写明取不到请求级定价快照这一代价）；5 个「只被 unit-tagged 测试引用」的生产符号加 `//nolint:unused` 并注明原因 |
+| 6 | `internal/service` 的 `TestFinalizeLiveCallIsIdempotentAndWritesZeroUsage`、`TestGetLiveCallForIdentityRejectsMismatchedCaller` 在集成构建下失败（`live is unavailable`） | 测试桩 `liveTestStore` 的方法集被拆在两个文件里：`openai_live_lifecycle_test.go`（无标签）与 `review_live_settlement_atomic_test.go`（unit）；integration 构建缺少后一半方法，`*liveTestStore` 不再实现 `LiveCallStore` 接口 | 给 `openai_live_lifecycle_test.go` 补 `//go:build unit`（该文件的桩依赖 unit-only 方法），与仓库既有 build tag 约定一致；用例仍在 unit 作业执行 |
+| 7 | `TestDashboardStats_TodayTotalsAndPerformance` 的 `ActiveUsers` 期望 1 实得 2；`TestDashboardAggregationConsistency` 的日汇总 `total_requests` 期望 3 实得 5 | 两个用例断言的是全局口径绝对值，而同包更早的用例会向 `usage_logs` 与 `usage_dashboard_*` 预聚合表提交不回滚的近期数据；聚合按窗口重算时把这些残留一起算进来 | 新增 `clearDashboardStatsWindow` 辅助函数：在被测事务内先清空窗口内的 `usage_logs` 与四张预聚合表（`usage_dashboard_hourly`、`usage_dashboard_hourly_users`、`usage_dashboard_daily`、`usage_dashboard_daily_users`），再写入本用例数据；事务结束回滚 |
+
 ## 本地验证（命令 → 退出码）
 
 环境：`GOTOOLCHAIN=auto`（go1.27.5，模块缓存已存在），`GOPROXY=https://goproxy.cn,direct`，工作树 `F:\sub2-cifix`（分支 `fix/ci-develop-green`，基于 `origin/develop` 73fb63dc7）。
@@ -24,6 +34,7 @@
 | `go build -o bin/server.exe ./cmd/server` | exit 0 |
 | `go vet ./...`（默认标签，等价 golangci-lint 的 typecheck 面） | exit 0 |
 | `go test -tags=integration -run=^$ -gcflags=all=-e ./...` | exit 0（修复前：`internal/handler`、`internal/service` 整包 build failed） |
+| `golangci-lint run --max-same-issues=0 --max-issues-per-linter=0`（v2.14.0，与 CI 同版本） | `0 issues.`（第二轮修复后） |
 | `go test -p 1 -tags=unit ./...` | 见「单元测试结果」一节 |
 | `git diff --check` / `gofmt -l <改动文件>` | 无输出（干净） |
 | 本地 miniredis 复现（第 4 项） | 修复前：6 次 `{}` 请求全部 400；修复后：前 5 次 400（绑定校验）、第 6 次 429 |
