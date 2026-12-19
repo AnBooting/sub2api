@@ -459,7 +459,7 @@ func (g *Group) DeepSeekPricingStateAt(now time.Time) *DeepSeekPricingState {
 	if r := deepseekGroupPricing.Load(); r != nil {
 		ctx := captureRequestPricingSnapshot(context.Background(), r.billingService)
 		policy := RequestPricingSnapshotFromContext(ctx).deepseekPeak
-		if g.Platform != PlatformDeepseek && !(policy.Mode == "selected" && policy.applies(0, g.ID, true)) {
+		if g.Platform != PlatformDeepseek && (policy.Mode != "selected" || !policy.applies(0, g.ID, true)) {
 			return state
 		}
 		var err error
