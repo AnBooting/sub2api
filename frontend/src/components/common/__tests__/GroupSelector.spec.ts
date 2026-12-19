@@ -40,4 +40,25 @@ describe('GroupSelector simple-mode binding policy', () => {
     const wrapper = mountSelector([1, 2])
     expect(wrapper.emitted('update:modelValue')).toEqual([[[1]]])
   })
+
+  it('allows a DeepSeek group for OpenAI API keys only', async () => {
+    const wrapper = mountSelector()
+    await wrapper.setProps({
+      groups: [
+        ...groups,
+        { id: 3, name: 'OpenAI', platform: 'openai', status: 'active' },
+        { id: 4, name: 'DeepSeek', platform: 'deepseek', status: 'active' }
+      ],
+      platform: 'openai',
+      accountType: 'apikey'
+    })
+    expect(wrapper.text()).toContain('OpenAI')
+    expect(wrapper.text()).toContain('DeepSeek')
+    expect(wrapper.text()).not.toContain('Basic')
+    await wrapper.get('input[value="4"]').setValue(true)
+    expect(wrapper.emitted('update:modelValue')).toEqual([[[4]]])
+
+    await wrapper.setProps({ accountType: 'oauth' })
+    expect(wrapper.text()).not.toContain('DeepSeek')
+  })
 })

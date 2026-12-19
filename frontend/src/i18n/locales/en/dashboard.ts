@@ -1264,10 +1264,10 @@ export default {
   },
 
   // Missing price notice: the backend never lets an unpriced model through.
-  // Stats not ready (N-02): a retryable business state, not a failure — never render it red or empty.
+  // Coverage for the selected range could not be confirmed.
   usageStatsIncomplete: {
-    title: 'Statistics are incomplete — this chart is hidden for now',
-    description: 'Historical usage for the selected range is still being reconciled in the background and will recover automatically. Other verified statistics remain available in the meantime.',
+    title: 'Some statistics are unavailable for this date range',
+    description: 'Usage coverage for this range could not be confirmed. Other verified statistics are still shown. You can try a different date range.',
     // Short label for narrow table cells.
     short: 'Stats incomplete',
   },

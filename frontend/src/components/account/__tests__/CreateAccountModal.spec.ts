@@ -144,7 +144,7 @@ const ModelWhitelistSelectorStub = defineComponent({
   >models</button>`,
 })
 
-function mountModal(groups: any[] = []) {
+function mountModal(groups: any[] = [], renderGroupSelector = false) {
   return mount(CreateAccountModal, {
     props: { show: true, proxies: [], groups },
     global: {
@@ -157,7 +157,7 @@ function mountModal(groups: any[] = []) {
         PlatformIcon: true,
         ProxySelector: true,
         ProxyAdBanner: true,
-        GroupSelector: GroupSelectorStub,
+        GroupSelector: renderGroupSelector ? false : GroupSelectorStub,
         ModelWhitelistSelector: ModelWhitelistSelectorStub,
         QuotaLimitCard: true,
       },
@@ -224,6 +224,23 @@ describe('CreateAccountModal OpenAI long-context billing', () => {
   })
 
   afterEach(() => vi.useRealTimers())
+
+  it('submits the selected DeepSeek group with a new OpenAI API key', async () => {
+    authIsSimpleMode.value = false
+    const wrapper = mountModal([{ id: 9, name: 'DeepSeek', platform: 'deepseek', status: 'active' }], true)
+    await selectButtonByText(wrapper, 'OpenAI')
+    expect(wrapper.find('input[value="9"]').exists()).toBe(false)
+    await selectButtonByText(wrapper, 'API Key')
+    await wrapper.get('input[value="9"]').setValue(true)
+    await wrapper.get('form#create-account-form input[type="text"]').setValue('DeepSeek relay')
+    await wrapper.get('form#create-account-form input[type="password"]').setValue('test-api-key')
+    await wrapper.get('form#create-account-form').trigger('submit.prevent')
+    await flushPromises()
+    expect(createAccountMock).toHaveBeenCalledWith(expect.objectContaining({
+      platform: 'openai', type: 'apikey', group_ids: [9],
+    }))
+    wrapper.unmount()
+  })
 
   it('fills the name and notes from the unsaved API key and its adaptive Chat URL', async () => {
     const wrapper = mountModal()

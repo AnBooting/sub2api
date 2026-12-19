@@ -425,7 +425,7 @@ type DeepSeekPricingState struct {
 // 判定完全复用既有实现，不另写一套口径：
 //   - 分组自定义了峰谷窗口（peak_rate_enabled）：用 PeakMultiplierAt 的同一判定，
 //     Label 反映**自定义**窗口；
-//   - 否则，若是 DeepSeek 平台分组（模型走 DeepSeek 官方价卡）：
+//   - 否则，若是 DeepSeek 平台分组或明确选中的分组：
 //     用 deepseekPeakMultiplierWithCalendar（工作日 09:00-12:00 / 14:00-18:00，
 //     法定假日日历优先）；
 //   - 其余分组不适用：state=none、multiplier=1。
@@ -455,16 +455,20 @@ func (g *Group) DeepSeekPricingStateAt(now time.Time) *DeepSeekPricingState {
 		return state
 	}
 
-	if g.Platform != PlatformDeepseek {
-		return state
-	}
 	calendar := defaultDeepseekCalendar
 	if r := deepseekGroupPricing.Load(); r != nil {
+		ctx := captureRequestPricingSnapshot(context.Background(), r.billingService)
+		policy := RequestPricingSnapshotFromContext(ctx).deepseekPeak
+		if g.Platform != PlatformDeepseek && (policy.Mode != "selected" || !policy.applies(0, g.ID, true)) {
+			return state
+		}
 		var err error
-		calendar, err = r.deepSeekCalendarForGroup(context.Background(), PricingInput{Group: g, PricingAt: now}, false)
+		calendar, err = r.deepSeekCalendarForGroup(ctx, PricingInput{Group: g, PricingAt: now}, false)
 		if err != nil || calendar == nil {
 			return state
 		}
+	} else if g.Platform != PlatformDeepseek {
+		return state
 	}
 	state.State, state.Label, state.Multiplier = deepseekOfficialStateAt(now, calendar)
 	if next, ok := deepseekOfficialNextSwitchAt(now, calendar); ok {

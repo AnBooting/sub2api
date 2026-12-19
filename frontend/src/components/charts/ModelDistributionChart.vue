@@ -101,6 +101,9 @@
     <div v-if="activeView === 'model_distribution' && loading" class="flex h-48 items-center justify-center">
       <LoadingSpinner />
     </div>
+    <div v-else-if="activeView === 'model_distribution' && $slots.unavailable" class="text-sm text-ink-soft">
+      <slot name="unavailable" />
+    </div>
     <div
       v-else-if="activeView === 'model_distribution' && displayModelStats.length > 0 && chartData"
       class="distribution flex flex-col items-center gap-4"

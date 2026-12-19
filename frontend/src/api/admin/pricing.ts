@@ -4,6 +4,7 @@ import type { DeepSeekHolidayCalendar } from '@/utils/deepseekCalendar'
 export interface DeepSeekPeakPolicy {
   mode: 'official' | 'off' | 'all' | 'selected'
   channel_ids?: number[]
+  group_ids?: number[]
 }
 
 export interface PricingControls {

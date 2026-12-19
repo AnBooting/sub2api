@@ -202,6 +202,28 @@ describe('admin UsageView route filters', () => {
     vi.useRealTimers()
   })
 
+  it('clears unverified totals and hides only the unavailable chart after a refresh', async () => {
+    getStats.mockResolvedValueOnce({ total_requests: 37 })
+      .mockRejectedValueOnce({ code: 'USAGE_STATS_INCOMPLETE' })
+    getSnapshotV2.mockResolvedValueOnce({ trend: [], groups: [] })
+      .mockResolvedValueOnce({ unavailable_sections: ['trend'], groups: [{ group_id: 3, requests: 2 }] })
+
+    const wrapper = mountRouteFilteredUsageView()
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+    expect(wrapper.getComponent({ name: 'UsageStatsCards' }).props('stats')).toEqual({ total_requests: 37 })
+
+    ;(wrapper.vm as any).refreshData()
+    await flushPromises()
+
+    expect(wrapper.findComponent({ name: 'UsageStatsCards' }).exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'EndpointDistributionChart' }).exists()).toBe(false)
+    expect(wrapper.findComponent({ name: 'TokenUsageTrend' }).exists()).toBe(false)
+    expect(wrapper.getComponent({ name: 'GroupDistributionChart' }).props('groupStats')).toEqual([{ group_id: 3, requests: 2 }])
+    expect(wrapper.findComponent({ name: 'UsageTable' }).exists()).toBe(true)
+    wrapper.unmount()
+  })
+
   it('exports the same numeric account statistic with unknown currency, never a guessed USD from Customer snapshots', async () => {
     const rows = [
       { total_cost: 2, account_rate_multiplier: 1.5, pricing_snapshot: null },

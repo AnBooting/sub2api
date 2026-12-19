@@ -15,7 +15,7 @@ vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<mai
 vi.mock('@/components/user/dashboard/UserDashboardStats.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/components/user/dashboard/UserDashboardRecentUsage.vue', () => ({ default: { template: '<div class="recent" />' } }))
 vi.mock('@/components/user/dashboard/UserDashboardCharts.vue', () => ({ default: {
-  name: 'UserDashboardCharts', props: ['trend', 'failed', 'groups'], template: '<div />',
+  name: 'UserDashboardCharts', props: ['trend', 'failed', 'incomplete', 'groups'], template: '<div />',
 } }))
 
 describe('Personal dashboard range', () => {
@@ -25,7 +25,7 @@ describe('Personal dashboard range', () => {
     let finish!: (data: unknown) => void
     api.getDashboardSnapshotV2.mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
       .mockResolvedValueOnce({ trend: [{ requests: 9 }], models: [], groups: [{ group_name: 'Team', requests: 9 }] })
-    const view = mount(DashboardView, { global: { plugins: [i18n] } })
+    const view = mount(DashboardView, { global: { plugins: [i18n], stubs: { RouterLink: true } } })
     await flushPromises()
     const charts = view.getComponent({ name: 'UserDashboardCharts' })
     charts.vm.$emit('update:startDate', '2026-10-01')
@@ -42,17 +42,33 @@ describe('Personal dashboard range', () => {
     view.unmount()
   })
 
+  it('keeps the requested range and recent records visible when the summary fails', async () => {
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    api.getDashboardStats.mockRejectedValueOnce(new Error('summary failed'))
+    api.getDashboardSnapshotV2.mockResolvedValueOnce({ trend: [{ requests: 9 }], models: [], groups: [] })
+    const view = mount(DashboardView, { global: { plugins: [i18n], stubs: { RouterLink: true } } })
+    await flushPromises()
+
+    expect(view.getComponent({ name: 'UserDashboardCharts' }).props('trend')).toEqual([{ requests: 9 }])
+    expect(view.find('.recent').exists()).toBe(true)
+    expect(view.get('[role="alert"]').text()).toContain(i18n.global.t('usage.statsUnavailable'))
+    view.unmount()
+    log.mockRestore()
+  })
+
   it('reports an unavailable snapshot separately from a successful empty range', async () => {
     const log = vi.spyOn(console, 'error').mockImplementation(() => {})
-    api.getDashboardSnapshotV2.mockRejectedValueOnce(new Error('usage_stats_incomplete'))
+    api.getDashboardSnapshotV2.mockRejectedValueOnce({ code: 'USAGE_STATS_INCOMPLETE' })
       .mockResolvedValueOnce({ trend: [], models: [] })
-    const view = mount(DashboardView, { global: { plugins: [i18n] } })
+    const view = mount(DashboardView, { global: { plugins: [i18n], stubs: { RouterLink: true } } })
     await flushPromises()
     const charts = view.getComponent({ name: 'UserDashboardCharts' })
-    expect(charts.props('failed')).toBe(true)
+    expect(charts.props('incomplete')).toBe(true)
+    expect(charts.props('failed')).toBe(false)
     expect(view.find('.recent').exists()).toBe(true)
     charts.vm.$emit('refresh')
     await flushPromises()
+    expect(charts.props('incomplete')).toBe(false)
     expect(charts.props('failed')).toBe(false)
     expect(view.find('.recent').exists()).toBe(true)
     view.unmount()

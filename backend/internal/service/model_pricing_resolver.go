@@ -157,7 +157,7 @@ func (r *ModelPricingResolver) Resolve(ctx context.Context, input PricingInput) 
 	return resolved
 }
 
-// Resolve the channel scope only after choosing the customer card. Explicit
+// Resolve the scope only after choosing the customer card. Explicit
 // aliases select the provider policy but never change the public billing model.
 func (r *ModelPricingResolver) applyDeepSeekPeak(ctx context.Context, in PricingInput, resolved *ResolvedPricing) {
 	base := resolved.BasePricing
@@ -185,31 +185,29 @@ func (r *ModelPricingResolver) applyDeepSeekPeak(ctx context.Context, in Pricing
 // nil means the official schedule does not apply. A channel lookup error is not an off-peak quote.
 func (r *ModelPricingResolver) deepSeekCalendarForGroup(ctx context.Context, in PricingInput, manual bool) (*deepseekHolidayCalendar, error) {
 	pricing := r.billingService.pricingService
-	policy := DeepSeekPeakPolicy{}
+	var policy DeepSeekPeakPolicy
 	if snapshot := RequestPricingSnapshotFromContext(ctx); snapshot != nil {
 		policy = snapshot.deepseekPeak
 	} else {
 		policy = pricing.deepSeekPeakPolicy()
 	}
+	var gid int64
+	if in.GroupID != nil {
+		gid = *in.GroupID
+	} else if in.Group != nil {
+		gid = in.Group.ID
+	}
 	var channelID int64
-	if policy.Mode == "selected" && r.channelService != nil {
-		var gid int64
-		if in.GroupID != nil {
-			gid = *in.GroupID
-		} else if in.Group != nil {
-			gid = in.Group.ID
+	if policy.Mode == "selected" && len(policy.ChannelIDs) != 0 && !policy.applies(0, gid, manual) && r.channelService != nil && gid != 0 {
+		lookup, err := r.channelService.lookupGroupChannel(ctx, gid)
+		if err != nil {
+			return nil, err
 		}
-		if gid != 0 {
-			lookup, err := r.channelService.lookupGroupChannel(ctx, gid)
-			if err != nil {
-				return nil, err
-			}
-			if lookup != nil {
-				channelID = lookup.channel.ID
-			}
+		if lookup != nil {
+			channelID = lookup.channel.ID
 		}
 	}
-	if !policy.applies(channelID, manual) {
+	if !policy.applies(channelID, gid, manual) {
 		return nil, nil
 	}
 	return requestDeepseekCalendar(ctx, pricing, in.PricingAt), nil

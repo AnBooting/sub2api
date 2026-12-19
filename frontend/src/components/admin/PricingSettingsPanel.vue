@@ -75,13 +75,13 @@
           </label>
           <p id="peak-scope-hint" class="text-sm text-gray-600 dark:text-gray-300">{{ t('admin.settings.pricing.peakScope.hint') }}</p>
           <div v-if="peakMode === 'selected'" class="space-y-2 text-sm">
+            <p class="font-medium">{{ t('admin.settings.pricing.peakScope.channels') }}</p>
             <p v-if="loadingChannels" role="status">{{ t('common.loading') }}</p>
             <template v-else-if="!channels.length">
               <p v-if="channelError" role="alert" class="text-danger-600">{{ t('admin.settings.pricing.peakScope.loadFailed') }}</p>
               <p v-else role="status">{{ t('admin.settings.pricing.peakScope.empty') }}</p>
             </template>
             <template v-else>
-              <p v-if="!peakChannels.length" role="status">{{ t('admin.settings.pricing.peakScope.choose') }}</p>
               <div class="max-h-48 space-y-2 overflow-y-auto">
                 <label v-for="channel in channels" :key="channel.id" class="flex items-center gap-2">
                   <input v-model="peakChannels" type="checkbox" :value="channel.id" :data-testid="`deepseek-channel-${channel.id}`" />
@@ -98,6 +98,30 @@
             <button v-if="!loadingChannels && (!channels.length || unavailableIds.length)" type="button" class="btn btn-secondary" data-testid="deepseek-channel-retry" @click="loadChannels">
               {{ t('admin.settings.pricing.retry') }}
             </button>
+          </div>
+          <div v-if="peakMode === 'selected'" class="space-y-2 text-sm">
+            <p class="font-medium">{{ t('admin.settings.pricing.peakScope.groups') }}</p>
+            <p v-if="loadingGroups" role="status">{{ t('common.loading') }}</p>
+            <template v-else>
+              <p v-if="groupError" role="alert" class="text-danger-600">{{ t('admin.settings.pricing.peakScope.groupLoadFailed') }}</p>
+              <p v-else-if="!groups.length" role="status">{{ t('admin.settings.pricing.peakScope.groupsEmpty') }}</p>
+              <div v-else class="max-h-48 space-y-2 overflow-y-auto">
+                <label v-for="group in groups" :key="group.id" class="flex items-center gap-2">
+                  <input v-model="peakGroups" type="checkbox" :value="group.id" :data-testid="`deepseek-group-${group.id}`" />
+                  <span class="min-w-0 break-words">{{ group.name }} #{{ group.id }}</span>
+                </label>
+              </div>
+              <p v-for="id in unavailableGroupIds" :key="id" class="flex flex-wrap items-center gap-2">
+                {{ t('admin.settings.pricing.peakScope.groupUnavailable', { id }) }}
+                <button type="button" class="btn btn-secondary" :data-testid="`deepseek-group-remove-${id}`" @click="peakGroups = peakGroups.filter(selected => selected !== id)">
+                  {{ t('admin.settings.pricing.peakScope.remove', { id }) }}
+                </button>
+              </p>
+              <button v-if="groupError || unavailableGroupIds.length" type="button" class="btn btn-secondary" @click="loadGroups">
+                {{ t('admin.settings.pricing.retry') }}
+              </button>
+            </template>
+            <p v-if="!peakChannels.length && !peakGroups.length" role="status">{{ t('admin.settings.pricing.peakScope.choose') }}</p>
           </div>
           <button type="button" class="btn btn-secondary" data-testid="deepseek-peak-save" :disabled="!canSavePeak" @click="save({ deepseek_peak: peakPolicy })">
             {{ t('admin.settings.pricing.peakScope.save') }}
@@ -171,6 +195,7 @@ import TotpStepUpDialog from '@/components/auth/TotpStepUpDialog.vue'
 import { parseDeepSeekCalendar, serializeDeepSeekCalendar, validateDeepSeekCalendar } from '@/utils/deepseekCalendar'
 import { getPricingControls, updatePricingControls, refreshPricing, type PricingStatus, type PricingControls, type DeepSeekPeakPolicy } from '@/api/admin/pricing'
 import { list as listChannels } from '@/api/admin/channels'
+import { getAllIncludingInactive as listGroups } from '@/api/admin/groups'
 import { readDeepSeekPeriod, resolvePeriodLabel } from '@/components/admin/pricing/deepseekPeriod'
 
 const { t } = useI18n()
@@ -192,6 +217,7 @@ const intervalDirty = computed(() => intervalDraft.value !== (status.value?.upda
 // Keep draft selections separate from the saved policy, even when temporarily switching modes.
 const modeDraft = ref<DeepSeekPeakPolicy['mode']>()
 const channelDraft = ref<number[]>()
+const groupDraft = ref<number[]>()
 const peakMode = computed({
   get: () => modeDraft.value ?? status.value?.deepseek_peak?.mode ?? 'official',
   set: (mode: DeepSeekPeakPolicy['mode']) => { modeDraft.value = mode }
@@ -203,17 +229,33 @@ const peakChannels = computed({
     channelDraft.value = ids
   }
 })
+const peakGroups = computed({
+  get: () => groupDraft.value ?? status.value?.deepseek_peak?.group_ids ?? [],
+  set: (ids: number[]) => {
+    modeDraft.value = 'selected'
+    groupDraft.value = ids
+  }
+})
 const peakPolicy = computed<DeepSeekPeakPolicy>(() => peakMode.value === 'selected'
-  ? { mode: 'selected', channel_ids: [...peakChannels.value] }
+  ? {
+      mode: 'selected',
+      ...(peakChannels.value.length ? { channel_ids: [...peakChannels.value] } : {}),
+      ...(peakGroups.value.length ? { group_ids: [...peakGroups.value] } : {})
+    }
   : { mode: peakMode.value })
 function samePolicy(saved: DeepSeekPeakPolicy | undefined, draft: DeepSeekPeakPolicy) {
   if (!saved || saved.mode !== draft.mode) return false
-  const ids = new Set(saved.channel_ids)
-  return ids.size === (draft.channel_ids?.length ?? 0) && (draft.channel_ids ?? []).every(id => ids.has(id))
+  return (['channel_ids', 'group_ids'] as const).every(key => {
+    const ids = new Set(saved[key])
+    return ids.size === (draft[key]?.length ?? 0) && (draft[key] ?? []).every(id => ids.has(id))
+  })
 }
 const channels = ref<{ id: number; name: string }[]>([])
 const loadingChannels = ref(false)
 const channelError = ref(false)
+const groups = ref<{ id: number; name: string }[]>([])
+const loadingGroups = ref(false)
+const groupError = ref(false)
 const unavailableIds = computed(() => {
   const available = new Set(channels.value.map(channel => channel.id))
   return peakChannels.value.filter(id => !available.has(id))
@@ -221,15 +263,33 @@ const unavailableIds = computed(() => {
 function removeChannel(id: number) {
   peakChannels.value = peakChannels.value.filter(selected => selected !== id)
 }
+const unavailableGroupIds = computed(() => {
+  if (groupError.value) return []
+  const available = new Set(groups.value.map(group => group.id))
+  return peakGroups.value.filter(id => !available.has(id))
+})
 const canSavePeak = computed(() => {
   const saved = status.value?.deepseek_peak
   if (saving.value || !saved || samePolicy(saved, peakPolicy.value)) return false
-  return peakMode.value !== 'selected' || (!loadingChannels.value && !channelError.value &&
-    channels.value.length > 0 && peakChannels.value.length > 0 && unavailableIds.value.length === 0)
+  return peakMode.value !== 'selected' || (
+    peakChannels.value.length + peakGroups.value.length > 0 &&
+    (!peakChannels.value.length || (!loadingChannels.value && !channelError.value && unavailableIds.value.length === 0)) &&
+    (!peakGroups.value.length || (!loadingGroups.value && !groupError.value && unavailableGroupIds.value.length === 0))
+  )
 })
 watch(peakMode, mode => {
-  if (mode === 'selected') void loadChannels()
+  if (mode !== 'selected') return
+  void loadChannels()
+  void loadGroups()
 })
+async function loadGroups() {
+  if (loadingGroups.value) return
+  loadingGroups.value = true
+  groupError.value = false
+  try { groups.value = await listGroups() }
+  catch { groupError.value = true }
+  finally { loadingGroups.value = false }
+}
 async function loadChannels() {
   if (loadingChannels.value) return
   loadingChannels.value = true
@@ -330,6 +390,7 @@ async function save(patch: Pick<Partial<PricingControls>, 'remote_enabled' | 'na
       }
       modeDraft.value = undefined
       channelDraft.value = undefined
+      groupDraft.value = undefined
     }
     applyStatus(next)
     await app.fetchPublicSettings(true)

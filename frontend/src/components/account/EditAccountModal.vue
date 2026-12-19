@@ -3459,6 +3459,7 @@
         v-model="form.group_ids"
         :groups="selectableGroups"
         :platform="account?.platform"
+        :account-type="account?.type"
         :mixed-scheduling="mixedScheduling"
         data-tour="account-form-groups"
       />

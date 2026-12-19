@@ -174,6 +174,26 @@ func TestBuildPlatformSections_GroupsByPlatform(t *testing.T) {
 	require.Equal(t, "claude-sonnet-4-6", sections[0].SupportedModels[0].Name)
 }
 
+func TestBuildPlatformSections_ShowsGroupScopedDeepSeekPrice(t *testing.T) {
+	base, peak := 3e-6, 6e-6
+	ch := service.AvailableChannel{
+		SupportedModels: []service.SupportedModel{{Name: "deepseek-v4-flash", Platform: service.PlatformOpenAI, Pricing: &service.ChannelModelPricing{InputPrice: &base}}},
+		GroupScopeModels: map[int64][]service.SupportedModel{
+			17: {{Name: "deepseek-v4-flash", Platform: service.PlatformOpenAI, Pricing: &service.ChannelModelPricing{InputPrice: &peak}}},
+		},
+	}
+	visible := []userAvailableGroup{{ID: 17, Platform: service.PlatformOpenAI}, {ID: 21, Platform: service.PlatformOpenAI}}
+	got := buildPlatformSections(ch, visible)
+	require.Len(t, got, 2)
+	require.Equal(t, visible[1:], got[0].Groups)
+	require.Equal(t, base, *got[0].SupportedModels[0].Pricing.InputPrice)
+	require.Equal(t, visible[:1], got[1].Groups)
+	require.Equal(t, peak, *got[1].SupportedModels[0].Pricing.InputPrice)
+	got = buildPlatformSections(ch, visible[1:])
+	require.Len(t, got, 1)
+	require.Equal(t, base, *got[0].SupportedModels[0].Pricing.InputPrice)
+}
+
 func TestBuildPlatformSections_CompositeGroupExpandsAcrossConfiguredModelPlatforms(t *testing.T) {
 	anthropicPrice := 3e-6
 	openAIPrice := 2.5e-6

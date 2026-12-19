@@ -263,13 +263,23 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 				if g == nil {
 					continue
 				}
+				platform := a.Platform
+				boundOpenAI := g.Platform == PlatformDeepseek && a.Platform == PlatformOpenAI
+				if boundOpenAI {
+					if !isOpenAIAPIKeyBoundToDeepSeekGroup(a, g.ID) {
+						continue
+					}
+					platform = PlatformDeepseek
+				}
 				for name := range mapping {
-					add(g, a.Platform, name)
+					if !boundOpenAI || openAIAPIKeyClaimsDeepSeekModel(a, name) {
+						add(g, platform, name)
+					}
 				}
 				if g.ModelAllowlist.Enabled {
 					for _, name := range g.ModelAllowlist.Models {
-						if a.IsModelSupported(name) {
-							add(g, a.Platform, name)
+						if (boundOpenAI && openAIAPIKeyClaimsDeepSeekModel(a, name)) || (!boundOpenAI && a.IsModelSupported(name)) {
+							add(g, platform, name)
 						}
 					}
 				}

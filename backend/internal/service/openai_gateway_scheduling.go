@@ -350,14 +350,66 @@ func openAICompositePoolAllowsAccount(ctx context.Context, account *Account) boo
 	return false
 }
 
-// openAISchedulingPlatformMatchesAccount 是调度选号/sticky 的账号平台门：
-// 单平台请求保持原 NormalizeOpenAICompatiblePlatform 相等语义；
-// 池请求改为候选池成员校验（池 immutable，选号/重试不塌缩）。
+type deepSeekOpenAIAccountScopeKey struct{}
+
+type deepSeekOpenAIAccountScope struct {
+	groupID int64
+	model   string
+}
+
+// withBoundOpenAIAccountsForDeepSeek scopes scheduling and billing snapshots to
+// the same authenticated group and the model sent after channel mapping.
+func withBoundOpenAIAccountsForDeepSeek(ctx context.Context, groupID *int64, platform, model string) context.Context {
+	if id := directDeepSeekGroupID(ctx, groupID, platform); id != 0 && model != "" {
+		return context.WithValue(ctx, deepSeekOpenAIAccountScopeKey{}, deepSeekOpenAIAccountScope{groupID: id, model: model})
+	}
+	return ctx
+}
+
+func directDeepSeekGroupID(ctx context.Context, groupID *int64, platform string) int64 {
+	if platform != PlatformDeepseek || groupID == nil {
+		return 0
+	}
+	group, _ := ctx.Value(ctxkey.Group).(*Group)
+	_, resolved := ResolvedTargetPlatformFromContext(ctx)
+	forced, _ := ctx.Value(ctxkey.ForcePlatform).(string)
+	if IsGroupContextValid(group) && group.ID == *groupID && group.Platform == PlatformDeepseek &&
+		forced == "" && !resolved && !openAICompositePoolActive(ctx) {
+		return group.ID
+	}
+	return 0
+}
+
+func isOpenAIAPIKeyBoundToDeepSeekGroup(account *Account, groupID int64) bool {
+	return groupID != 0 && account.IsOpenAIApiKey() &&
+		account.matchesSchedulingGroup(&groupID) && isCustomOpenAITierEndpoint(account.GetOpenAIBaseURL()) &&
+		account.SupportsOpenAIEndpointCapability(OpenAIEndpointCapabilityChatCompletions)
+}
+
+func openAIAPIKeyClaimsDeepSeekModel(account *Account, model string) bool {
+	// An empty mapping allows arbitrary models in an OpenAI group. Require
+	// an explicit claim and a DeepSeek model in the actual upstream request.
+	mapped, matched := account.ResolveMappedModel(model)
+	return matched && isDeepSeekModel(mapped) &&
+		isDeepSeekModel(resolveOpenAIAccountUpstreamModelForRequest(account, model, false))
+}
+
+// openAISchedulingPlatformMatchesAccount checks platform, composite pool
+// membership, or the explicit OpenAI API key binding to a direct DeepSeek group.
 func openAISchedulingPlatformMatchesAccount(ctx context.Context, account *Account, platform string) bool {
 	if openAICompositePoolActive(ctx) {
 		return openAICompositePoolAllowsAccount(ctx, account)
 	}
-	return account != nil && account.Platform == NormalizeOpenAICompatiblePlatform(platform)
+	if account == nil {
+		return false
+	}
+	platform = NormalizeOpenAICompatiblePlatform(platform)
+	if account.Platform == platform {
+		return true
+	}
+	scope, _ := ctx.Value(deepSeekOpenAIAccountScopeKey{}).(deepSeekOpenAIAccountScope)
+	return platform == PlatformDeepseek && isOpenAIAPIKeyBoundToDeepSeekGroup(account, scope.groupID) &&
+		!compositePoolPlatformDenied(ctx, account.Platform)
 }
 
 // openAISchedulingModelSupported 是选号/sticky 的模型能力门：
@@ -375,6 +427,14 @@ func openAISchedulingPlatformMatchesAccount(ctx context.Context, account *Accoun
 func openAISchedulingModelSupported(ctx context.Context, account *Account, requestedModel string, requireCompact bool) bool {
 	if account == nil || requestedModel == "" {
 		return true
+	}
+	if account.Platform == PlatformOpenAI {
+		if scope, bound := ctx.Value(deepSeekOpenAIAccountScopeKey{}).(deepSeekOpenAIAccountScope); bound {
+			requestedModel = scope.model
+			if !openAIAPIKeyClaimsDeepSeekModel(account, requestedModel) {
+				return false
+			}
+		}
 	}
 	claimModel := requestedModel
 	if openAICompositePoolActive(ctx) {
@@ -1648,7 +1708,30 @@ func (s *OpenAIGatewayService) listSchedulableAccounts(ctx context.Context, grou
 	if openAICompositePoolActive(ctx) {
 		return s.listSchedulableAccountsForCompositePool(ctx, groupID, CompositeCandidatePlatformsFromContext(ctx))
 	}
-	return s.listSchedulableAccountsSinglePlatform(ctx, groupID, platform)
+	accounts, err := s.listSchedulableAccountsSinglePlatform(ctx, groupID, platform)
+	if err != nil {
+		return nil, err
+	}
+	return s.appendBoundOpenAIAccountsForDeepSeek(ctx, groupID, platform, accounts)
+}
+
+func (s *OpenAIGatewayService) appendBoundOpenAIAccountsForDeepSeek(ctx context.Context, groupID *int64, platform string, accounts []Account) ([]Account, error) {
+	scope, bound := ctx.Value(deepSeekOpenAIAccountScopeKey{}).(deepSeekOpenAIAccountScope)
+	if platform != PlatformDeepseek || !bound || groupID == nil || scope.groupID != *groupID {
+		return accounts, nil
+	}
+	openAIAccounts, err := s.listSchedulableAccountsSinglePlatform(ctx, groupID, PlatformOpenAI)
+	if err != nil {
+		return nil, err
+	}
+	eligible := append([]Account(nil), accounts...)
+	for i := range openAIAccounts {
+		if openAISchedulingPlatformMatchesAccount(ctx, &openAIAccounts[i], platform) &&
+			openAISchedulingModelSupported(ctx, &openAIAccounts[i], scope.model, false) {
+			eligible = append(eligible, openAIAccounts[i])
+		}
+	}
+	return eligible, nil
 }
 
 // listSchedulableAccountsForCompositePool 逐候选 platform 读取既有单平台桶并把
