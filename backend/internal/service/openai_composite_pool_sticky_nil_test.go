@@ -1,3 +1,5 @@
+//go:build unit
+
 package service
 
 // 回归：sticky 命中的账号经 getSchedulableAccount 返回 (nil, nil) 时不得 panic。

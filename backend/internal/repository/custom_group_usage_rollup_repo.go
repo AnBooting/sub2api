@@ -629,9 +629,9 @@ func publishGroupUsageRollups(ctx context.Context, q *sql.Tx, plan *groupUsageRo
 	return dirty, nil
 }
 
-func lockGroupUsageRollupState(ctx context.Context, tx *sql.Tx) error {
+func lockGroupUsageRollupState(ctx context.Context, q sqlExecutor) error {
 	var id int16
-	return tx.QueryRowContext(ctx, `SELECT id FROM usage_group_rollup_state WHERE id = 1 FOR UPDATE`).Scan(&id)
+	return scanSingleRow(ctx, q, `SELECT id FROM usage_group_rollup_state WHERE id = 1 FOR UPDATE`, nil, &id)
 }
 
 // expireGroupUsageRollupsBefore 把保留下界推进到 cutoff：早于 cutoff 的 usage_logs 不属于任何可读日桶，

@@ -1,3 +1,5 @@
+//go:build unit
+
 package service
 
 // generic（Anthropic 原生）网关侧 composite 跨平台候选池（account_pool）测试。

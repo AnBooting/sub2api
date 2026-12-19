@@ -810,6 +810,13 @@ func (s *UsageLogRepoSuite) TestDashboardStatsWithRange_Fallback() {
 	rangeStart := todayStart.Add(-24 * time.Hour)
 	rangeEnd := now.Add(1 * time.Second)
 
+	// 本用例断言的是全局窗口内的绝对计数，但同一包内更早的用例会向 usage_logs
+	// 提交（不回滚）最近 24 小时内的记录。先在被测事务里清空该窗口，使断言只反映
+	// 本用例写入的数据；事务结束时回滚，数据库内容不变。
+	if _, err := s.tx.ExecContext(s.ctx, `DELETE FROM usage_logs WHERE created_at >= $1 AND created_at < $2`, rangeStart, rangeEnd); err != nil {
+		s.Require().NoError(err, "clear usage_logs in range")
+	}
+
 	user1 := mustCreateUser(s.T(), s.client, &service.User{Email: "range-u1@test.com"})
 	user2 := mustCreateUser(s.T(), s.client, &service.User{Email: "range-u2@test.com"})
 	apiKey1 := mustCreateApiKey(s.T(), s.client, &service.APIKey{UserID: user1.ID, Key: "sk-range-1", Name: "k1"})
