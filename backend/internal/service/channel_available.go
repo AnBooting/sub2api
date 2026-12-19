@@ -39,6 +39,7 @@ type AvailableChannel struct {
 	RestrictModels     bool
 	Groups             []AvailableGroupRef
 	SupportedModels    []SupportedModel
+	GroupScopeModels   map[int64][]SupportedModel
 }
 
 // ListAvailable 返回所有渠道的可用视图：每个渠道附带关联分组信息与支持模型列表。
@@ -95,7 +96,25 @@ func (s *ChannelService) ListAvailable(ctx context.Context) ([]AvailableChannel,
 		ch.normalizeBillingModelSource()
 
 		supported := ch.SupportedModels()
-		fillGlobalPricingFallback(s.pricingService, supported, ch.ID, at)
+		var groupScopeModels map[int64][]SupportedModel
+		if ps := s.pricingService; ps != nil {
+			policy := ps.deepSeekPeakPolicy()
+			if policy.Mode == "selected" && !policy.applies(ch.ID, 0, true) {
+				var scoped []SupportedModel
+				for _, g := range groups {
+					if policy.applies(0, g.ID, true) {
+						if groupScopeModels == nil {
+							groupScopeModels = make(map[int64][]SupportedModel)
+							// All selected groups have the same channel price card.
+							scoped = ch.SupportedModels()
+							fillGlobalPricingForScope(ps, policy, scoped, ch.ID, g.ID, at)
+						}
+						groupScopeModels[g.ID] = scoped
+					}
+				}
+			}
+			fillGlobalPricingForScope(ps, policy, supported, ch.ID, 0, at)
+		}
 
 		out = append(out, AvailableChannel{
 			ID:                 ch.ID,
@@ -106,6 +125,7 @@ func (s *ChannelService) ListAvailable(ctx context.Context) ([]AvailableChannel,
 			RestrictModels:     ch.RestrictModels,
 			Groups:             groups,
 			SupportedModels:    supported,
+			GroupScopeModels:   groupScopeModels,
 		})
 	}
 
@@ -120,16 +140,19 @@ func fillGlobalPricingFallback(ps *PricingService, models []SupportedModel, chan
 	if ps == nil {
 		return
 	}
-	policy := ps.deepSeekPeakPolicy()
+	fillGlobalPricingForScope(ps, ps.deepSeekPeakPolicy(), models, channelID, 0, at)
+}
+
+func fillGlobalPricingForScope(ps *PricingService, policy DeepSeekPeakPolicy, models []SupportedModel, channelID, groupID int64, at time.Time) {
 	for i := range models {
 		m := &models[i]
 		model := ps.canonicalPricingModel(m.Name)
 		manual := !pricingNeedsFallback(m.Pricing)
 		customTime := m.Pricing != nil && m.Pricing.TimePricing != nil
 		deepSeek := isDeepSeekModel(model)
-		usePeak := deepSeek && policy.applies(channelID, manual || customTime)
+		usePeak := deepSeek && policy.applies(channelID, groupID, manual || customTime)
 		if !manual && ps.RequiresNativeCNY(model) {
-			price, err := ps.nativePricingForChannelAt(model, at, channelID, customTime)
+			price, err := ps.nativePricingForPeakAt(model, at, policy.applies(channelID, groupID, customTime))
 			if err != nil || price == nil || price.NativeCard == nil {
 				m.Pricing = nil
 				continue

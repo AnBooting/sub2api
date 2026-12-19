@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"reflect"
 	"sort"
 	"time"
 
@@ -197,8 +198,7 @@ func localizeUserAvailableGroups(groups []userAvailableGroup, acceptLanguage str
 	}
 }
 
-// buildPlatformSections 把一个渠道按 visibleGroups 的平台集合拆成有序的 section 列表：
-// 每个 section 对应一个具体平台，只包含该平台的 groups 和 supported_models。
+// buildPlatformSections 把一个渠道按 visibleGroups 的平台和实际价卡拆成有序的 section 列表。
 //
 // Composite 分组可访问渠道中所有已配置的具体平台，因此会被展开到每个有支持模型的
 // 平台 section。普通分组仍严格留在自身平台，避免跨平台模型信息泄漏。Composite 渠道
@@ -252,11 +252,32 @@ func buildPlatformSections(
 	sections := make([]userChannelPlatformSection, 0, len(platforms))
 	for _, platform := range platforms {
 		platformSet := map[string]struct{}{platform: {}}
-		sections = append(sections, userChannelPlatformSection{
-			Platform:        platform,
-			Groups:          groupsByPlatform[platform],
-			SupportedModels: toUserSupportedModels(ch.SupportedModels, platformSet),
-		})
+		groups := groupsByPlatform[platform]
+		models := toUserSupportedModels(ch.SupportedModels, platformSet)
+		if len(ch.GroupScopeModels) == 0 {
+			sections = append(sections, userChannelPlatformSection{Platform: platform, Groups: groups, SupportedModels: models})
+			continue
+		}
+		var regular, scoped []userAvailableGroup
+		var scopedModels []userSupportedModel
+		for _, g := range groups {
+			if prices, ok := ch.GroupScopeModels[g.ID]; ok {
+				scoped = append(scoped, g)
+				if len(scoped) == 1 {
+					scopedModels = toUserSupportedModels(prices, platformSet)
+				}
+			} else {
+				regular = append(regular, g)
+			}
+		}
+		if len(scoped) == 0 || reflect.DeepEqual(models, scopedModels) {
+			sections = append(sections, userChannelPlatformSection{Platform: platform, Groups: groups, SupportedModels: models})
+			continue
+		}
+		if len(regular) > 0 {
+			sections = append(sections, userChannelPlatformSection{Platform: platform, Groups: regular, SupportedModels: models})
+		}
+		sections = append(sections, userChannelPlatformSection{Platform: platform, Groups: scoped, SupportedModels: scopedModels})
 	}
 	return sections
 }

@@ -338,6 +338,20 @@ describe('EditAccountModal', () => {
 
   afterEach(() => vi.useRealTimers())
 
+  it('adds a DeepSeek group to an existing OpenAI API key', async () => {
+    const account = buildAccount()
+    updateAccountMock.mockReset().mockResolvedValue(account)
+    checkMixedChannelRiskMock.mockReset().mockResolvedValue({ has_risk: false })
+    const wrapper = mountModal(account, true)
+    await wrapper.setProps({
+      groups: [{ id: 9, name: 'DeepSeek', platform: 'deepseek', status: 'active' }] as any,
+    })
+    await wrapper.get('[data-tour="account-form-groups"] input[value="9"]').setValue(true)
+    await wrapper.get('form#edit-account-form').trigger('submit.prevent')
+    expect(updateAccountMock.mock.calls[0]?.[1]?.group_ids).toEqual([9])
+    wrapper.unmount()
+  })
+
   it('uses the saved connection until the administrator changes the upstream', async () => {
     const account = buildAccount()
     account.notes = 'local notes'

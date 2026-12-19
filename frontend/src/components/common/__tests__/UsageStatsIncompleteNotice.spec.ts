@@ -40,8 +40,8 @@ describe('UsageStatsIncompleteNotice', () => {
       expect(block.title.trim().length).toBeGreaterThan(0)
       expect(block.description.trim().length).toBeGreaterThan(0)
       expect(block.short.trim().length).toBeGreaterThan(0)
-      // 必须让用户明白这是「暂时/会恢复」，而不是永久失败。
-      expect(block.title).toMatch(/暂|暂时|暂不|temporar|hidden for now/i)
+      expect(block.title).toMatch(/日期范围|date range/i)
+      expect(block.description).not.toMatch(/自动恢复|recover automatically/i)
     }
   })
 })

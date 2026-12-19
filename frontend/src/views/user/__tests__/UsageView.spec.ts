@@ -164,7 +164,7 @@ function mountUsageView() {
         UserErrorRequestsTable: { name: 'UserErrorRequestsTable', props: ['rows', 'total', 'loading'], template: '<div />' },
         ModelDistributionChart: chartStub,
         GroupDistributionChart: chartStub,
-        EndpointDistributionChart: chartStub,
+        EndpointDistributionChart: { ...chartStub, name: 'EndpointDistributionChart' },
         TokenUsageTrend: chartStub,
       },
     },
@@ -236,10 +236,13 @@ describe('user UsageView', () => {
     rejectStats(new Error('timeout'))
     await flushPromises()
     expect(wrapper.text()).toContain('usage.statsUnavailable')
+    expect(wrapper.findComponent({ name: 'EndpointDistributionChart' }).exists()).toBe(false)
+    expect(wrapper.findComponent(UsageTable).exists()).toBe(true)
     getStats.mockResolvedValueOnce({ total_actual_cost: 0 })
     await wrapper.findAll('button').find((button) => button.text() === 'Refresh')!.trigger('click')
     await flushPromises()
     expect(cards().props('stats').total_actual_cost).toBe(0)
+    expect(wrapper.findComponent({ name: 'EndpointDistributionChart' }).exists()).toBe(true)
     wrapper.unmount()
   })
 

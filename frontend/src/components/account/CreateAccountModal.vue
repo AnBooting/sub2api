@@ -3993,6 +3993,7 @@
           v-model="form.group_ids"
           :groups="groups"
           :platform="form.platform"
+          :account-type="form.type"
           :mixed-scheduling="mixedScheduling"
           data-tour="account-form-groups"
         />
@@ -5430,6 +5431,16 @@ watch(
     }
   },
   { immediate: true }
+)
+
+watch(
+  [() => form.platform, () => form.type],
+  ([platform, type], [previousPlatform, previousType]) => {
+    if (previousPlatform !== 'openai' || previousType !== 'apikey' ||
+        platform === 'deepseek' || (platform === 'openai' && type === 'apikey')) return
+    const deepSeekGroups = new Set(props.groups.filter(group => group.platform === 'deepseek').map(group => group.id))
+    form.group_ids = form.group_ids.filter(id => !deepSeekGroups.has(id))
+  }
 )
 
 // Reset platform-specific settings when platform changes

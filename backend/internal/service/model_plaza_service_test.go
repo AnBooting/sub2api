@@ -680,6 +680,47 @@ func TestPlazaDeepSeekSameVersionAndExactPrice(t *testing.T) {
 		require.Nil(t, c)
 	}
 }
+
+func TestPlazaListsDeepSeekModelsFromBoundOpenAIKey(t *testing.T) {
+	ctx := context.Background()
+	ps := newNativeBillingTest(t).pricingService
+	require.NoError(t, ps.UpdateControls(ctx, PricingControls{NativeCNYEnabled: true, DeepSeekPeak: &DeepSeekPeakPolicy{Mode: "selected", GroupIDs: []int64{10}}}))
+	groups := []Group{
+		{ID: 10, Name: "selected", Platform: PlatformDeepseek, RateMultiplier: 1},
+		{ID: 20, Name: "standard", Platform: PlatformDeepseek, RateMultiplier: 1},
+		{ID: 30, Name: "other", Platform: PlatformDeepseek, RateMultiplier: 1},
+	}
+	const model = "deepseek-flash"
+	s := newPlazaServiceWithBillingAt(nil, groups, nil, ps, fixedPeakPricingAt())
+	s.accountRepo = plazaAccounts{accounts: []Account{
+		{Platform: PlatformOpenAI, Type: AccountTypeAPIKey, GroupIDs: []int64{10, 20}, Credentials: map[string]any{
+			"base_url": "https://deepseek.example/v1", "model_mapping": map[string]any{model: model, "deepseek-v4-pro": "gpt-5.4"},
+		}},
+		{Platform: PlatformOpenAI, Type: AccountTypeOAuth, GroupIDs: []int64{30}, Credentials: map[string]any{
+			"base_url": "https://deepseek.example/v1", "model_mapping": map[string]any{model: model},
+		}},
+	}}
+	got, err := s.ListGroups(ctx)
+	require.NoError(t, err)
+	require.Len(t, got, 2)
+	for _, group := range got {
+		require.Len(t, group.Models, 1)
+		m := group.Models[0]
+		require.Equal(t, model, m.Name)
+		require.Equal(t, PlatformDeepseek, m.Platform)
+		require.False(t, m.ReferenceOnly)
+		require.NotNil(t, m.Pricing)
+		if group.ID == 10 {
+			require.NotNil(t, m.DeepSeekPricingState)
+			require.Equal(t, DeepSeekPricingStatePeak, m.DeepSeekPricingState.State)
+			require.InDelta(t, 2e-6, *m.Pricing.InputPrice, 1e-12)
+		} else {
+			require.Equal(t, int64(20), group.ID)
+			require.Nil(t, m.DeepSeekPricingState)
+			require.InDelta(t, 1e-6, *m.Pricing.InputPrice, 1e-12)
+		}
+	}
+}
 func TestPlazaChannelSnapshotPriority(t *testing.T) {
 	const snapshot = "DeepSeek-4.1-flash-1214"
 	channel := plazaPricedChannel(1, "shared", []int64{10}, PlatformOpenAI, "deepseek-*")
@@ -730,7 +771,7 @@ func TestNanoBananaGroupImageQuote(t *testing.T) {
 func TestPlazaMixedGroupPeakAndOffPeak(t *testing.T) {
 	ctx := context.Background()
 	b := newNativeBillingTest(t)
-	require.NoError(t, b.pricingService.UpdateControls(ctx, PricingControls{NativeCNYEnabled: true, DeepSeekPeak: &DeepSeekPeakPolicy{Mode: "all"}}))
+	require.NoError(t, b.pricingService.UpdateControls(ctx, PricingControls{NativeCNYEnabled: true, DeepSeekPeak: &DeepSeekPeakPolicy{Mode: "selected", GroupIDs: []int64{100}}}))
 	unit, zero := 3e-6, 0.0
 	g := Group{ID: 100, Platform: PlatformComposite, RateMultiplier: 1, ModelPricing: []ChannelModelPricing{
 		{Models: []string{"deepseek-v4.1-flash"}, Platform: PlatformOpenAI, Currency: "USD", BillingMode: BillingModeToken, InputPrice: &unit, OutputPrice: &unit, CacheWritePrice: &zero, CacheReadPrice: &zero},

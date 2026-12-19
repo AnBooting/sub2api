@@ -912,7 +912,10 @@ func (s *OpenAIGatewayService) inflightEstimateDeps(req InflightEstimateRequest)
 				return s.listSchedulableAccountsForCompositePool(ctx, groupID, CompositeCandidatePlatformsFromContext(ctx))
 			}
 			accounts, _, err := snap.ListSchedulableAccounts(ctx, groupID, platform, forced)
-			return accounts, err
+			if err != nil || forced {
+				return accounts, err
+			}
+			return s.appendBoundOpenAIAccountsForDeepSeek(ctx, groupID, platform, accounts)
 		}
 		platformFor := func(ctx context.Context, apiKey *APIKey, model string) (context.Context, string, bool, bool) {
 			platform := PlatformOpenAI
@@ -928,6 +931,9 @@ func (s *OpenAIGatewayService) inflightEstimateDeps(req InflightEstimateRequest)
 			if !req.RequireCompact && !req.RequireWSIngressModel {
 				// Only known HTTP forwarding families may retain their own bucket.
 				if domain.UsesOpenAIGateway(platform) || platform == PlatformAnthropic || platform == PlatformGemini || platform == PlatformAntigravity {
+					if req.Kind == InflightEstimateToken {
+						ctx = withBoundOpenAIAccountsForDeepSeek(ctx, apiKey.GroupID, platform, model)
+					}
 					return ctx, platform, false, true
 				}
 				return ctx, "", false, false

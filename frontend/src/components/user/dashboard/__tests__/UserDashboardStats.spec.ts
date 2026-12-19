@@ -73,7 +73,7 @@ function quota(over: Partial<PlatformQuotaItem> & { platform: string }): Platfor
   } as PlatformQuotaItem
 }
 
-function mountStats(stats: UserStatsType, platformQuotas: PlatformQuotaItem[] | null = null, isSimple = false) {
+function mountStats(stats: UserStatsType | null, platformQuotas: PlatformQuotaItem[] | null = null, isSimple = false) {
   return mount(UserDashboardStats, {
     props: { stats, balance: 0, isSimple, platformQuotas },
     global: { stubs: { Icon: true, RouterLink: true } },
@@ -86,6 +86,17 @@ function cardPlatforms(w: VueWrapper): string[] {
 }
 
 describe('钱包消耗与预计可用时间', () => {
+  it('shows balance and platform quotas without inventing usage when the summary is unavailable', async () => {
+    const wrapper = mountStats(null, [quota({ platform: 'gemini', daily_limit_usd: 10, daily_usage_usd: 2.5 })])
+    await wrapper.setProps({ balance: 6 })
+    expect(wrapper.get('.wallet').text()).toContain('6.00')
+    const platform = wrapper.get('[data-platform="gemini"]')
+    expect(platform.text()).toContain('$2.50 / $10.00')
+    expect(platform.text()).not.toContain('dashboard.todayCost')
+    expect(wrapper.text()).not.toContain('dashboard.todayRequests')
+    expect(wrapper.find('.wallet-history').exists()).toBe(false)
+  })
+
   it('uses the selected wallet window and available balance without subtracting holds twice', async () => {
     const w = mountStats(makeStats({ wallet_cost_24h: 12, wallet_cost_7d: 14, wallet_cost_30d: 30, total_actual_cost: 500 }))
     await w.setProps({ balance: 6, frozenBalance: 4 })

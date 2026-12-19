@@ -328,6 +328,9 @@ func TestDeepSeekPeakScope(t *testing.T) {
 		native, manual float64
 	}{
 		{`{"mode":"official"}`, 2, 3}, {`{"mode":"off"}`, 1, 3}, {`{"mode":"all"}`, 2, 6}, {`{"mode":"selected","channel_ids":[9,12]}`, 2, 6}, {`{"mode":"selected","channel_ids":[17]}`, 1, 3},
+		{`{"mode":"selected","group_ids":[17]}`, 2, 6},
+		{`{"mode":"selected","group_ids":[9]}`, 1, 3},
+		{`{"mode":"selected","channel_ids":[9],"group_ids":[17]}`, 2, 6},
 	} {
 		t.Run(tc.policy, func(t *testing.T) {
 			b := newNativeBillingTest(t)
@@ -379,6 +382,74 @@ func TestDeepSeekPeakScope(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSelectedGroupDeepSeekPeakBillingAndDisplay(t *testing.T) {
+	ctx := context.Background()
+	peak := time.Date(2026, 10, 12, 10, 0, 0, 0, deepSeekLocation)
+	b := newNativeBillingTest(t)
+	ps := b.pricingService
+	manual, zero := 3e-6, 0.0
+	card := ChannelModelPricing{
+		Models: []string{"deepseek-flash"}, Currency: "CNY", InputPrice: &manual, OutputPrice: &manual,
+		CacheWritePrice: &zero, CacheReadPrice: &zero,
+		TimePricing: &ChannelTimePricing{Timezone: "Asia/Shanghai", Periods: []ChannelTimePricingPeriod{{StartTime: "09:00", EndTime: "12:00", Multiplier: 3}}},
+	}
+	groupID := int64(17)
+	key := &APIKey{GroupID: &groupID, Group: &Group{ID: groupID, Platform: PlatformOpenAI, RateMultiplier: 1}}
+	other := &Group{ID: 21, Platform: PlatformOpenAI, RateMultiplier: 1}
+	key.Groups = []APIKeyGroupLink{
+		{GroupID: groupID, Role: APIKeyGroupRoleNormal, Position: 0, Group: key.Group},
+		{GroupID: other.ID, Role: APIKeyGroupRoleNormal, Position: 1, Group: other},
+	}
+	cache := newEmptyChannelCache()
+	channel := &Channel{ID: 9, Status: StatusActive}
+	for _, gid := range []int64{groupID, other.ID} {
+		cache.pricingByGroupModel[channelModelKey{groupID: gid, platform: PlatformOpenAI, model: "deepseek-flash"}] = &card
+		cache.channelByGroupID[gid] = channel
+		cache.groupPlatform[gid] = PlatformOpenAI
+	}
+	r := NewModelPricingResolver(newTestChannelServiceWithCache(t, cache), b)
+	previous := deepseekGroupPricing.Load()
+	defer deepseekGroupPricing.Store(previous)
+	ProvideModelPricingResolver(r.channelService, b)
+	var controls PricingControls
+	require.NoError(t, json.Unmarshal([]byte(`{"native_cny_enabled":true,"deepseek_peak":{"mode":"selected","channel_ids":[99],"group_ids":[17]}}`), &controls))
+	require.NoError(t, ps.UpdateControls(ctx, controls))
+
+	req := InflightEstimateRequest{Model: "deepseek-flash", PricingAt: peak, Kind: InflightEstimateToken, MaxTokens: 100}
+	deps := inflightEstimateDeps{billing: b, resolver: r}
+	_, locked, err := deps.prepareRequestBilling(ctx, key, req)
+	require.NoError(t, err)
+	scope, err := locked.ScopeFor(key.Group.ID, "", "")
+	require.NoError(t, err)
+	require.NoError(t, ps.UpdateControls(ctx, PricingControls{NativeCNYEnabled: true, DeepSeekPeak: &DeepSeekPeakPolicy{Mode: "off"}}))
+	quote, err := locked.PricingFor(scope)
+	require.NoError(t, err)
+	require.Equal(t, "peak", quote.Period().Label)
+
+	tokens := UsageTokens{InputTokens: 1_000_000, CacheReadTokens: 2_000_000}
+	cost, err := quote.Calculate(CostInput{Tokens: tokens})
+	require.NoError(t, err)
+	require.InDelta(t, 6, cost.ActualCost, 1e-12)
+	require.Zero(t, cost.CacheReadCost)
+	otherScope, err := locked.ScopeFor(other.ID, "", "")
+	require.NoError(t, err)
+	otherQuote, err := locked.PricingFor(otherScope)
+	require.NoError(t, err)
+	otherCost, err := otherQuote.Calculate(CostInput{Tokens: tokens})
+	require.NoError(t, err)
+	require.InDelta(t, 9, otherCost.ActualCost, 1e-12)
+
+	require.NoError(t, ps.UpdateControls(ctx, controls))
+	sched, err := b.ResolveContextPricingSchedule(ctx, r, ContextPricingScheduleInput{Model: req.Model, Group: key.Group, PricingAt: peak})
+	require.NoError(t, err)
+	require.InDelta(t, 6e-6, *sched.Tiers[0].Input, 1e-12)
+	require.InDelta(t, 6e-4, deps.estimateOne(ctx, key, req.Model, req, 1, 1), 1e-12)
+	require.Equal(t, DeepSeekPricingStatePeak, key.Group.DeepSeekPricingStateAt(peak).State)
+	require.Equal(t, DeepSeekPricingStatePeak, (AvailableGroupRef{ID: key.Group.ID, Platform: PlatformOpenAI}).DeepSeekPricingStateAt(peak).State)
+	require.Equal(t, DeepSeekPricingStatePeak, (PlazaGroup{ID: key.Group.ID, Platform: PlatformOpenAI}).DeepSeekPricingStateAt(peak).State)
+	require.Equal(t, DeepSeekPricingStateNone, (&Group{ID: 42, Platform: PlatformOpenAI}).DeepSeekPricingStateAt(peak).State)
 }
 
 func TestDeepSeekPeakFreezeAndReload(t *testing.T) {

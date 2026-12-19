@@ -59,7 +59,7 @@ import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import GroupBadge from './GroupBadge.vue'
 import Icon from '@/components/icons/Icon.vue'
-import type { Group, GroupPlatform } from '@/types'
+import type { AccountType, Group, GroupPlatform } from '@/types'
 import { useAuthStore } from '@/stores'
 
 const { t } = useI18n()
@@ -69,6 +69,7 @@ interface Props {
   modelValue: number[]
   groups: (Group & { account_count?: number })[]
   platform?: GroupPlatform // Optional platform filter
+  accountType?: AccountType
   mixedScheduling?: boolean // For antigravity accounts: allow anthropic/gemini groups
   searchable?: boolean | 'auto'
 }
@@ -100,7 +101,10 @@ const filteredGroups = computed(() => {
       )
     } else {
       // 默认：只能选择同 platform 的分组；composite 分组可接收任意具体平台账号
-      result = result.filter((g) => g.platform === props.platform || g.platform === 'composite')
+      result = result.filter((g) =>
+        g.platform === props.platform || g.platform === 'composite' ||
+        (g.platform === 'deepseek' && props.platform === 'openai' && props.accountType === 'apikey')
+      )
     }
   }
   if (isSearchable.value && searchText.value) {

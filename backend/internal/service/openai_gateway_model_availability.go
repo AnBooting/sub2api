@@ -36,6 +36,7 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 	poolActive := openAICompositePoolActive(ctx)
 	var platforms []string
 	cachePlatform := NormalizeOpenAICompatiblePlatform(platform)
+	boundDeepSeekGroup := directDeepSeekGroupID(ctx, groupID, cachePlatform)
 	if poolActive {
 		platforms = activeCompositePoolPlatformsForDiagnosis(ctx)
 		if len(platforms) == 0 {
@@ -44,6 +45,10 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 		cachePlatform = "pool:" + strings.Join(platforms, ",")
 	} else {
 		platforms = []string{cachePlatform}
+		if boundDeepSeekGroup != 0 {
+			platforms = append(platforms, PlatformOpenAI)
+			cachePlatform += ":bound-openai"
+		}
 	}
 
 	queryGroupID := groupID
@@ -61,6 +66,9 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 	}
 	if queryGroupID != nil {
 		key.groupID = *queryGroupID
+	}
+	if boundDeepSeekGroup != 0 {
+		key.groupID = boundDeepSeekGroup
 	}
 	return s.modelAvailabilityDiagCache.getOrLoad(key, func() (ModelAvailabilityDiagnosis, bool) {
 		accounts, err := s.accountRepo.ListModelAvailabilityCandidates(
@@ -84,6 +92,10 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 		// the pool-level hint must be omitted rather than inflated by a cooling peer.
 		hasUncooledCandidate := false
 		for i := range accounts {
+			boundOpenAI := boundDeepSeekGroup != 0 && accounts[i].Platform == PlatformOpenAI
+			if boundOpenAI && !isOpenAIAPIKeyBoundToDeepSeekGroup(&accounts[i], boundDeepSeekGroup) {
+				continue
+			}
 			diag.HasAccountsInPool = true
 			if isRetiredOpenAISubscriptionModel(&accounts[i], resolveOpenAIAccountUpstreamModelForRequest(&accounts[i], requestedModel, false)) {
 				diag.HasRetiredSubscriptionModel = true
@@ -91,6 +103,8 @@ func (s *OpenAIGatewayService) DiagnoseModelAvailabilityForPlatform(
 			supported := false
 			if poolActive {
 				supported = openAISchedulingModelSupported(ctx, &accounts[i], requestedModel, false)
+			} else if boundOpenAI {
+				supported = openAIAPIKeyClaimsDeepSeekModel(&accounts[i], requestedModel)
 			} else {
 				supported = accounts[i].IsModelSupported(requestedModel)
 			}

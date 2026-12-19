@@ -25,8 +25,8 @@ func TestDeepSeekPeakPolicyApplies(t *testing.T) {
 		{DeepSeekPeakPolicy{Mode: "selected", ChannelIDs: []int64{2, 9}}, 9, true, true},
 		{DeepSeekPeakPolicy{Mode: "selected", ChannelIDs: []int64{2, 9}}, 3, false, false},
 	} {
-		require.Equal(t, tc.official, tc.policy.applies(tc.channelID, false), "%+v", tc)
-		require.Equal(t, tc.manual, tc.policy.applies(tc.channelID, true), "%+v", tc)
+		require.Equal(t, tc.official, tc.policy.applies(tc.channelID, 0, false), "%+v", tc)
+		require.Equal(t, tc.manual, tc.policy.applies(tc.channelID, 0, true), "%+v", tc)
 	}
 }
 
@@ -37,17 +37,21 @@ func TestDeepSeekPeakPolicyIsolationAndValidation(t *testing.T) {
 	s.settingsRepo = repo
 	require.NoError(t, s.loadControls(ctx))
 	require.Equal(t, "official", s.deepSeekPeakPolicy().Mode)
-	input := &DeepSeekPeakPolicy{Mode: "selected", ChannelIDs: []int64{9}}
+	input := &DeepSeekPeakPolicy{Mode: "selected", ChannelIDs: []int64{9}, GroupIDs: []int64{17}}
 	require.NoError(t, s.UpdateControls(ctx, PricingControls{DeepSeekPeak: input}))
 	input.Mode, input.ChannelIDs[0] = "off", 12
+	input.GroupIDs[0] = 21
 	output := s.GetControls().DeepSeekPeak
 	output.Mode, output.ChannelIDs[0] = "all", 11
-	want := DeepSeekPeakPolicy{Mode: "selected", ChannelIDs: []int64{9}}
+	output.GroupIDs[0] = 12
+	want := DeepSeekPeakPolicy{Mode: "selected", ChannelIDs: []int64{9}, GroupIDs: []int64{17}}
 	require.Equal(t, want, s.deepSeekPeakPolicy())
 	require.NoError(t, s.UpdateDeepseekHolidays(ctx, nil))
 	require.Equal(t, want, s.deepSeekPeakPolicy())
 
 	saved := repo.values[SettingKeyPricingControls]
+	require.NoError(t, s.loadControls(ctx))
+	require.Equal(t, want, s.deepSeekPeakPolicy())
 	invalid := &DeepSeekPeakPolicy{Mode: "selected", ChannelIDs: []int64{9, 9}}
 	require.ErrorIs(t, s.UpdateControls(ctx, PricingControls{DeepSeekPeak: invalid}), ErrInvalidDeepSeekPeak)
 	require.Equal(t, saved, repo.values[SettingKeyPricingControls])

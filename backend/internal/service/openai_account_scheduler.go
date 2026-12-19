@@ -2409,6 +2409,15 @@ func (s *OpenAIGatewayService) selectAccountWithSchedulerOnce(
 		ctx = s.withOpenAIProfitControlGate(ctx, groupID)
 	}
 	platform = NormalizeOpenAICompatiblePlatform(platform)
+	if requestedModel != "" && !requireCompact &&
+		requiredImageCapability == "" && requiredCapability == OpenAIEndpointCapabilityChatCompletions &&
+		(requiredTransport == OpenAIUpstreamTransportAny || requiredTransport == OpenAIUpstreamTransportHTTPSSE) {
+		forwardModel := requestedModel
+		if forward, ok := openAIForwardModelFromContext(ctx); ok {
+			forwardModel = forward.model
+		}
+		ctx = withBoundOpenAIAccountsForDeepSeek(ctx, groupID, platform, forwardModel)
+	}
 	decision := OpenAIAccountScheduleDecision{}
 	preserveStickyBinding := preserveOpenAIGuardianParentBinding(ctx, sessionHash) || openAIImageSizeSpilloverPass(ctx)
 	guardianParentAccountID := int64(0)
