@@ -51,7 +51,7 @@ func IsUsageProbe(body []byte) bool {
 				m.Get("type").Str == "message" && m.Get("role").Str == "user" && m.Get("content").Str == "Respond with OK." &&
 				second.Get("type").Str == "compaction_trigger" && !payload.Get("2").Exists()
 		}
-		if m.Get("role").Str != "user" && !(envelope == "contents" && !m.Get("role").Exists()) {
+		if m.Get("role").Str != "user" && (envelope != "contents" || m.Get("role").Exists()) {
 			return false
 		}
 		if m.Get("tool_calls").Exists() || m.Get("function_call").Exists() {

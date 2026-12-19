@@ -86,7 +86,7 @@ func (s *CyberCenter) Pauses(ctx context.Context, uid int64) (map[int64]CyberPau
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { _ = rows.Close() }()
 	out := map[int64]CyberPause{}
 	for rows.Next() {
 		var k int64
@@ -208,7 +208,7 @@ func (s *CyberCenter) Decide(ctx context.Context, id, actor int64, d CyberDecisi
 	if err != nil {
 		return err
 	}
-	defer tx.Rollback()
+	defer func() { _ = tx.Rollback() }()
 	var uid int64
 	var status, amount, proof string
 	var active bool

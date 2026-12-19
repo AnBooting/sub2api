@@ -1168,6 +1168,7 @@ func sortOpenAICompactRetryCandidates(pool []openAIAccountCandidateScore) []open
 	return ordered
 }
 
+//nolint:unused // 调用点只在 //go:build unit 的测试文件里，默认标签构建看不到
 func (s *defaultOpenAIAccountScheduler) tryAcquireOpenAISelectionOrder(
 	ctx context.Context,
 	req OpenAIAccountScheduleRequest,
@@ -2135,6 +2136,7 @@ func (s *OpenAIGatewayService) getOpenAIAccountScheduler(ctx context.Context) Op
 	return s.openaiScheduler
 }
 
+//nolint:unused // 仅测试使用；调用点在 //go:build unit 的测试文件里，默认标签构建看不到
 func resetOpenAIAdvancedSchedulerSettingCacheForTest() {
 	openAIAdvancedSchedulerSettingCache = atomic.Value{}
 	openAIAdvancedSchedulerSettingSF = singleflight.Group{}

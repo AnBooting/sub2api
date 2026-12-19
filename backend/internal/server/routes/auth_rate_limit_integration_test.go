@@ -28,7 +28,11 @@ func TestAuthRegisterRateLimitThresholdHitReturns429(t *testing.T) {
 	const path = "/api/v1/auth/register"
 
 	for i := 1; i <= 6; i++ {
-		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{}`))
+		// 请求体必须带 email：取键中间件对缺失/非法 email 会直接 Abort 400，
+		// 那种请求不会进入 IP 维度计数，永远测不到阈值。
+		// 这里刻意只给 email 不给 password：绑定校验先失败（业务校验 400），
+		// 不会走到需要 authService 的分支。
+		req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(`{"email":"a@example.com"}`))
 		req.Header.Set("Content-Type", "application/json")
 		req.RemoteAddr = "198.51.100.10:23456"
 
