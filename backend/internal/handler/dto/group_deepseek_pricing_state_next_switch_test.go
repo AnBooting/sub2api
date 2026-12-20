@@ -3,6 +3,7 @@
 package dto
 
 import (
+	"context"
 	"testing"
 	"time"
 
@@ -24,8 +25,8 @@ func TestGroupDTODeepSeekPricingStateCarriesNextSwitchAt(t *testing.T) {
 
 	now := time.Now()
 	for name, state := range map[string]*DeepSeekPricingStateDTO{
-		"user":  GroupFromService(group).DeepSeekPricingState,
-		"admin": GroupFromServiceAdmin(group).DeepSeekPricingState,
+		"user":  GroupFromService(context.Background(), group).DeepSeekPricingState,
+		"admin": GroupFromServiceAdmin(context.Background(), group).DeepSeekPricingState,
 	} {
 		if state == nil {
 			t.Fatalf("%s DTO 必须带出 deepseek_pricing_state", name)

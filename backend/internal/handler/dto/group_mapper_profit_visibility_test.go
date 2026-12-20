@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -45,7 +46,7 @@ func marshalToMap(t *testing.T, v any) map[string]any {
 // TestGroupFromServiceOmitsProfitControl 钉死普通用户侧的分组 DTO 不泄露利润控制配置。
 func TestGroupFromServiceOmitsProfitControl(t *testing.T) {
 	for name, got := range map[string]any{
-		"GroupFromService":        GroupFromService(profitControlServiceGroup()),
+		"GroupFromService":        GroupFromService(context.Background(), profitControlServiceGroup()),
 		"GroupFromServiceShallow": GroupFromServiceShallow(profitControlServiceGroup()),
 	} {
 		fields := marshalToMap(t, got)
@@ -62,7 +63,7 @@ func TestGroupFromServiceOmitsProfitControl(t *testing.T) {
 
 // TestGroupFromServiceAdminIncludesProfitControl 钉死管理端仍能读写利润控制配置。
 func TestGroupFromServiceAdminIncludesProfitControl(t *testing.T) {
-	admin := GroupFromServiceAdmin(profitControlServiceGroup())
+	admin := GroupFromServiceAdmin(context.Background(), profitControlServiceGroup())
 	if admin.ProfitControlEnabled != true || admin.ProfitMinMargin != 0.3 || admin.ProfitSafetyBuffer != 0.05 {
 		t.Fatalf("管理员 DTO 未透传利润控制配置: %+v", admin)
 	}

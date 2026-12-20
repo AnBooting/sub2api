@@ -1,6 +1,7 @@
 package service
 
 import (
+	"context"
 	"fmt"
 	"time"
 
@@ -84,6 +85,18 @@ func (r AvailableGroupRef) DeepSeekPricingStateAt(now time.Time) *DeepSeekPricin
 // DeepSeekPricingStateAt 返回广场分组概要引用的峰谷状态（与 Group.DeepSeekPricingStateAt 同一口径）。
 func (g PlazaGroup) DeepSeekPricingStateAt(now time.Time) *DeepSeekPricingState {
 	return peakWindowGroup(g.ID, g.Platform, g.SubscriptionType, g.PeakRateEnabled, g.PeakStart, g.PeakEnd, g.PeakRateMultiplier).DeepSeekPricingStateAt(now)
+}
+
+// DeepSeekPricingStateAtContext 同 AvailableGroupRef.DeepSeekPricingStateAt，
+// 并复用 ctx 中 WithDeepSeekPricingSnapshot 预先抓取的策略/日历快照。
+func (r AvailableGroupRef) DeepSeekPricingStateAtContext(ctx context.Context, now time.Time) *DeepSeekPricingState {
+	return peakWindowGroup(r.ID, r.Platform, r.SubscriptionType, r.PeakRateEnabled, r.PeakStart, r.PeakEnd, r.PeakRateMultiplier).DeepSeekPricingStateAtContext(ctx, now)
+}
+
+// DeepSeekPricingStateAtContext 同 PlazaGroup.DeepSeekPricingStateAt，
+// 并复用 ctx 中 WithDeepSeekPricingSnapshot 预先抓取的策略/日历快照。
+func (g PlazaGroup) DeepSeekPricingStateAtContext(ctx context.Context, now time.Time) *DeepSeekPricingState {
+	return peakWindowGroup(g.ID, g.Platform, g.SubscriptionType, g.PeakRateEnabled, g.PeakStart, g.PeakEnd, g.PeakRateMultiplier).DeepSeekPricingStateAtContext(ctx, now)
 }
 
 // customPeakWindowNextSwitchAt 返回自定义峰谷窗口的下一次切换时刻。

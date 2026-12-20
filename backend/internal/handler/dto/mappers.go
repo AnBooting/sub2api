@@ -2,6 +2,7 @@
 package dto
 
 import (
+	"context"
 	"strconv"
 	"strings"
 	"time"
@@ -131,25 +132,31 @@ func GroupFromServiceShallow(g *service.Group) *Group {
 	if g == nil {
 		return nil
 	}
-	out := groupFromServiceBase(g)
+	out := groupFromServiceBase(context.Background(), g)
 	return &out
 }
 
-func GroupFromService(g *service.Group) *Group {
+// GroupFromService converts a service Group to a user-facing DTO.
+//
+// ctx 应带 WithDeepSeekPricingSnapshot 的请求级快照（批量映射时一次请求只取一次锁）；
+// 没有快照时与之前一样就地取一次。GroupFromServiceShallow 是保持单对象语义的旧入口。
+func GroupFromService(ctx context.Context, g *service.Group) *Group {
 	if g == nil {
 		return nil
 	}
-	return GroupFromServiceShallow(g)
+	out := groupFromServiceBase(ctx, g)
+	return &out
 }
 
 // GroupFromServiceAdmin converts a service Group to DTO for admin users.
 // It includes internal fields like model_routing and account_count.
-func GroupFromServiceAdmin(g *service.Group) *AdminGroup {
+// ctx 语义同 GroupFromService。
+func GroupFromServiceAdmin(ctx context.Context, g *service.Group) *AdminGroup {
 	if g == nil {
 		return nil
 	}
 	out := &AdminGroup{
-		Group:                       groupFromServiceBase(g),
+		Group:                       groupFromServiceBase(ctx, g),
 		SchedulingStrategy:          g.SchedulingStrategy,
 		ForceOpenAIFast:             g.ForceOpenAIFast,
 		ForceOpenAIUltrafast:        g.ForceOpenAIUltrafast,
@@ -208,14 +215,14 @@ func DeepSeekPricingStateDTOFromService(state *service.DeepSeekPricingState) *De
 //
 // 用户分组 DTO 与管理员分组 DTO 共用 groupFromServiceBase，
 // 因此两条映射都会带上这个字段（前端按同一份契约接线）。
-func deepSeekPricingStateDTOFromService(g *service.Group) *DeepSeekPricingStateDTO {
+func deepSeekPricingStateDTOFromService(ctx context.Context, g *service.Group) *DeepSeekPricingStateDTO {
 	if g == nil {
 		return nil
 	}
-	return DeepSeekPricingStateDTOFromService(g.DeepSeekPricingStateAt(time.Now()))
+	return DeepSeekPricingStateDTOFromService(g.DeepSeekPricingStateAtContext(ctx, time.Now()))
 }
 
-func groupFromServiceBase(g *service.Group) Group {
+func groupFromServiceBase(ctx context.Context, g *service.Group) Group {
 	return Group{
 		ID:                              g.ID,
 		Name:                            g.Name,
@@ -243,7 +250,7 @@ func groupFromServiceBase(g *service.Group) Group {
 		PeakStart:                       g.PeakStart,
 		PeakEnd:                         g.PeakEnd,
 		PeakRateMultiplier:              g.PeakRateMultiplier,
-		DeepSeekPricingState:            deepSeekPricingStateDTOFromService(g),
+		DeepSeekPricingState:            deepSeekPricingStateDTOFromService(ctx, g),
 		ImagePrice1K:                    g.ImagePrice1K,
 		ImagePrice2K:                    g.ImagePrice2K,
 		ImagePrice4K:                    g.ImagePrice4K,

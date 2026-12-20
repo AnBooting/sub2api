@@ -430,6 +430,36 @@ type DeepSeekPricingState struct {
 //     法定假日日历优先）；
 //   - 其余分组不适用：state=none、multiplier=1。
 func (g *Group) DeepSeekPricingStateAt(now time.Time) *DeepSeekPricingState {
+	return g.DeepSeekPricingStateAtContext(context.Background(), now)
+}
+
+// DeepSeekPricingStateAtContext 与 DeepSeekPricingStateAt 判定口径一致。
+//
+// 多个分组要判峰谷状态时（列表、批量 DTO 映射），先在请求入口用
+// WithDeepSeekPricingSnapshot 把策略与日历快照到 ctx 上一次，再逐组调用本方法：
+// 整个请求只取一次 controlsMu / 日历锁。ctx 里没有快照时就地取一次，
+// 与 DeepSeekPricingStateAt 等价。
+func (g *Group) DeepSeekPricingStateAtContext(ctx context.Context, now time.Time) *DeepSeekPricingState {
+	return g.deepSeekPricingStateAt(WithDeepSeekPricingSnapshot(ctx), now)
+}
+
+// WithDeepSeekPricingSnapshot 把当前 DeepSeek 峰谷策略与节假日日历快照到 ctx 上。
+// 已有快照的 ctx 原样返回（计费路径冻结的快照优先，绝不被覆盖）。
+func WithDeepSeekPricingSnapshot(ctx context.Context) context.Context {
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	if RequestPricingSnapshotFromContext(ctx) != nil {
+		return ctx
+	}
+	r := deepseekGroupPricing.Load()
+	if r == nil {
+		return ctx
+	}
+	return captureRequestPricingSnapshot(ctx, r.billingService)
+}
+
+func (g *Group) deepSeekPricingStateAt(ctx context.Context, now time.Time) *DeepSeekPricingState {
 	state := &DeepSeekPricingState{
 		State:      DeepSeekPricingStateNone,
 		Label:      "本分组不适用 DeepSeek 官方峰谷",
@@ -457,8 +487,12 @@ func (g *Group) DeepSeekPricingStateAt(now time.Time) *DeepSeekPricingState {
 
 	calendar := defaultDeepseekCalendar
 	if r := deepseekGroupPricing.Load(); r != nil {
-		ctx := captureRequestPricingSnapshot(context.Background(), r.billingService)
-		policy := RequestPricingSnapshotFromContext(ctx).deepseekPeak
+		snapshot := RequestPricingSnapshotFromContext(ctx)
+		if snapshot == nil {
+			ctx = captureRequestPricingSnapshot(ctx, r.billingService)
+			snapshot = RequestPricingSnapshotFromContext(ctx)
+		}
+		policy := snapshot.deepseekPeak
 		if g.Platform != PlatformDeepseek && (policy.Mode != "selected" || !policy.applies(0, g.ID, true)) {
 			return state
 		}

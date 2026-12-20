@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"reflect"
 	"sort"
 	"time"
@@ -167,12 +168,14 @@ func (h *AvailableChannelHandler) List(c *gin.Context) {
 	}
 
 	acceptLanguage := c.GetHeader("Accept-Language")
+	// 整份渠道列表共用一份峰谷策略/日历快照，避免每个分组各取一次锁。
+	ctx := service.WithDeepSeekPricingSnapshot(c.Request.Context())
 	out := make([]userAvailableChannel, 0, len(channels))
 	for _, ch := range channels {
 		if ch.Status != service.StatusActive {
 			continue
 		}
-		visibleGroups := filterUserVisibleGroups(ch.Groups, allowedGroupIDs)
+		visibleGroups := filterUserVisibleGroups(ctx, ch.Groups, allowedGroupIDs)
 		if len(visibleGroups) == 0 {
 			continue
 		}
@@ -283,11 +286,14 @@ func buildPlatformSections(
 }
 
 // filterUserVisibleGroups 仅保留用户可访问的分组。
+// ctx 用 service.WithDeepSeekPricingSnapshot 预先抓过一份峰谷快照。
 func filterUserVisibleGroups(
+	ctx context.Context,
 	groups []service.AvailableGroupRef,
 	allowed map[int64]struct{},
 ) []userAvailableGroup {
 	visible := make([]userAvailableGroup, 0, len(groups))
+	now := time.Now()
 	for _, g := range groups {
 		if _, ok := allowed[g.ID]; !ok {
 			continue
@@ -305,7 +311,7 @@ func filterUserVisibleGroups(
 			PeakRateMultiplier: g.PeakRateMultiplier,
 			IsExclusive:        g.IsExclusive,
 			DeepSeekPricingState: dto.DeepSeekPricingStateDTOFromService(
-				g.DeepSeekPricingStateAt(time.Now()),
+				g.DeepSeekPricingStateAtContext(ctx, now),
 			),
 		})
 	}

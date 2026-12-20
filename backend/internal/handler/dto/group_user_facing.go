@@ -1,6 +1,8 @@
 package dto
 
 import (
+	"context"
+
 	"github.com/Wei-Shaw/sub2api/internal/domain"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
@@ -25,7 +27,9 @@ type UserFacingGroup struct {
 	AllowHighAvailability    bool                     `json:"allow_high_availability"`
 }
 
-func UserFacingGroupFromService(g *service.Group) *UserFacingGroup {
+// UserFacingGroupFromService 转换成用户可见的分组白名单 DTO。
+// ctx 应带 WithDeepSeekPricingSnapshot 的请求级快照（列表一次请求只取一次锁）。
+func UserFacingGroupFromService(ctx context.Context, g *service.Group) *UserFacingGroup {
 	if g == nil {
 		return nil
 	}
@@ -33,7 +37,7 @@ func UserFacingGroupFromService(g *service.Group) *UserFacingGroup {
 		ID: g.ID, Name: g.Name, Description: g.Description, Platform: g.Platform,
 		RateMultiplier: g.RateMultiplier, SubscriptionType: g.SubscriptionType, Status: g.Status,
 		PeakRateEnabled: g.PeakRateEnabled, PeakStart: g.PeakStart, PeakEnd: g.PeakEnd,
-		PeakRateMultiplier: g.PeakRateMultiplier, DeepSeekPricingState: deepSeekPricingStateDTOFromService(g),
+		PeakRateMultiplier: g.PeakRateMultiplier, DeepSeekPricingState: deepSeekPricingStateDTOFromService(ctx, g),
 		AllowLive: g.AllowLive, AudioRealtimePricePerMin: g.AudioRealtimePricePerMin,
 		AllowHighAvailability: g.AllowHighAvailability,
 	}

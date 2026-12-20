@@ -88,7 +88,7 @@ func (h *GroupHandler) ScopedAdminKeyGroupModels(c *gin.Context) {
 			return
 		}
 		if fullRead {
-			response.Success(c, dto.GroupFromServiceAdmin(g))
+			response.Success(c, dto.GroupFromServiceAdmin(c.Request.Context(), g))
 		} else {
 			response.Success(c, scopedAdminGroupReadDTO(g, p.Policy))
 		}

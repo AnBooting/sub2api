@@ -3,6 +3,7 @@
 package handler
 
 import (
+	"context"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -16,7 +17,7 @@ func TestFilterUserVisibleGroupsCarriesDeepSeekPricingState(t *testing.T) {
 		{ID: 1, Name: "deepseek 分组", Platform: service.PlatformDeepseek, SubscriptionType: service.SubscriptionTypeSubscription},
 		{ID: 2, Name: "openai 分组", Platform: service.PlatformOpenAI},
 	}
-	visible := filterUserVisibleGroups(groups, map[int64]struct{}{1: {}, 2: {}})
+	visible := filterUserVisibleGroups(context.Background(), groups, map[int64]struct{}{1: {}, 2: {}})
 	require.Len(t, visible, 2)
 
 	deepseekState := visible[0].DeepSeekPricingState

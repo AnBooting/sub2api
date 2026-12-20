@@ -419,9 +419,10 @@ func (h *GroupHandler) List(c *gin.Context) {
 		response.Paginated(c, simpleGroups, total, page, pageSize)
 		return
 	}
+	ctx := service.WithDeepSeekPricingSnapshot(c.Request.Context())
 	outGroups := make([]dto.AdminGroup, 0, len(groups))
 	for i := range groups {
-		outGroups = append(outGroups, *dto.GroupFromServiceAdmin(&groups[i]))
+		outGroups = append(outGroups, *dto.GroupFromServiceAdmin(ctx, &groups[i]))
 	}
 	response.Paginated(c, outGroups, total, page, pageSize)
 }
@@ -606,9 +607,10 @@ func (h *GroupHandler) GetAll(c *gin.Context) {
 		response.Success(c, simpleGroups)
 		return
 	}
+	ctx := service.WithDeepSeekPricingSnapshot(c.Request.Context())
 	outGroups := make([]dto.AdminGroup, 0, len(groups))
 	for i := range groups {
-		outGroups = append(outGroups, *dto.GroupFromServiceAdmin(&groups[i]))
+		outGroups = append(outGroups, *dto.GroupFromServiceAdmin(ctx, &groups[i]))
 	}
 	response.Success(c, outGroups)
 }
@@ -635,7 +637,7 @@ func (h *GroupHandler) GetByID(c *gin.Context) {
 		response.Success(c, groupForSimpleMode(group))
 		return
 	}
-	response.Success(c, dto.GroupFromServiceAdmin(group))
+	response.Success(c, dto.GroupFromServiceAdmin(c.Request.Context(), group))
 }
 
 // GetGroupModelAllowlistCandidates handles getting candidate model IDs for the group model allowlist.
@@ -787,7 +789,7 @@ func (h *GroupHandler) Create(c *gin.Context) {
 		response.Success(c, groupForSimpleMode(group))
 		return
 	}
-	response.Success(c, dto.GroupFromServiceAdmin(group))
+	response.Success(c, dto.GroupFromServiceAdmin(c.Request.Context(), group))
 }
 
 // Duplicate handles creating an inactive group copy with the source account bindings.
@@ -815,7 +817,7 @@ func (h *GroupHandler) Duplicate(c *gin.Context) {
 			if execErr != nil {
 				return nil, execErr
 			}
-			return dto.GroupFromServiceAdmin(group), nil
+			return dto.GroupFromServiceAdmin(c.Request.Context(), group), nil
 		},
 	)
 	if err != nil {
@@ -826,7 +828,7 @@ func (h *GroupHandler) Duplicate(c *gin.Context) {
 				slog.Warn("group_duplicate_recovery_failed", "group_id", groupID, "actor_scope", actorScope, "reason", reason, "error", recoverErr)
 			} else if recovered != nil {
 				c.Header("X-Idempotency-Recovered", "true")
-				response.Success(c, dto.GroupFromServiceAdmin(recovered))
+				response.Success(c, dto.GroupFromServiceAdmin(c.Request.Context(), recovered))
 				return
 			}
 		}
@@ -940,7 +942,7 @@ func (h *GroupHandler) Update(c *gin.Context) {
 		response.Success(c, groupForSimpleMode(group))
 		return
 	}
-	response.Success(c, dto.GroupFromServiceAdmin(group))
+	response.Success(c, dto.GroupFromServiceAdmin(c.Request.Context(), group))
 }
 
 // Delete handles deleting a group
