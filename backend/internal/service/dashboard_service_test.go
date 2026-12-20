@@ -227,6 +227,39 @@ func TestDashboardService_DoesNotCacheRevisableTotals(t *testing.T) {
 	require.Zero(t, cache.setCalls, "the next read must check the current repair generation")
 }
 
+func TestDashboardService_PartialRefreshEvictsCompleteTotals(t *testing.T) {
+	old, err := json.Marshal(dashboardStatsCacheEntry{
+		UpdatedAt: time.Now().Add(-2 * defaultDashboardStatsFreshTTL).Unix(),
+		Stats: &usagestats.DashboardStats{
+			TotalRequests:     100,
+			UsageAvailability: &usagestats.DashboardUsageAvailability{Total: true},
+		},
+	})
+	require.NoError(t, err)
+	cache := &dashboardCacheStub{}
+	cache.get = func(context.Context) (string, error) {
+		if atomic.LoadInt32(&cache.delCalls) > 0 {
+			return "", ErrDashboardStatsCacheMiss
+		}
+		return string(old), nil
+	}
+	repo := &usageRepoStub{stats: &usagestats.DashboardStats{
+		UsageAvailability: &usagestats.DashboardUsageAvailability{Today: true},
+		VerifiedTotals:    &usagestats.DashboardVerifiedTotals{TotalRequests: 7},
+	}}
+	svc := NewDashboardService(repo, &dashboardAggregationRepoStub{}, cache, nil)
+	first, err := svc.GetDashboardStats(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, int64(100), first.TotalRequests)
+	require.Eventually(t, func() bool { return atomic.LoadInt32(&svc.refreshing) == 0 }, time.Second, time.Millisecond)
+
+	current, err := svc.GetDashboardStats(context.Background())
+	require.NoError(t, err)
+	require.False(t, current.UsageAvailability.Total)
+	require.NotNil(t, current.VerifiedTotals)
+	require.Equal(t, int64(7), current.VerifiedTotals.TotalRequests)
+}
+
 func TestDashboardService_CacheDisabled_SkipsCache(t *testing.T) {
 	stats := &usagestats.DashboardStats{
 		TotalUsers:     3,

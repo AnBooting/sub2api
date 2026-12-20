@@ -320,8 +320,13 @@ func (s *DashboardService) fetchDashboardStats(ctx context.Context) (*usagestats
 }
 
 func (s *DashboardService) saveDashboardStatsCache(ctx context.Context, stats *usagestats.DashboardStats) {
-	// A partial history can gain or lose a published day on any repair generation.
-	if s.cache == nil || stats == nil || (stats.UsageAvailability != nil && !stats.UsageAvailability.Total) {
+	if s.cache == nil || stats == nil {
+		return
+	}
+	// Partial totals are revisable. A background refresh must also retire
+	// the previously complete entry instead of serving it until expiry.
+	if stats.UsageAvailability != nil && !stats.UsageAvailability.Total {
+		s.evictDashboardStatsCache(nil)
 		return
 	}
 

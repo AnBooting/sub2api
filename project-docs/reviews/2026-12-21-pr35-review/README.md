@@ -6,6 +6,7 @@
 
 - **日志持有请求体**：仅从写入队列移除输入仍不够，日志内指向输入结构体成员的 ID 指针也能延长原始 Body 的生命周期。现复制 ID，并从观察任务中移除完整请求体。真实队列和弱引用回归覆盖这两条路径。观察模式待处理的提取内容仍会短暂停留，不改变审核持久化策略。
 - **统计刷新**：复核发现，明细变更导致核定失效后，原统计缓存仍可能命中，旧 ETag 可返回 304。修正后用 `TestDashboardSnapshotRefreshesRevokedAcceptance` 和 `TestDashboardService_DoesNotCacheRevisableTotals` 验证撤销后的读行为。只含自然日图表的请求仍可复用缓存。
+- **从完整变为部分可用**：[PR 复核意见](https://github.com/AnBooting/sub2api/pull/35#discussion_r4994335453) 指出跳过缓存写入仍会留下上一次的完整统计。`TestDashboardService_PartialRefreshEvictsCompleteTotals` 复现了后台刷新完成后仍读到旧总量，清除旧值后通过。4 项缓存用例在 `-race -count=3` 下通过。
 - **时间口径**：滚动窗传递同一组精确起止时刻；自选日期按当地日历递增。消费排行跳转目标只支持整日，因此在移动端和桌面端都标注按整日查询，结束时间恰为午夜时不多取一天。
 - **核定边界**：仅接纳跨越保留边界的已结束自然日，仍隔离其他读路径。重复扫描同一隔离原因不使核定失效；真实明细变更会使发布版本失效。缺少日报会切断累计，未结束的今天单列。见[操作及回退说明](../../../deploy/accept-dashboard-day.md)。
 
