@@ -28,6 +28,14 @@ func TestUsageProbeTemplates(t *testing.T) {
 		rule := ClassifyGatewayProbe(nil, tc.protocol, b)
 		require.Equal(t, tc.rule, rule)
 		require.Equal(t, tc.legacy, IsLegacyGlobalProbeRule(rule))
+		if tc.rule == "health_check" {
+			for _, words := range [][]string{{}, {"ready"}} {
+				cfg := &config.Config{}
+				cfg.Gateway.ProbeGuard = config.DefaultProbeGuardConfig()
+				cfg.Gateway.ProbeGuard.Keywords = words
+				require.NotEmpty(t, ClassifyGatewayProbe(cfg, tc.protocol, b), tc.protocol)
+			}
+		}
 		tc.payload["tools"] = []any{map[string]any{"type": "function"}}
 		b, err = json.Marshal(tc.payload)
 		require.NoError(t, err)

@@ -123,7 +123,7 @@ func TestGatewayProbeGuardGeneratedChecks(t *testing.T) {
 			require.Empty(t, ClassifyGatewayProbe(cfg, tc.protocol, other))
 			disabled := *cfg
 			disabled.Gateway.ProbeGuard.ChannelChallenge = false
-			require.Empty(t, ClassifyGatewayProbe(&disabled, tc.protocol, body))
+			require.Equal(t, "channel_challenge", ClassifyGatewayProbe(&disabled, tc.protocol, body))
 		})
 	}
 }

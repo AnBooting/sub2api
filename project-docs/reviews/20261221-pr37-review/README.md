@@ -10,6 +10,12 @@
 - 同一密钥切换三种分组策略立即生效。Chrome 刷新后回显仅标记，再恢复强制拦截。运维页面汇总 22/20/2；切换近 7 天的 Gemini 显示 2/2/0，流式与非流式各一条。
 - 迁移 266 新增默认 false 的 probe_mark_only，267 新增 ops_probe_events 和索引。保留旧 block_probes 与已有分组，不更新历史用量。为独立 PR #36 预留 265，合并时迁移清单要同时保留三项。
 
+## 评审复核
+
+- #37 的两条评审意见均能复现。全局关闭渠道算术检查、词表改为仅 ready 时，显式拦截分组里的完整算术模板和内置 Responses 测试原先都返回 200，各出现一次上游调用、账本指令和用量写入。修复后两者均为 403，三项均为零。相同配置下，继承组仍允许转发并按探活标记和计费。
+- 用真实构造函数验证四种渠道算术模板，以及自定义、空词表下的 OpenAI 和 Claude 账号测试。普通无包装 hi 继续按自定义词表处理。回归入口：TestGroupProbeOverridesDisabledGlobalTemplates、TestGatewayProbeGuardGeneratedChecks、TestUsageProbeTemplates。
+- 初版 Linux amd64 离线镜像在隔离的 PostgreSQL 18、Redis 8 上完成 30 个请求复测，事件及账目与本机结果一致。按评审修复后需使用新提交重新构建；不能直接发布旧镜像。
+
 ## 检查结果
 
 - Go 1.27.5：`go generate ./ent` 重生成前后无差别；`go test -p 1 -tags=unit -timeout 20m ./...`（64 个包）、`go test -p 1 -tags=integration -timeout 20m ./...`（55 个包）及 `go build -p 1 -tags embed -o bin/server ./cmd/server` 均退出 0。

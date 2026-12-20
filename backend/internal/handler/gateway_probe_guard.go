@@ -26,11 +26,13 @@ func decideGatewayProbe(c *gin.Context, cfg *config.Config, key *service.APIKey,
 	}
 	// A marker must not downgrade an existing block during observation.
 	rule := service.ClassifyGatewayProbe(cfg, protocol, body)
+	groupOnly := rule == "account_health" || (rule == "channel_challenge" && !guard.ChannelChallenge)
 	if turn <= 1 {
 		markers := c.Request.Header.Values(probeMarkerHeader)
 		c.Request.Header.Del(probeMarkerHeader)
-		if rule == "" && len(markers) == 1 && markers[0] == "1" && slices.Contains(guard.TrustedAPIKeyIDs, key.ID) {
+		if (rule == "" || groupOnly) && len(markers) == 1 && markers[0] == "1" && slices.Contains(guard.TrustedAPIKeyIDs, key.ID) {
 			rule = "trusted_marker"
+			groupOnly = false
 		}
 	}
 	if rule == "" {
@@ -41,7 +43,7 @@ func decideGatewayProbe(c *gin.Context, cfg *config.Config, key *service.APIKey,
 	if action == service.ProbePolicyInherit {
 		source = "global"
 		switch {
-		case !guard.Enabled:
+		case !guard.Enabled || groupOnly:
 			action = service.ProbePolicyMark
 		// The previous global guard only covered HTTP. WebSocket matches are new.
 		case guard.ObserveNewRules && (turn > 0 || !service.IsLegacyGlobalProbeRule(rule)):

@@ -85,7 +85,7 @@ func ClassifyGatewayProbe(cfg *config.Config, protocol string, body []byte) stri
 		}
 		return ""
 	}
-	if guard.ChannelChallenge && limit.Type == gjson.Number && limit.Float() == monitorChallengeMaxTokens && !system.Exists() && isMonitorChallenge(text) {
+	if limit.Type == gjson.Number && limit.Float() == monitorChallengeMaxTokens && !system.Exists() && isMonitorChallenge(text) {
 		if protocol == ContentModerationProtocolOpenAIResponses && instructions.Str == monitorResponseInstructions ||
 			protocol != ContentModerationProtocolOpenAIResponses && !instructions.Exists() {
 			return "channel_challenge"
@@ -106,14 +106,14 @@ func ClassifyGatewayProbe(cfg *config.Config, protocol string, body []byte) stri
 		}
 		rule = "health_check"
 	}
-	text = normalizeProbeText(text)
-	if text == "" {
+	word := normalizeProbeText(text)
+	if word == "" {
 		return ""
 	}
 	for _, keyword := range guard.Keywords {
-		if strings.EqualFold(text, normalizeProbeText(keyword)) {
+		if strings.EqualFold(word, normalizeProbeText(keyword)) {
 			if !guard.KeywordsExplicit {
-				switch strings.ToLower(text) {
+				switch strings.ToLower(word) {
 				case "health check":
 					return "health_check_new"
 				case "只回复 ok", "只回复ok":
@@ -122,6 +122,11 @@ func ClassifyGatewayProbe(cfg *config.Config, protocol string, body []byte) stri
 			}
 			return rule
 		}
+	}
+	// The account tester sends exactly "hi". Preserve its group-level identity
+	// even if the operator has removed ordinary greetings from the keyword list.
+	if rule == "health_check" && text == "hi" {
+		return "account_health"
 	}
 	return ""
 }

@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -10,12 +11,12 @@ import (
 
 func (r *opsRepository) BatchInsertProbeEvents(ctx context.Context, events []*service.OpsProbeEvent) error {
 	var query strings.Builder
-	query.WriteString(`INSERT INTO ops_probe_events
+	_, _ = query.WriteString(`INSERT INTO ops_probe_events
   (created_at, group_id, protocol, stream, rule, action, source, request_id, turn) VALUES `)
 	args := make([]any, 0, len(events)*9)
 	for i, e := range events {
 		if i > 0 {
-			query.WriteByte(',')
+			_ = query.WriteByte(',')
 		}
 		n := len(args)
 		fmt.Fprintf(&query, "($%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d,$%d)", n+1, n+2, n+3, n+4, n+5, n+6, n+7, n+8, n+9)
@@ -25,7 +26,7 @@ func (r *opsRepository) BatchInsertProbeEvents(ctx context.Context, events []*se
 	return err
 }
 
-func (r *opsRepository) GetProbeStats(ctx context.Context, filter *service.OpsProbeFilter) ([]service.OpsProbeStatsItem, error) {
+func (r *opsRepository) GetProbeStats(ctx context.Context, filter *service.OpsProbeFilter) (items []service.OpsProbeStatsItem, err error) {
 	query := `
 SELECT date_trunc('hour', created_at, 'UTC') AS bucket, group_id, protocol, stream, rule,
        COUNT(*) FILTER (WHERE action = 'block'), COUNT(*) FILTER (WHERE action = 'mark')
@@ -43,9 +44,9 @@ ORDER BY bucket DESC, group_id, protocol, stream, rule`
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
+	defer func() { err = errors.Join(err, rows.Close()) }()
 
-	items := make([]service.OpsProbeStatsItem, 0)
+	items = make([]service.OpsProbeStatsItem, 0)
 	for rows.Next() {
 		var item service.OpsProbeStatsItem
 		if err := rows.Scan(&item.Bucket, &item.GroupID, &item.Protocol, &item.Stream, &item.Rule, &item.Blocked, &item.Marked); err != nil {

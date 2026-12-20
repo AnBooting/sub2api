@@ -4,6 +4,7 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -11,6 +12,7 @@ import (
 
 	"github.com/Wei-Shaw/sub2api/internal/config"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/ctxkey"
+	"github.com/Wei-Shaw/sub2api/internal/pkg/openai"
 	"github.com/Wei-Shaw/sub2api/internal/server/middleware"
 	"github.com/Wei-Shaw/sub2api/internal/service"
 	"github.com/gin-gonic/gin"
@@ -121,6 +123,38 @@ func TestNewAPIGroupBlocksBeforeUpstream(t *testing.T) {
 			require.Empty(t, f.ledger.commands)
 			require.Empty(t, f.logs.rows)
 			require.False(t, f.key.IsProbe)
+		})
+	}
+}
+
+func TestGroupProbeOverridesDisabledGlobalTemplates(t *testing.T) {
+	instructions, err := json.Marshal(openai.DefaultInstructions)
+	require.NoError(t, err)
+	for _, tc := range []struct{ name, fields string }{
+		{"challenge", `"instructions":"You are a channel health-check endpoint. Answer the arithmetic challenge exactly and briefly.","max_output_tokens":50,"input":"Calculate and respond with ONLY the number, nothing else.\n\nQ: 3 + 5 = ?\nA: 8\n\nQ: 12 - 7 = ?\nA: 5\n\nQ: 4 + 2 = ?\nA:"`},
+		{"account", `"instructions":` + string(instructions) + `,"stream":true,"input":[{"role":"user","content":[{"type":"input_text","text":"hi"}]}]`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for _, block := range []bool{true, false} {
+				f := newLockedHTTPFixture(t, false)
+				guard := config.DefaultProbeGuardConfig()
+				guard.Keywords, guard.ChannelChallenge = []string{"ready"}, false
+				f.cfg.Gateway.ProbeGuard = guard
+				f.group.BlockProbes = block
+				rec, _ := f.requestBody(t, `{"model":"client-model",`+tc.fields+`}`, nil)
+				if block {
+					require.Equal(t, http.StatusForbidden, rec.Code, "upstream=%d ledger=%d usage=%d", len(f.upstream.calls), len(f.ledger.commands), len(f.logs.rows))
+					require.Empty(t, f.upstream.calls)
+					require.Empty(t, f.ledger.commands)
+					require.Empty(t, f.logs.rows)
+					continue
+				}
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+				require.Len(t, f.upstream.calls, 1)
+				require.Len(t, f.ledger.commands, 1)
+				require.Len(t, f.logs.rows, 1)
+				require.True(t, f.logs.rows[0].IsProbe)
+			}
 		})
 	}
 }
