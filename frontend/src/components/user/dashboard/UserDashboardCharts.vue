@@ -24,11 +24,13 @@
           :class="[metric === item.key && '!border-signal text-signal', item.key === 'actual_cost' && 'col-span-2 sm:col-span-1']"
           @click="metric = item.key">
           <span class="text-xs text-ink-soft">{{ item.label }}</span>
-          <strong class="mt-1 block text-lg">{{ item.value }}</strong>
+          <strong class="mt-1 block text-lg">{{ sectionErrors.trend ? '—' : item.value }}</strong>
         </button>
       </div>
       <div class="grid min-w-0 grid-cols-1 gap-3 xl:grid-cols-2">
-        <TokenUsageTrend v-if="metric === 'total_tokens'" :trend-data="trend" />
+        <UsageStatsIncompleteNotice v-if="sectionErrors.trend === 'usage_stats_incomplete'" />
+        <p v-else-if="sectionErrors.trend" role="alert" class="card p-5 text-sm">{{ t('dashboard.chartFailed') }}</p>
+        <TokenUsageTrend v-else-if="metric === 'total_tokens'" :trend-data="trend" />
         <div v-else class="card min-w-0 p-4">
           <h3 class="mb-4 text-sm font-semibold text-ink">{{ t('dashboard.trendTitle') }} · {{ metricLabel }}</h3>
           <div class="h-48">
@@ -45,7 +47,9 @@
                 @click="dimension = key">{{ t('dashboard.' + key) }}</button>
             </div>
           </div>
-          <div class="flex flex-col items-center gap-4 sm:flex-row xl:flex-col 2xl:flex-row">
+          <UsageStatsIncompleteNotice v-if="distributionError === 'usage_stats_incomplete'" />
+          <p v-else-if="distributionError" role="alert" class="p-5 text-sm">{{ t('dashboard.chartFailed') }}</p>
+          <div v-else class="flex flex-col items-center gap-4 sm:flex-row xl:flex-col 2xl:flex-row">
             <div class="h-36 w-36 shrink-0">
               <Doughnut v-if="modelData" :data="modelData" :options="doughnutOptions" />
               <div v-else class="flex h-full items-center justify-center text-sm text-ink-soft">{{ t('dashboard.noDataAvailable') }}</div>
@@ -70,8 +74,8 @@
                     <td class="pl-2">{{ formatNumber(model.requests) }}</td>
                     <td class="pl-2">{{ formatTokens(model.total_tokens) }}</td>
                     <td class="whitespace-nowrap pl-2">
-                      <span class="block text-success-600 dark:text-success-400">{{ formatCustomerCredit(model.actual_cost, 4) }}</span>
-                      <span class="text-ink-soft">{{ formatCustomerCredit(model.cost, 4) }}</span>
+                      <span class="block text-success-600 dark:text-success-400">{{ formatUsageCredit(model.actual_cost) }}</span>
+                      <span class="text-ink-soft">{{ formatUsageCredit(model.cost) }}</span>
                     </td>
                   </tr>
                 </tbody>
@@ -85,7 +89,7 @@
 </template>
 
 <script setup lang="ts">
-import { formatCustomerCredit } from '@/utils/billingCredits'
+import { formatUsageCredit } from '@/utils/billingCredits'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
@@ -93,6 +97,7 @@ import UsageStatsIncompleteNotice from '@/components/common/UsageStatsIncomplete
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import { Doughnut, Line } from 'vue-chartjs'
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
+import type { UsageSectionErrors } from '@/api/usage'
 import type { TrendDataPoint, ModelStat, GroupStat } from '@/types'
 import { formatNumberLocaleString as formatNumber, formatTokensK as formatTokens } from '@/utils/format'
 import { Chart as ChartJS, CategoryScale, LinearScale, PointElement, LineElement, ArcElement, Title, Tooltip, Legend, Filler } from 'chart.js'
@@ -101,7 +106,7 @@ import { useChartTheme } from '@/features/chart-theme/useChartTheme'
 import type { ChartOptions } from 'chart.js'
 ChartJS.register(CategoryScale, LinearScale, PointElement, LineElement, ArcElement, Title, Tooltip, Legend, Filler)
 
-const props = defineProps<{ loading: boolean, refreshing: boolean, incomplete: boolean, failed: boolean, startDate: string, endDate: string, granularity: string, trend: TrendDataPoint[], models: ModelStat[], groups: GroupStat[] }>()
+const props = defineProps<{ sectionErrors: UsageSectionErrors, loading: boolean, refreshing: boolean, incomplete: boolean, failed: boolean, startDate: string, endDate: string, granularity: string, trend: TrendDataPoint[], models: ModelStat[], groups: GroupStat[] }>()
 defineEmits(['update:startDate', 'update:endDate', 'update:granularity', 'refresh'])
 const { t } = useI18n()
 
@@ -113,7 +118,7 @@ const metrics = computed(() => {
   return [
     { key: 'requests', label: t('dashboard.rangeRequests'), value: formatNumber(total('requests')) },
     { key: 'total_tokens', label: t('dashboard.rangeTokens'), value: formatNumber(total('total_tokens')) },
-    { key: 'actual_cost', label: t('dashboard.rangeCost'), value: formatCustomerCredit(total('actual_cost'), 4) },
+    { key: 'actual_cost', label: t('dashboard.rangeCost'), value: formatUsageCredit(total('actual_cost')) },
   ] as const
 })
 const metricLabel = computed(() => metrics.value.find(item => item.key === metric.value)!.label)
@@ -128,7 +133,7 @@ const lineData = computed(() => ({
     borderWidth: 2,
   }],
 }))
-const formatMetric = (value: number) => metric.value === 'actual_cost' ? formatCustomerCredit(value, 4) : formatNumber(value)
+const formatMetric = (value: number) => metric.value === 'actual_cost' ? formatUsageCredit(value) : formatNumber(value)
 const lineOptions = computed<ChartOptions<'line'>>(() => ({
   responsive: true,
   maintainAspectRatio: false,
@@ -145,6 +150,7 @@ const lineOptions = computed<ChartOptions<'line'>>(() => ({
 
 // 序列色只能来自 chartPalette（唯一来源）；超出 6 条时循环回第 1 条
 const dimension = ref<'model' | 'group'>('model')
+const distributionError = computed(() => props.sectionErrors[dimension.value === 'model' ? 'models' : 'groups'])
 const distribution = computed(() => {
   const rows = dimension.value === 'model'
     ? props.models.map(m => ({ ...m, id: m.model, label: m.model }))

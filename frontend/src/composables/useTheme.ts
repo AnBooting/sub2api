@@ -1,4 +1,5 @@
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
+import { isClassic } from './useInterface'
 
 /**
  * 主题状态的唯一入口。
@@ -34,11 +35,13 @@ function prefersDark(): boolean {
 
 function syncMeta(dark: boolean) {
   if (typeof document === 'undefined') return
-  const content = dark ? PAPER_DARK : PAPER_LIGHT
+  const content = isClassic.value ? (dark ? '#020617' : '#f9fafb') : (dark ? PAPER_DARK : PAPER_LIGHT)
   document
     .querySelectorAll('meta[name="theme-color"]')
     .forEach((meta) => meta.setAttribute('content', content))
 }
+
+watch(isClassic, () => syncMeta(isDarkTheme.value))
 
 export function applyTheme(dark: boolean, persist = true) {
   if (typeof document === 'undefined') return

@@ -16,12 +16,14 @@ func TestDashboardPartialKeepsSafeTodayAndHidesUnknownTotals(t *testing.T) {
 	setGroupUsageRollupTestTimezone(t)
 	db, mock := newSQLMock(t)
 	repo := newUsageLogRepositoryWithSQL(nil, db)
-	day := time.Date(2026, 10, 29, 0, 0, 0, 0, time.UTC)
+	day := time.Date(2026, 10, 28, 16, 0, 0, 0, time.UTC) // Midnight on October 29 in Shanghai.
 	mock.ExpectBegin()
 	for _, available := range []bool{false, true, true, true} {
 		mock.ExpectQuery(`(?s)SELECT.*usage_stats_repair_control.*usage_stats_repair_days`).
 			WillReturnRows(sqlmock.NewRows([]string{"available"}).AddRow(available))
 	}
+	mock.ExpectQuery(`(?s)WITH published AS .*FROM usage_dashboard_daily.*GROUP BY run`).
+		WithArgs("Asia/Shanghai", "2026-10-29").WillReturnRows(sqlmock.NewRows([]string{"start_date"}))
 	mock.ExpectQuery(`(?s)SELECT.*FROM usage_dashboard_daily\s+WHERE bucket_date`).
 		WithArgs(day).WillReturnRows(sqlmock.NewRows([]string{"requests", "input", "output", "cache_create", "cache_read", "cost", "actual_cost", "account_cost", "active_users"}).AddRow(2, 100, 20, 0, 0, 3, 2, 1, 1))
 	mock.ExpectQuery(`(?s)SELECT active_users.*FROM usage_dashboard_hourly`).
@@ -38,6 +40,7 @@ func TestDashboardPartialKeepsSafeTodayAndHidesUnknownTotals(t *testing.T) {
 	var payload map[string]any
 	require.NoError(t, json.Unmarshal(data, &payload))
 	require.Nil(t, payload["total_actual_cost"])
+	require.NotContains(t, payload, "verified_totals")
 	require.Nil(t, payload["average_duration_ms"])
 	require.Equal(t, float64(2), payload["today_actual_cost"])
 	require.Equal(t, float64(9), payload["total_users"])

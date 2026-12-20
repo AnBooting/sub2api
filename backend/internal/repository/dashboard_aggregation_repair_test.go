@@ -32,7 +32,7 @@ func TestUsageStatsRepair_RecomputeRejectsIncompleteClosedDayBeforeDeleting(t *t
 		WillReturnRows(sqlmock.NewRows([]string{"raw_safe_from", "timezone_name"}).AddRow(rawSafeFrom, "Asia/Shanghai"))
 	mock.ExpectQuery(`(?s)SELECT day_start.*state = 'quarantine'`).
 		WithArgs("Asia/Shanghai", dayStart, dayEnd).
-		WillReturnRows(sqlmock.NewRows([]string{"day_start"}))
+		WillReturnRows(sqlmock.NewRows([]string{"day_start", "state"}))
 	mock.ExpectExec(`INSERT INTO usage_stats_repair_days`).
 		WithArgs("Asia/Shanghai", dayStart, dayEnd, "raw_history_incomplete").
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -60,7 +60,7 @@ func TestUsageStatsRepair_ScheduledSkipsUnsafeClosedDayButRefreshesOpenDay(t *te
 		WillReturnRows(sqlmock.NewRows([]string{"raw_safe_from", "timezone_name"}).AddRow(rawSafeFrom, "Asia/Shanghai"))
 	mock.ExpectQuery(`(?s)SELECT day_start.*state = 'quarantine'`).
 		WithArgs("Asia/Shanghai", yesterday, today.AddDate(0, 0, 1)).
-		WillReturnRows(sqlmock.NewRows([]string{"day_start"}))
+		WillReturnRows(sqlmock.NewRows([]string{"day_start", "state"}))
 	mock.ExpectExec(`INSERT INTO usage_stats_repair_days`).
 		WithArgs("Asia/Shanghai", yesterday, today, "raw_history_incomplete").
 		WillReturnResult(sqlmock.NewResult(0, 1))
@@ -92,7 +92,7 @@ func TestUsageStatsRepair_AggregateSkipsAlreadyQuarantinedDay(t *testing.T) {
 	// 昨日已是 quarantine（持久隔离）→ 不得聚合覆盖；开放日仍刷新。
 	mock.ExpectQuery(`(?s)SELECT day_start.*state = 'quarantine'`).
 		WithArgs("Asia/Shanghai", yesterday, today.AddDate(0, 0, 1)).
-		WillReturnRows(sqlmock.NewRows([]string{"day_start"}).AddRow(yesterday))
+		WillReturnRows(sqlmock.NewRows([]string{"day_start", "state"}).AddRow(yesterday, "quarantine"))
 	mock.ExpectExec(`INSERT INTO usage_dashboard_hourly_users`).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO usage_dashboard_daily_users`).WillReturnResult(sqlmock.NewResult(0, 1))
 	mock.ExpectExec(`INSERT INTO usage_dashboard_hourly`).WillReturnResult(sqlmock.NewResult(0, 1))
@@ -184,7 +184,7 @@ func TestUsageStatsRepair_RecomputeMixedQuarantineDayDoesNotDeleteOldBucket(t *t
 	// 范围内第 1 日已是 quarantine（持久隔离）
 	mock.ExpectQuery(`(?s)SELECT day_start.*state = 'quarantine'`).
 		WithArgs("Asia/Shanghai", dayStart, dayEnd).
-		WillReturnRows(sqlmock.NewRows([]string{"day_start"}).AddRow(dayStart))
+		WillReturnRows(sqlmock.NewRows([]string{"day_start", "state"}).AddRow(dayStart, "quarantine"))
 	// 整体拒绝但仍提交（持久化隔离记录），绝不 DELETE/重建
 	mock.ExpectCommit()
 

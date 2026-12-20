@@ -17,6 +17,10 @@ var ErrUsageBillingRequestConflict = errors.New("usage billing request fingerpri
 
 // UsageBillingCommand describes one billable request that must be applied at most once.
 type UsageBillingCommand struct {
+	// UsageLog 是普通网关的完整明细，与新认领的账本和扣费同事务写入。
+	// Live 会话自行结算明细，非网关命令可省略。明细不参与原有幂等指纹。
+	UsageLog *UsageLog `json:"-"`
+
 	RequestID          string
 	APIKeyID           int64
 	RequestFingerprint string

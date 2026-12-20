@@ -1,14 +1,26 @@
 <template>
-  <div class="portal-layout min-h-screen bg-paper text-ink" :class="{ 'portal-collapsed': sidebarCollapsed }">
+  <div
+    class="min-h-screen bg-paper text-ink"
+    :class="isClassic ? 'classic-layout' : ['portal-layout', { 'portal-collapsed': sidebarCollapsed }]"
+  >
+    <div v-if="isClassic" class="pointer-events-none fixed inset-0 bg-mesh-gradient"></div>
     <AppSidebar v-slot="{ groups, shortcuts, drawerOpen }">
-      <div class="portal-content relative min-h-screen transition-[margin] duration-200 ease-cut" :inert="drawerOpen || undefined">
+      <div
+        class="relative min-h-screen"
+        :class="isClassic
+          ? ['classic-content transition-all duration-300', sidebarCollapsed ? 'lg:ml-[72px]' : 'lg:ml-64']
+          : 'portal-content transition-[margin] duration-200 ease-cut'"
+        :inert="drawerOpen || undefined"
+      >
         <AppHeader :has-services="groups.length > 0" @search="directoryOpen = true" />
-        <main class="px-3 pt-4 pb-dock sm:px-5 sm:pt-5 lg:px-[25px] lg:py-[22px]" :class="{ 'mx-auto max-w-screen-2xl': portal }">
-          <div v-if="scene !== 'blue'" class="scene-strip" :class="{ wide: portal }">
+        <main :class="isClassic
+          ? 'p-4 md:p-6 lg:p-8'
+          : ['px-3 pt-4 pb-dock sm:px-5 sm:pt-5 lg:px-[25px] lg:py-[22px]', { 'mx-auto max-w-screen-2xl': portal }]">
+          <div v-if="!isClassic && scene !== 'blue'" class="scene-strip" :class="{ wide: portal }">
             <HomeScene class="compact" />
             <span class="relative text-sm font-medium text-white">{{ t('portal.' + scene) }}</span>
           </div>
-          <nav v-if="portal && shortcuts.length" class="portal-services card mb-5 p-4 shadow-none" :aria-label="t('nav.quickAccess')">
+          <nav v-if="!isClassic && portal && shortcuts.length" class="portal-services card mb-5 p-4 shadow-none" :aria-label="t('nav.quickAccess')">
             <p class="text-xl font-semibold">{{ t('nav.quickAccess') }}</p>
             <div class="mt-3 flex flex-wrap">
               <router-link v-for="item in shortcuts" :key="item.path" :to="{ path: item.path, query: item.query }">
@@ -24,12 +36,13 @@
           <slot />
         </main>
       </div>
-      <ServiceDirectory :show="directoryOpen" :groups="groups" @close="directoryOpen = false" />
+      <ServiceDirectory v-if="!isClassic" :show="directoryOpen" :groups="groups" @close="directoryOpen = false" />
     </AppSidebar>
   </div>
 </template>
 
 <script setup lang="ts">
+import { isClassic } from '@/composables/useInterface'
 import HomeScene from '@/components/portal/HomeScene.vue'
 import { theme as scene } from '@/composables/useScene'
 import '@/styles/onboarding.css'

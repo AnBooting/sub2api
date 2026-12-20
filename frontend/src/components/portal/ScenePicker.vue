@@ -9,7 +9,7 @@
     >
       ◉ <span v-if="home || expanded">{{ t('portal.theme') }}</span>
     </button>
-    <template v-if="home">
+    <template v-if="home && !isClassic">
       <button
         class="motion-reduce:hidden"
         :aria-label="t(paused ? 'portal.resume' : 'portal.pause')"
@@ -34,6 +34,7 @@
   </div>
   <dialog
     ref="picker"
+    @keydown.esc.stop
     class="m-auto w-[min(92vw,600px)] rounded-2xl border border-rule bg-surface p-5 text-ink shadow-xl backdrop:bg-black/40"
   >
     <div class="mb-4 flex items-center justify-between">
@@ -46,7 +47,8 @@
         <button
           :class="key === 'tide' || key === 'lake' ? 'col-span-3' : 'col-span-2'"
           class="rounded-lg border border-rule p-1 text-sm aria-pressed:ring-2 aria-pressed:ring-signal"
-          :aria-pressed="theme === key"
+          :data-scene="key"
+          :aria-pressed="!isClassic && theme === key"
           @click="select(key)"
         >
           <img class="mb-2 aspect-[2] w-full rounded-md object-cover" :src="cover" alt="" loading="lazy" />{{
@@ -55,7 +57,22 @@
         </button>
       </template>
     </div>
-    <div v-if="!home" class="mt-4 flex flex-wrap items-center gap-3 text-sm">
+    <button
+      type="button"
+      data-interface="classic"
+      class="mt-3 flex w-full items-center gap-3 rounded-lg border border-rule p-2 text-sm aria-pressed:ring-2 aria-pressed:ring-signal"
+      :aria-pressed="isClassic"
+      @click="selectClassic"
+    >
+      <svg aria-hidden="true" class="h-9 w-16" viewBox="0 0 64 36" fill="none">
+        <rect width="64" height="36" rx="4" fill="#f1f5f9" />
+        <path d="M2 3h13v30H2zM17 3h45v6H17zM17 11h21v10H17zM40 11h22v10H40zM17 23h45v10H17z" fill="white" />
+        <path d="M5 7h6M5 13h8M21 15h7M44 15h8M21 30l9-3 8 2 9-4 10 2" stroke="#0d9488" stroke-width="2" stroke-linecap="round" />
+      </svg>
+      {{ t('portal.classic') }}
+      <span v-if="isClassic" class="ml-auto text-signal" aria-hidden="true">✓</span>
+    </button>
+    <div v-if="!home && !isClassic" class="mt-4 flex flex-wrap items-center gap-3 text-sm">
       <button
         class="motion-reduce:hidden"
         :aria-label="t(paused ? 'portal.resume' : 'portal.pause')"
@@ -95,12 +112,18 @@
 import { ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { theme, paused, manual, timed, minutes, label, covers, choose } from '@/composables/useScene'
+import { isClassic, setClassic } from '@/composables/useInterface'
 import { appearance, setAppearance } from '@/composables/useTheme'
 const props = defineProps<{ home?: boolean; expanded?: boolean }>()
 const { t } = useI18n()
 const picker = ref<HTMLDialogElement>()
+function selectClassic() {
+  picker.value?.close()
+  setClassic(true)
+}
 function select(key: keyof typeof covers) {
-  choose(key)
+  if (!isClassic.value || key !== theme.value) choose(key)
+  setClassic(false)
   if (props.home || !timed.value) picker.value?.close()
 }
 </script>

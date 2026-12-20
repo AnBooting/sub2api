@@ -67,8 +67,8 @@ func newAntigravityThinkingFixture(t *testing.T, groupPlatform string) *antigrav
 	billing := service.NewBillingService(cfg, nil)
 	channels := service.NewChannelService(&openAIWSUsageHandlerChannelRepoStub{groupPlatforms: map[int64]string{groupID: service.PlatformAnthropic}}, nil, nil, nil, nil)
 	upstream := &messagesAntigravityUpstream{}
-	ledger := &lockedHTTPLedger{balance: 100, seen: map[string]bool{}}
 	logs := &lockedHTTPLogs{}
+	ledger := newLockedHTTPLedger(logs)
 	gatewayService := service.NewGatewayService(
 		nil, groupRepo, logs, ledger, nil, nil, nil, nil, cfg,
 		service.NewSchedulerSnapshotService(cache, nil, nil, nil, cfg),
@@ -225,9 +225,8 @@ func newGeminiNativeHandlerFromAntigravityFixture(t *testing.T, f *antigravityTh
 	f.group.Platform = service.PlatformGemini
 	channels := service.NewChannelService(&openAIWSUsageHandlerChannelRepoStub{groupPlatforms: map[int64]string{f.group.ID: service.PlatformGemini}}, nil, nil, nil, nil)
 	billing := service.NewBillingService(cfg, nil)
-	logs := &lockedHTTPLogs{}
 	gatewayService := service.NewGatewayService(
-		nil, &groupMapRepo{fakeGroupRepo: &fakeGroupRepo{}, groups: map[int64]*service.Group{f.group.ID: f.group}}, logs, f.ledger, nil, nil, nil, nil, cfg,
+		nil, &groupMapRepo{fakeGroupRepo: &fakeGroupRepo{}, groups: map[int64]*service.Group{f.group.ID: f.group}}, f.ledger.logs, f.ledger, nil, nil, nil, nil, cfg,
 		service.NewSchedulerSnapshotService(&groupScopedSchedulerCache{fakeSchedulerCache: &fakeSchedulerCache{accounts: []*service.Account{f.account}}}, nil, nil, nil, cfg),
 		service.NewConcurrencyService(&fakeConcurrencyCache{}), billing, nil, nil, nil, upstream, nil,
 		nil, nil, nil, nil, nil, nil, channels, service.NewModelPricingResolver(channels, billing), nil, nil, nil,

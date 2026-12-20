@@ -16,10 +16,11 @@ import (
 // closedBefore / retainedFrom 在水位无效时退化为 1970-01-01，
 // 与此前 SQL 里 CASE WHEN valid 的语义一一对应。
 type groupUsageRollupSnapshot struct {
-	valid        bool
-	closedBefore string    // date，历史日桶的右开边界
-	retainedDate string    // retained_from 在服务端时区内的日期，历史日桶的左闭边界
-	tailStart    time.Time // 尾段（还没进日桶的那部分 usage_logs）的起点，不早于 expired_before
+	valid         bool
+	closedBefore  string    // date，历史日桶的右开边界
+	retainedDate  string    // retained_from 在服务端时区内的日期，历史日桶的左闭边界
+	expiredBefore time.Time // 早于此边界的自然日不能用缺失的桶推断为零
+	tailStart     time.Time // 尾段（还没进日桶的那部分 usage_logs）的起点，不早于 expired_before
 }
 
 // readGroupUsageRollupSnapshot 读一次汇总水位并在 Go 侧判定有效性。
@@ -52,9 +53,10 @@ func (r *usageLogRepository) readGroupUsageRollupSnapshot(ctx context.Context, t
 		tailFloor = expiredBefore.Time.UTC()
 	}
 	invalid := groupUsageRollupSnapshot{
-		closedBefore: "1970-01-01",
-		retainedDate: "1970-01-01",
-		tailStart:    tailFloor,
+		closedBefore:  "1970-01-01",
+		retainedDate:  "1970-01-01",
+		expiredBefore: tailFloor,
+		tailStart:     tailFloor,
 	}
 	if rowCount == 1 && stateTimezone.Valid && stateTimezone.String != timezoneName {
 		// 时区变更时不得用配置时区重新解释旧日桶：任何数字都是误导，
@@ -82,30 +84,27 @@ func (r *usageLogRepository) readGroupUsageRollupSnapshot(ctx context.Context, t
 		retainedDate = expiredDate
 	}
 	return groupUsageRollupSnapshot{
-		valid:        true,
-		closedBefore: closedBefore.String,
-		retainedDate: retainedDate,
-		tailStart:    tailStart,
+		valid:         true,
+		closedBefore:  closedBefore.String,
+		retainedDate:  retainedDate,
+		expiredBefore: tailFloor,
+		tailStart:     tailStart,
 	}, nil
 }
 
-func (r *usageLogRepository) getAllGroupUsageSummaryFromRollups(ctx context.Context, todayStart time.Time) (results []usagestats.GroupUsageSummary, err error) {
-	todayStart = service.GroupUsageTodayStart(todayStart)
-	yesterdayStart := service.GroupUsageYesterdayStart(todayStart)
+func (r *usageLogRepository) groupUsageSummaryState(ctx context.Context, todayStart time.Time) (groupUsageRollupSnapshot, bool, error) {
 	timezoneName := service.GroupUsageTimezoneName()
 	todayDate := service.GroupUsageDate(todayStart)
-	yesterdayDate := service.GroupUsageDate(yesterdayStart)
-
 	state, err := r.readGroupUsageRollupSnapshot(ctx, timezoneName, todayDate)
 	if err != nil {
-		return nil, err
+		return state, false, err
 	}
 	// This check and the rollup/raw reads run in one repeatable-read snapshot.
 	// Published quarantined buckets are also unsafe: they may predate a manual
 	// deletion. Checking only the raw tail would still return a stale total.
 	retainedStart, err := service.ParseGroupUsageDate(state.retainedDate)
 	if err != nil {
-		return nil, err
+		return state, false, err
 	}
 	var complete bool
 	if err := scanSingleRow(ctx, r.sql, `SELECT
@@ -115,11 +114,100 @@ func (r *usageLogRepository) getAllGroupUsageSummaryFromRollups(ctx context.Cont
 			WHERE state = 'quarantine'
 			AND (timezone_name <> $1 OR day_end > $3))`,
 		[]any{timezoneName, state.tailStart, retainedStart}, &complete); err != nil {
-		return nil, fmt.Errorf("read group usage completeness: %w", err)
+		return state, false, fmt.Errorf("read group usage completeness: %w", err)
+	}
+	return state, complete, nil
+}
+
+func (r *usageLogRepository) getAllGroupUsageSummaryFromRollups(ctx context.Context, todayStart time.Time) ([]usagestats.GroupUsageSummary, error) {
+	todayStart = service.GroupUsageTodayStart(todayStart)
+	state, complete, err := r.groupUsageSummaryState(ctx, todayStart)
+	if err != nil {
+		return nil, err
 	}
 	if !complete {
 		return nil, service.ErrUsageStatsIncomplete
 	}
+	return r.queryGroupUsageSummary(ctx, state, todayStart, time.Time{})
+}
+
+// GetGroupUsageSections evaluates each column and reads its amounts in the same snapshot.
+func (r *usageLogRepository) GetGroupUsageSections(ctx context.Context, todayStart time.Time) ([]service.GroupUsageSections, error) {
+	todayStart = service.GroupUsageTodayStart(todayStart)
+	yesterdayStart := service.GroupUsageYesterdayStart(todayStart)
+	tomorrowStart := service.GroupUsageTodayStart(todayStart.Add(36 * time.Hour))
+	var result []service.GroupUsageSections
+	err := r.readUsageStatsSnapshot(ctx, func(snapshot *usageLogRepository) error {
+		state, total, err := snapshot.groupUsageSummaryState(ctx, todayStart)
+		if err != nil {
+			return err
+		}
+		// A published yesterday does not require raw coverage, but a quarantined
+		// bucket or a day before the retention boundary is never a known zero.
+		yesterdayDate := service.GroupUsageDate(yesterdayStart)
+		published := state.valid && state.retainedDate <= yesterdayDate && state.closedBefore == service.GroupUsageDate(todayStart)
+		var today, yesterday bool
+		err = scanSingleRow(ctx, snapshot.sql, `WITH coverage AS (
+			SELECT raw_safe_from FROM usage_stats_repair_control WHERE id = 1 AND timezone_name = $1
+		), blocked AS (
+			SELECT timezone_name, day_start, day_end FROM usage_stats_repair_days WHERE state = 'quarantine'
+		)
+		SELECT EXISTS (SELECT 1 FROM coverage WHERE raw_safe_from <= $2)
+			AND NOT EXISTS (SELECT 1 FROM blocked WHERE timezone_name <> $1 OR (day_start < $3 AND day_end > $2)),
+			EXISTS (SELECT 1 FROM coverage WHERE $5 OR raw_safe_from <= $4)
+			AND NOT EXISTS (SELECT 1 FROM blocked WHERE timezone_name <> $1 OR (day_start < $2 AND day_end > $4))`,
+			[]any{service.GroupUsageTimezoneName(), todayStart, tomorrowStart, yesterdayStart, published}, &today, &yesterday)
+		if err != nil {
+			return fmt.Errorf("read group daily usage completeness: %w", err)
+		}
+		today = today && !state.expiredBefore.After(todayStart)
+		yesterday = yesterday && !state.expiredBefore.After(yesterdayStart)
+		if !total && !today && !yesterday {
+			return service.ErrUsageStatsIncomplete
+		}
+
+		// When the total is unknown, read only the proven day(s), never the
+		// potentially unbounded raw tail behind an old publication watermark.
+		end := tomorrowStart
+		if !total {
+			state.valid = published && yesterday
+			state.retainedDate = yesterdayDate
+			state.tailStart = todayStart
+			if yesterday && !published {
+				state.tailStart = yesterdayStart
+			}
+			if !today {
+				end = todayStart
+			}
+		}
+		rows, err := snapshot.queryGroupUsageSummary(ctx, state, todayStart, end)
+		if err != nil {
+			return err
+		}
+		result = make([]service.GroupUsageSections, len(rows))
+		for i, row := range rows {
+			result[i].GroupID = row.GroupID
+			if total {
+				result[i].TotalCost = &row.TotalCost
+			}
+			if today {
+				result[i].TodayCost = &row.TodayCost
+			}
+			if yesterday {
+				result[i].YesterdayCost = &row.YesterdayCost
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return result, nil
+}
+
+func (r *usageLogRepository) queryGroupUsageSummary(ctx context.Context, state groupUsageRollupSnapshot, todayStart, end time.Time) (results []usagestats.GroupUsageSummary, err error) {
+	yesterdayStart := service.GroupUsageYesterdayStart(todayStart)
+	yesterdayDate := service.GroupUsageDate(yesterdayStart)
 
 	// 尾段起点必须以**查询参数**的形式给进来。
 	//
@@ -156,7 +244,7 @@ func (r *usageLogRepository) getAllGroupUsageSummaryFromRollups(ctx context.Cont
 						AND ul.created_at < $1
 				), 0) AS yesterday_cost
 			FROM usage_logs ul
-			WHERE ul.created_at >= $7
+			WHERE ul.created_at >= $7 %s
 			GROUP BY ul.group_id
 		)
 		SELECT
@@ -170,17 +258,13 @@ func (r *usageLogRepository) getAllGroupUsageSummaryFromRollups(ctx context.Cont
 		ORDER BY g.id
 	`
 
-	rows, err := r.sql.QueryContext(
-		ctx,
-		query,
-		todayStart,
-		yesterdayStart,
-		yesterdayDate,
-		state.valid,
-		state.retainedDate,
-		state.closedBefore,
-		state.tailStart,
-	)
+	args := []any{todayStart, yesterdayStart, yesterdayDate, state.valid, state.retainedDate, state.closedBefore, state.tailStart}
+	upperBound := ""
+	if !end.IsZero() {
+		upperBound = "AND ul.created_at < $8"
+		args = append(args, end)
+	}
+	rows, err := r.sql.QueryContext(ctx, fmt.Sprintf(query, upperBound), args...)
 	if err != nil {
 		return nil, err
 	}

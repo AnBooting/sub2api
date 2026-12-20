@@ -89,6 +89,8 @@ interface DatePreset {
 interface Props {
   startDate: string
   endDate: string
+  // A controlled preset distinguishes a rolling interval from identical calendar dates.
+  appliedPreset?: string | null
 }
 
 interface Emits {
@@ -106,7 +108,7 @@ const isOpen = ref(false)
 const containerRef = ref<HTMLElement | null>(null)
 const localStartDate = ref(props.startDate)
 const localEndDate = ref(props.endDate)
-const activePreset = ref<string | null>('last24Hours')
+const activePreset = ref<string | null>(null)
 
 const today = () => formatDateToString(new Date())
 
@@ -161,11 +163,11 @@ const presets: DatePreset[] = [
     labelKey: 'dates.last7Days',
     value: '7days',
     getRange: () => {
-      const end = today()
-      const d = new Date()
-      d.setDate(d.getDate() - 6)
-      const start = formatDateToString(d)
-      return { start, end }
+      const end = new Date()
+      const start = new Date(end)
+      if (props.appliedPreset !== undefined) start.setTime(end.getTime() - 168 * 60 * 60 * 1000)
+      else start.setDate(end.getDate() - 6)
+      return { start: formatDateToString(start), end: formatDateToString(end) }
     }
   },
   {
@@ -247,6 +249,7 @@ const selectPreset = (preset: DatePreset) => {
 const onDateChange = () => {
   // Check if current dates match any preset
   activePreset.value = null
+  if (props.appliedPreset !== undefined) return
   for (const preset of presets) {
     const range = preset.getRange()
     if (range.start === localStartDate.value && range.end === localEndDate.value) {
@@ -283,36 +286,26 @@ const handleEscape = (event: KeyboardEvent) => {
   }
 }
 
-// Restore the applied range after dismissal, including parent updates from Apply.
-watch(isOpen, (open) => {
-  if (open) return
+const restoreAppliedRange = () => {
   localStartDate.value = props.startDate
   localEndDate.value = props.endDate
-  onDateChange()
+  if (props.appliedPreset === undefined) onDateChange()
+  else activePreset.value = props.appliedPreset
+}
+
+// Restore the applied range after dismissal, including parent updates from Apply.
+watch(isOpen, (open) => {
+  if (!open) restoreAppliedRange()
 }, { flush: 'post' })
-
-// Sync local state with props
 watch(
-  () => props.startDate,
-  (val) => {
-    localStartDate.value = val
-    onDateChange()
-  }
-)
-
-watch(
-  () => props.endDate,
-  (val) => {
-    localEndDate.value = val
-    onDateChange()
-  }
+  () => [props.startDate, props.endDate, props.appliedPreset],
+  restoreAppliedRange,
+  { immediate: true }
 )
 
 onMounted(() => {
   document.addEventListener('click', handleClickOutside)
   document.addEventListener('keydown', handleEscape)
-  // Initialize active preset detection
-  onDateChange()
 })
 
 onUnmounted(() => {

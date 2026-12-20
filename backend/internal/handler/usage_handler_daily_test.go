@@ -193,3 +193,7 @@ func TestGetMyAPIKeyDailyUsageAggregatesByDayForOwnedKey(t *testing.T) {
 		ActualCost:       0.4,
 	}, got.Data.Items[0])
 }
+
+func (r *dailyUsageRepoStub) WithUserUsageStatsSnapshot(_ context.Context, _, _ int64, _, _ time.Time, read func(service.UsageLogRepository) error) error {
+	return read(r)
+}

@@ -185,12 +185,7 @@ func (r *ModelPricingResolver) applyDeepSeekPeak(ctx context.Context, in Pricing
 // nil means the official schedule does not apply. A channel lookup error is not an off-peak quote.
 func (r *ModelPricingResolver) deepSeekCalendarForGroup(ctx context.Context, in PricingInput, manual bool) (*deepseekHolidayCalendar, error) {
 	pricing := r.billingService.pricingService
-	var policy DeepSeekPeakPolicy
-	if snapshot := RequestPricingSnapshotFromContext(ctx); snapshot != nil {
-		policy = snapshot.deepseekPeak
-	} else {
-		policy = pricing.deepSeekPeakPolicy()
-	}
+	policy := requestDeepSeekPeakPolicy(ctx, pricing)
 	var gid int64
 	if in.GroupID != nil {
 		gid = *in.GroupID

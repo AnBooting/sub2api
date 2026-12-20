@@ -205,8 +205,8 @@
                   data-test="usage-pending"
                   class="inline-block h-3 w-14 animate-pulse rounded bg-rule"
                 />
-                <span v-else-if="usageStats[row.id]" class="font-medium text-ink">
-                  {{ formatCustomerCredit(usageStats[row.id].today_actual_cost, 4) }}
+                <span v-else-if="usageStats[row.id]?.today_actual_cost != null" class="font-medium text-ink">
+                  {{ formatUsageCredit(usageStats[row.id].today_actual_cost) }}
                 </span>
                 <span v-else :title="t('usage.statsUnavailable')">—</span>
               </div>
@@ -216,8 +216,8 @@
                   v-if="usageLoading"
                   class="inline-block h-3 w-14 animate-pulse rounded bg-rule"
                 />
-                <span v-else-if="usageStats[row.id]" class="font-medium text-ink">
-                  {{ formatCustomerCredit(usageStats[row.id].total_actual_cost, 4) }}
+                <span v-else-if="usageStats[row.id]?.total_actual_cost != null" class="font-medium text-ink">
+                  {{ formatUsageCredit(usageStats[row.id].total_actual_cost) }}
                 </span>
                 <span v-else :title="t('usage.statsUnavailable')">—</span>
               </div>
@@ -1104,7 +1104,7 @@
 </template>
 
 <script setup lang="ts">
-import { formatCustomerCredit } from '@/utils/billingCredits'
+import { formatCustomerCredit, formatUsageCredit } from '@/utils/billingCredits'
 	import { ref, reactive, computed, watch, onMounted, onUnmounted, type ComponentPublicInstance } from 'vue'
 	import { useI18n } from 'vue-i18n'
 	import { useAppStore } from '@/stores/app'

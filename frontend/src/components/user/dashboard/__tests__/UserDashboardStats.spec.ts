@@ -86,12 +86,50 @@ function cardPlatforms(w: VueWrapper): string[] {
 }
 
 describe('钱包消耗与预计可用时间', () => {
+  it('keeps verified today and the 24h wallet while hiding incomplete totals and forecasts', async () => {
+    const w = mountStats(makeStats({
+      total_requests: null, total_tokens: null, total_actual_cost: null, total_cost: null, average_duration_ms: null,
+      today_requests: 12, today_tokens: 200, today_actual_cost: 3.25,
+      wallet_cost_24h: 3.25, wallet_cost_7d: null, wallet_cost_30d: null,
+      by_platform: [{ ...usage('openai', 3.25), total_actual_cost: null, total_tokens: null, total_requests: null }],
+    }))
+    await w.setProps({ balance: 13 })
+    const cards = w.get('.usage-cards').text()
+    expect(cards).toContain('dashboard.todayRequests12')
+    expect(cards).toContain('3.2500 Credit')
+    expect(cards).toContain('dashboard.totalTokensusageStatsIncomplete.short')
+    expect(cards).not.toContain('0ms')
+    const platform = w.get('[data-platform="openai"]').text()
+    expect(platform).toContain('3.2500 Credit')
+    expect(platform).toContain('usageStatsIncomplete.short')
+    const wallet = w.get('.wallet-history')
+    expect(wallet.findAll('button').map(b => b.get('strong').text())).toEqual(['3.25 Credit', 'usageStatsIncomplete.short', 'usageStatsIncomplete.short'])
+    expect(wallet.text()).not.toContain('dashboard.walletNoSpend')
+    expect(wallet.text()).not.toContain('dashboard.walletDaily')
+    await wallet.findAll('button')[0].trigger('click')
+    expect(wallet.text()).toContain('dashboard.walletDays:{"count":4}')
+    w.unmount()
+  })
+
+  it('distinguishes unavailable current metrics from a verified zero', () => {
+    const w = mountStats(makeStats({
+      today_requests: null, today_tokens: null, today_actual_cost: null, today_cost: null, rpm: null, tpm: null,
+    }))
+    const cards = w.get('.usage-cards').text()
+    expect(cards).toContain('dashboard.todayRequestsusageStatsIncomplete.short')
+    expect(cards).toContain('dashboard.todayTokensusageStatsIncomplete.short')
+    expect(cards).toContain('dashboard.performanceusageStatsIncomplete.short')
+    expect(cards).toContain('dashboard.totalTokens0')
+    w.unmount()
+  })
+
   it('shows balance and platform quotas without inventing usage when the summary is unavailable', async () => {
     const wrapper = mountStats(null, [quota({ platform: 'gemini', daily_limit_usd: 10, daily_usage_usd: 2.5 })])
     await wrapper.setProps({ balance: 6 })
     expect(wrapper.get('.wallet').text()).toContain('6.00')
     const platform = wrapper.get('[data-platform="gemini"]')
-    expect(platform.text()).toContain('$2.50 / $10.00')
+    expect(platform.text()).toContain('2.50 Credit / 10.00 Credit')
+    expect(platform.text()).not.toContain('$')
     expect(platform.text()).not.toContain('dashboard.todayCost')
     expect(wrapper.text()).not.toContain('dashboard.todayRequests')
     expect(wrapper.find('.wallet-history').exists()).toBe(false)
@@ -125,6 +163,16 @@ describe('钱包消耗与预计可用时间', () => {
 })
 
 describe('UserDashboardStats 按平台拆分', () => {
+  it('keeps small quota usage, limits and remaining amounts distinct from zero', () => {
+    const w = mountStats(makeStats(), [
+      quota({ platform: 'openai', daily_limit_usd: 0.004, daily_usage_usd: 0.001 }),
+    ])
+    const card = w.get('[data-platform="openai"]').text()
+    expect(card).toContain('0.001000 Credit / 0.004000 Credit')
+    expect(card).toContain('dashboard.quotaLeft · 0.003000 Credit')
+    w.unmount()
+  })
+
   it('keeps large balances, actual spend, standard cost and remaining quotas distinct', async () => {
     const w = mountStats(makeStats({ total_actual_cost: 12, total_cost: 120 }), [
       quota({ platform: 'openai', daily_limit_usd: 10, daily_usage_usd: 2.5, weekly_limit_usd: 15, weekly_usage_usd: 16 }),

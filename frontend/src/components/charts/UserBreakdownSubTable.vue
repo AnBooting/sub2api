@@ -23,13 +23,13 @@
             {{ formatTokens(user.total_tokens) }}
           </td>
           <td class="py-1 text-right text-success-600 dark:text-success-400">
-            {{ formatCustomerCredit(formatCost(user.actual_cost)) }}
+            {{ formatDistributionCost(user.actual_cost) }}
           </td>
           <td v-if="showAccountCost" class="py-1 text-right text-warning-500 dark:text-warning-400">
-            ${{ formatCost(user.account_cost) }}
+            {{ user.account_cost == null ? t('admin.dashboard.unavailable') : formatDistributionCost(user.account_cost, true) }}
           </td>
           <td class="py-1 pr-1 text-right text-gray-400 dark:text-ink-faint">
-            {{ formatCustomerCredit(formatCost(user.cost)) }}
+            {{ formatDistributionCost(user.cost) }}
           </td>
         </tr>
       </tbody>
@@ -38,7 +38,7 @@
 </template>
 
 <script setup lang="ts">
-import { formatCustomerCredit } from '@/utils/billingCredits'
+import { formatDistributionCost } from '@/utils/billingCredits'
 import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
@@ -62,13 +62,5 @@ const formatTokens = (value: number): string => {
   if (value >= 1_000_000) return `${(value / 1_000_000).toFixed(2)}M`
   if (value >= 1_000) return `${(value / 1_000).toFixed(2)}K`
   return value.toLocaleString()
-}
-
-const formatCost = (value: number | undefined | null): string => {
-  if (value == null) return '0.0000'
-  if (value >= 1000) return (value / 1000).toFixed(2) + 'K'
-  if (value >= 1) return value.toFixed(2)
-  if (value >= 0.01) return value.toFixed(3)
-  return value.toFixed(4)
 }
 </script>

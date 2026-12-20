@@ -119,8 +119,8 @@ func newOpenAICCLockedFixture(t *testing.T, withPrices bool, nilDimension string
 	accounts := []service.Account{*account, *fallbackAccount}
 	repo := &openAIWSFailoverHandlerAccountRepoStub{accounts: accounts}
 	rates := &lockedHTTPRate{rate: 1.2}
-	ledger := &lockedHTTPLedger{balance: 100, seen: map[string]bool{}}
 	logs := &lockedHTTPLogs{}
+	ledger := newLockedHTTPLedger(logs)
 	billing := service.NewBillingService(cfg, nil)
 	channels := service.NewChannelService(&openAIWSUsageHandlerChannelRepoStub{groupPlatforms: map[int64]string{groupID: service.PlatformOpenAI}}, nil, nil, nil, nil)
 	upstream := &openaiCCLockedUpstream{failFirstIDs: map[int64]bool{}}

@@ -2,6 +2,8 @@ package handler
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -17,15 +19,20 @@ import (
 
 type userUsageRepoCapture struct {
 	service.UsageLogRepository
-	listParams   pagination.PaginationParams
-	listFilters  usagestats.UsageLogFilters
-	statsFilters usagestats.UsageLogFilters
-	trendFilters usagestats.UsageLogFilters
-	groupFilters usagestats.UsageLogFilters
-	listRows     []service.UsageLog
-	stats        *usagestats.UsageStats
-	modelStats   []usagestats.ModelStat
-	groupStats   []usagestats.GroupStat
+	checkErr                 error
+	checkedUserID            int64
+	checkedStart, checkedEnd time.Time
+	trendErr                 error
+	modelErr                 error
+	listParams               pagination.PaginationParams
+	listFilters              usagestats.UsageLogFilters
+	statsFilters             usagestats.UsageLogFilters
+	trendFilters             usagestats.UsageLogFilters
+	groupFilters             usagestats.UsageLogFilters
+	listRows                 []service.UsageLog
+	stats                    *usagestats.UsageStats
+	modelStats               []usagestats.ModelStat
+	groupStats               []usagestats.GroupStat
 }
 
 func (s *userUsageRepoCapture) ListWithFilters(ctx context.Context, params pagination.PaginationParams, filters usagestats.UsageLogFilters) ([]service.UsageLog, *pagination.PaginationResult, error) {
@@ -58,11 +65,11 @@ func (s *userUsageRepoCapture) GetUsageTrendWithFilters(ctx context.Context, sta
 		Stream:      stream,
 		BillingType: billingType,
 	}
-	return []usagestats.TrendDataPoint{}, nil
+	return []usagestats.TrendDataPoint{}, s.trendErr
 }
 
 func (s *userUsageRepoCapture) GetModelStatsWithFilters(ctx context.Context, startTime, endTime time.Time, userID, apiKeyID, accountID, groupID int64, requestType *int16, stream *bool, billingType *int8) ([]usagestats.ModelStat, error) {
-	return s.modelStats, nil
+	return s.modelStats, s.modelErr
 }
 
 func (s *userUsageRepoCapture) GetGroupStatsWithFilters(ctx context.Context, startTime, endTime time.Time, userID, apiKeyID, accountID, groupID int64, requestType *int16, stream *bool, billingType *int8) ([]usagestats.GroupStat, error) {
@@ -90,6 +97,7 @@ func newUserUsageRequestTypeTestRouter(repo *userUsageRepoCapture) *gin.Engine {
 	router.GET("/usage", handler.List)
 	router.GET("/usage/stats", handler.Stats)
 	router.GET("/usage/dashboard/models", handler.DashboardModels)
+	router.GET("/usage/dashboard/trend", handler.DashboardTrend)
 	router.GET("/usage/dashboard/snapshot-v2", handler.DashboardSnapshotV2)
 	return router
 }
@@ -358,6 +366,7 @@ func TestUserUsageSnapshotRejectsInvalidIncludeFlags(t *testing.T) {
 		"include_trend=bad",
 		"include_model_stats=bad",
 		"include_group_stats=bad",
+		"allow_partial=bad",
 	} {
 		req := httptest.NewRequest(http.MethodGet, "/usage/dashboard/snapshot-v2?start_date=2026-03-01&end_date=2026-03-02&"+query, nil)
 		rec := httptest.NewRecorder()
@@ -365,4 +374,69 @@ func TestUserUsageSnapshotRejectsInvalidIncludeFlags(t *testing.T) {
 
 		require.Equal(t, http.StatusBadRequest, rec.Code, query)
 	}
+}
+
+func TestUserUsagePartialSnapshot(t *testing.T) {
+	repo := &userUsageRepoCapture{
+		trendErr:   service.ErrUsageStatsIncomplete,
+		modelErr:   errors.New("private database failure"),
+		groupStats: []usagestats.GroupStat{{GroupName: "Team", Requests: 9}},
+	}
+	router := newUserUsageRequestTypeTestRouter(repo)
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/usage/dashboard/snapshot-v2?allow_partial=true&include_group_stats=true", nil))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var body struct{ Data map[string]json.RawMessage }
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.JSONEq(t, `{"trend":"usage_stats_incomplete","models":"failed"}`, string(body.Data["section_errors"]))
+	require.NotContains(t, body.Data, "trend")
+	require.NotContains(t, body.Data, "models")
+	require.Contains(t, string(body.Data["groups"]), "Team")
+	require.NotContains(t, rec.Body.String(), "private database failure")
+}
+
+func (s *userUsageRepoCapture) WithUserUsageStatsSnapshot(ctx context.Context, userID, apiKeyID int64, start, end time.Time, read func(service.UsageLogRepository) error) error {
+	s.checkedUserID = userID
+	s.checkedStart = start
+	s.checkedEnd = end
+	if s.checkErr != nil {
+		return s.checkErr
+	}
+	return read(s)
+}
+
+func TestUserUsageChecksFilteredRange(t *testing.T) {
+	repo := &userUsageRepoCapture{checkErr: service.ErrUsageStatsIncomplete}
+	router := newUserUsageRequestTypeTestRouter(repo)
+	dates := "?start_date=2026-03-08&end_date=2026-03-08&timezone=America%2FNew_York&model=demo"
+	for _, path := range []string{"/usage/stats", "/usage/dashboard/trend", "/usage/dashboard/models", "/usage/dashboard/snapshot-v2"} {
+		t.Run(path, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path+dates, nil))
+			require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+			require.Contains(t, rec.Body.String(), service.UsageStatsIncompleteReason)
+			require.Equal(t, int64(42), repo.checkedUserID)
+			require.Equal(t, "2026-03-08T05:00:00Z", repo.checkedStart.UTC().Format(time.RFC3339))
+			require.Equal(t, 23*time.Hour, repo.checkedEnd.Sub(repo.checkedStart))
+		})
+	}
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/usage/dashboard/snapshot-v2"+dates+"&allow_partial=true&include_group_stats=true", nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+	var body struct {
+		Data map[string]any `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.Equal(t, map[string]any{"trend": service.UsageStatsIncompleteReason, "models": service.UsageStatsIncompleteReason, "groups": service.UsageStatsIncompleteReason}, body.Data["section_errors"])
+	for _, name := range []string{"trend", "models", "groups"} {
+		require.NotContains(t, body.Data, name)
+	}
+	require.Equal(t, "2026-03-08", body.Data["end_date"])
+	rec = httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/usage"+dates, nil))
+	require.Equal(t, http.StatusOK, rec.Code)
+}
+
+func (r *userUsageStatsUnavailableRepo) WithUserUsageStatsSnapshot(_ context.Context, _, _ int64, _, _ time.Time, read func(service.UsageLogRepository) error) error {
+	return read(r)
 }

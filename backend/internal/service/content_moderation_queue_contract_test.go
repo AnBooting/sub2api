@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 	"unsafe"
+	"weak"
 )
 
 // 本文件只使用构造函数、enqueueAsync/enqueueRecord、计数器与真实 worker 等既有接口，
@@ -150,6 +151,47 @@ func TestContentModerationQueueSizeStillBoundsPendingTasks(t *testing.T) {
 	if zero.asyncEnqueued.Load() != 0 || zero.asyncDropped.Load() != 0 || zero.asyncQueue != nil {
 		t.Fatalf("zero-value service must ignore enqueues: enqueued=%d dropped=%d queue=%v",
 			zero.asyncEnqueued.Load(), zero.asyncDropped.Load(), zero.asyncQueue != nil)
+	}
+}
+
+func TestContentModerationLogDoesNotRetainRequestBody(t *testing.T) {
+	svc := NewContentModerationService(nil, nil, nil, nil, nil, nil, nil, nil)
+	input := ContentModerationCheckInput{UserID: 7, APIKeyID: 9, Body: make([]byte, 4096)}
+	body := weak.Make(&input.Body[0])
+	log := svc.buildLog(input, defaultContentModerationConfig(), ContentModerationActionBlock, true, "", 0, nil, "excerpt", nil, nil, "")
+	runtime.GC()
+	if body.Value() != nil {
+		t.Fatal("audit log retained the request body")
+	}
+	if *log.UserID != 7 || *log.APIKeyID != 9 || log.InputExcerpt != "excerpt" {
+		t.Fatal("audit log lost identity or excerpt")
+	}
+}
+
+func TestContentModerationRecordQueueDoesNotRetainOriginalInput(t *testing.T) {
+	cfg := defaultContentModerationConfig()
+	svc := NewContentModerationService(nil, nil, nil, nil, nil, nil, nil, nil)
+	original := []byte(strings.Repeat("sensitive original prompt ", 1024))
+	log := &ContentModerationLog{
+		RequestID:    "record-summary-only",
+		InputExcerpt: "sensitive original prompt",
+		Mode:         ContentModerationModePreBlock,
+		Action:       ContentModerationActionBlock,
+	}
+	svc.enqueueRecord(ContentModerationCheckInput{Body: original}, cfg, log, "hash", true, true)
+
+	if len(svc.asyncQueue) != 1 {
+		t.Fatalf("pending record tasks = %d, want 1", len(svc.asyncQueue))
+	}
+	task := <-svc.asyncQueue
+	if task.input.Body != nil {
+		t.Fatalf("record task retained %d bytes of original input, want no body", len(task.input.Body))
+	}
+	if task.log != log || task.log.InputExcerpt != log.InputExcerpt {
+		t.Fatalf("record task did not retain the audit summary")
+	}
+	if task.inputHash != "hash" || !task.recordHash || !task.applySideEffects {
+		t.Fatalf("record task lost hash or persistence controls: hash=%q recordHash=%v sideEffects=%v", task.inputHash, task.recordHash, task.applySideEffects)
 	}
 }
 

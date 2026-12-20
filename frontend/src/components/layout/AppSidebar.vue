@@ -3,11 +3,14 @@
     id="portal-sidebar"
     ref="sidebarRef"
     class="sidebar"
+    :class="[
+      mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0',
+      { 'classic-sidebar': isClassic, 'classic-collapsed': isClassic && sidebarCollapsed }
+    ]"
     :role="drawerOpen ? 'dialog' : undefined"
     :aria-modal="drawerOpen || undefined"
     :aria-label="t('nav.navigation')"
     @keydown.esc="closeMobile"
-    :class="mobileOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'"
     :aria-hidden="sidebarVisibleToAssistiveTech ? undefined : true"
     :inert="sidebarVisibleToAssistiveTech ? undefined : true"
   >
@@ -205,7 +208,7 @@
   </transition>
 
   <!-- 移动端底部工具坞：桌面侧栏的同一组端口，只是换成横向编排 -->
-  <nav class="mobile-dock lg:hidden" :inert="drawerOpen || undefined" :aria-label="t('nav.navigation')">
+  <nav v-if="!isClassic" class="mobile-dock lg:hidden" :inert="drawerOpen || undefined" :aria-label="t('nav.navigation')">
     <router-link
       v-for="entry in dockItems"
       :key="entry.path"
@@ -234,6 +237,7 @@
 </template>
 
 <script setup lang="ts">
+import { isClassic } from '@/composables/useInterface'
 import ScenePicker from '@/components/portal/ScenePicker.vue'
 import { computed, h, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
@@ -1131,6 +1135,57 @@ onBeforeUnmount(() => {
 </script>
 
 <style scoped>
+.classic-sidebar {
+  --portal-header-height: 4rem;
+  --portal-sidebar-width: 16rem;
+  @apply border-gray-200 bg-surface duration-300 dark:border-dark-800 dark:bg-dark-900;
+}
+.classic-sidebar.classic-collapsed {
+  --portal-sidebar-width: 72px;
+}
+.classic-sidebar .sidebar-header {
+  @apply gap-3 border-b border-gray-100 bg-transparent px-6 dark:border-dark-800;
+}
+.classic-sidebar .sidebar-header-collapsed { @apply gap-0 px-0; }
+.classic-sidebar .sidebar-logo {
+  @apply h-9 w-9 flex-none overflow-hidden transition-opacity hover:opacity-80;
+  border-radius: .75rem;
+  box-shadow: 0 0 20px rgb(var(--c-cobalt-500) / .25);
+}
+.classic-sidebar .sidebar-brand {
+  @apply flex-col items-start justify-center gap-0;
+}
+.classic-sidebar .sidebar-brand :deep(> div > button) {
+  @apply min-h-0 rounded-full px-1.5 py-0 text-[0.625rem];
+}
+.classic-sidebar .sidebar-brand .sidebar-brand-title {
+  @apply min-h-0 max-w-full text-lg font-bold text-ink hover:text-primary-600 dark:hover:text-primary-400;
+}
+.classic-sidebar .sidebar-brand :deep(> div > span),
+.classic-sidebar .sidebar-header button { @apply text-ink-soft; }
+.classic-sidebar :deep(.scene-button > button) {
+  @apply w-full justify-start gap-3 pl-[1.0625rem] text-ink-soft hover:bg-paper-inset;
+  border-radius: .75rem;
+}
+.classic-sidebar.classic-collapsed :deep(.scene-button > button) { @apply justify-center pl-0; }
+.classic-sidebar .sidebar-nav { @apply px-3 py-4; }
+.classic-sidebar .sidebar-link {
+  @apply mb-1 gap-3 py-2.5 pl-[1.0625rem] pr-3.5 text-sm font-medium text-gray-600 transition-all duration-200 hover:bg-gray-100 hover:text-gray-900 dark:text-dark-300 dark:hover:bg-dark-800 dark:hover:text-on-signal;
+  border-radius: .75rem;
+}
+.classic-sidebar .sidebar-link > svg { @apply h-5 w-5; }
+.classic-sidebar .sidebar-link-active {
+  @apply bg-primary-50 text-primary-600 hover:bg-primary-100 hover:text-primary-600 dark:bg-primary-900/20 dark:text-primary-400 dark:hover:bg-primary-900/30 dark:hover:text-primary-400;
+}
+.classic-sidebar .sidebar-link-active::before { content: none; }
+.classic-sidebar .sidebar-link-collapsed { @apply gap-0 px-0; }
+.classic-sidebar .sidebar-section { @apply mb-6; }
+.classic-sidebar .sidebar-section-title {
+  @apply mb-2 px-3 font-sans text-xs font-semibold uppercase tracking-wider text-gray-400 dark:text-dark-500;
+}
+.classic-sidebar .sidebar-section > div > .sidebar-link { @apply mb-0.5 py-1.5; }
+.classic-sidebar .sidebar-section > div > .sidebar-link > svg { @apply h-4 w-4; }
+
 .sidebar-logo {
   display: inline-flex;
   align-items: center;

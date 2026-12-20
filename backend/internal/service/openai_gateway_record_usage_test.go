@@ -31,6 +31,7 @@ func (s *openAIRecordUsageLogRepoStub) Create(ctx context.Context, log *UsageLog
 
 type openAIRecordUsageBillingRepoStub struct {
 	UsageBillingRepository
+	logs UsageLogRepository
 
 	result     *UsageBillingApplyResult
 	err        error
@@ -56,6 +57,14 @@ func (s *openAIRecordUsageBillingRepoStub) Apply(ctx context.Context, cmd *Usage
 	s.lastCtxErr = ctx.Err()
 	if s.err != nil {
 		return nil, s.err
+	}
+	if s.result != nil && !s.result.Applied {
+		return s.result, nil
+	}
+	if cmd.UsageLog != nil {
+		if _, err := s.logs.Create(ctx, cmd.UsageLog); err != nil {
+			return nil, err
+		}
 	}
 	if s.result != nil {
 		return s.result, nil
@@ -267,8 +276,9 @@ func openAIRecordUsageAPIKeyWithGroup(svc *OpenAIGatewayService, id int64, group
 	}
 }
 
-func newOpenAIRecordUsageServiceWithBillingRepoForTest(usageRepo UsageLogRepository, billingRepo UsageBillingRepository, userRepo UserRepository, subRepo UserSubscriptionRepository, rateRepo UserGroupRateRepository) *OpenAIGatewayService {
+func newOpenAIRecordUsageServiceWithBillingRepoForTest(usageRepo UsageLogRepository, billingRepo *openAIRecordUsageBillingRepoStub, userRepo UserRepository, subRepo UserSubscriptionRepository, rateRepo UserGroupRateRepository) *OpenAIGatewayService {
 	svc := newOpenAIRecordUsageServiceForTest(usageRepo, userRepo, subRepo, rateRepo)
+	billingRepo.logs = usageRepo
 	svc.usageBillingRepo = billingRepo
 	return svc
 }
@@ -773,7 +783,7 @@ func TestOpenAIGatewayServiceRecordUsage_DuplicateUsageLogSkipsBilling(t *testin
 
 	require.NoError(t, err)
 	require.Equal(t, 1, billingRepo.calls)
-	require.Equal(t, 1, usageRepo.calls)
+	require.Zero(t, usageRepo.calls)
 	require.Equal(t, 0, userRepo.deductCalls)
 	require.Equal(t, 0, subRepo.incrementCalls)
 }
@@ -807,7 +817,7 @@ func TestOpenAIGatewayServiceRecordUsage_DuplicateBillingKeySkipsBillingWithRepo
 
 	require.NoError(t, err)
 	require.Equal(t, 1, billingRepo.calls)
-	require.Equal(t, 1, usageRepo.calls)
+	require.Zero(t, usageRepo.calls)
 	require.Equal(t, 0, userRepo.deductCalls)
 	require.Equal(t, 0, subRepo.incrementCalls)
 	require.Equal(t, 0, quotaSvc.quotaCalls)
@@ -1083,7 +1093,7 @@ func TestOpenAIGatewayServiceRecordUsage_GeneratesRequestIDWhenAllSourcesMissing
 	require.Equal(t, billingRepo.lastCmd.RequestID, usageRepo.lastLog.RequestID)
 }
 
-func TestOpenAIGatewayServiceRecordUsage_BillingErrorWritesUnsettledUsageLog(t *testing.T) {
+func TestOpenAIGatewayServiceRecordUsage_BillingErrorLeavesUsageKeyFree(t *testing.T) {
 	usageRepo := &openAIRecordUsageLogRepoStub{}
 	billingErr := errors.New("billing tx failed")
 	billingRepo := &openAIRecordUsageBillingRepoStub{err: billingErr}
@@ -1108,14 +1118,15 @@ func TestOpenAIGatewayServiceRecordUsage_BillingErrorWritesUnsettledUsageLog(t *
 
 	require.ErrorIs(t, err, billingErr)
 	require.Equal(t, 1, billingRepo.calls)
-	require.Equal(t, 1, usageRepo.calls)
-	require.NotNil(t, usageRepo.lastLog)
-	require.Equal(t, 8, usageRepo.lastLog.InputTokens)
-	require.Equal(t, 4, usageRepo.lastLog.OutputTokens)
-	require.Greater(t, usageRepo.lastLog.InputCost, 0.0)
-	require.Greater(t, usageRepo.lastLog.OutputCost, 0.0)
-	require.Greater(t, usageRepo.lastLog.TotalCost, 0.0)
-	require.Zero(t, usageRepo.lastLog.ActualCost)
+	require.Zero(t, usageRepo.calls)
+	require.Nil(t, usageRepo.lastLog)
+	require.NotNil(t, billingRepo.lastCmd.UsageLog)
+	require.Equal(t, 8, billingRepo.lastCmd.UsageLog.InputTokens)
+	require.Equal(t, 4, billingRepo.lastCmd.UsageLog.OutputTokens)
+	require.Greater(t, billingRepo.lastCmd.UsageLog.InputCost, 0.0)
+	require.Greater(t, billingRepo.lastCmd.UsageLog.OutputCost, 0.0)
+	require.Greater(t, billingRepo.lastCmd.UsageLog.TotalCost, 0.0)
+	require.Positive(t, billingRepo.lastCmd.UsageLog.ActualCost)
 }
 
 func TestOpenAIGatewayServiceRecordUsage_UpdatesAPIKeyQuotaWhenConfigured(t *testing.T) {

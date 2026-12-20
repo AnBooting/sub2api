@@ -1,7 +1,7 @@
 <template>
-  <header class="portal-header sticky top-0 z-30">
-    <div class="flex h-full items-center justify-between gap-1 px-2 sm:gap-2 sm:px-5 lg:gap-3 lg:px-[25px]">
-      <div class="flex min-w-0 items-center gap-1 text-on-signal sm:w-1/5">
+  <header class="sticky top-0 z-30" :class="isClassic ? 'classic-header glass border-b border-gray-200/50 dark:border-dark-700/50' : 'portal-header'">
+    <div class="flex items-center justify-between px-2" :class="isClassic ? 'h-16 gap-2 sm:px-4 md:px-6' : 'h-full gap-1 sm:gap-2 sm:px-5 lg:gap-3 lg:px-[25px]'">
+      <div class="flex min-w-0 items-center" :class="isClassic ? 'gap-2 text-ink sm:gap-4' : 'gap-1 text-on-signal sm:w-1/5'">
         <button
           type="button"
           aria-controls="portal-sidebar"
@@ -12,14 +12,18 @@
         >
           <Icon name="menu" size="md" />
         </button>
-        <div class="min-w-0">
+        <div v-if="isClassic" class="hidden min-w-0 lg:block">
+          <h1 class="truncate text-lg font-semibold text-ink">{{ pageTitle }}</h1>
+          <p v-if="pageDescription" class="truncate text-xs text-gray-500 dark:text-dark-400" :title="pageDescription">{{ pageDescription }}</p>
+        </div>
+        <div v-else class="min-w-0">
           <div class="hidden truncate text-[0.9375rem] font-semibold sm:block" :title="pageDescription || pageTitle">{{ pageTitle }}</div>
           <div class="truncate text-sm font-semibold sm:hidden">{{ siteName }}</div>
         </div>
       </div>
 
       <button
-        v-if="hasServices"
+        v-if="!isClassic && hasServices"
         type="button"
         aria-haspopup="dialog"
         :aria-label="t('nav.searchServices')"
@@ -30,7 +34,7 @@
         <span class="hidden truncate sm:block">{{ t('nav.searchServices') }}</span>
       </button>
 
-      <div class="portal-tools flex shrink-0 items-center sm:gap-0.5">
+      <div class="flex items-center" :class="isClassic ? 'min-w-0 gap-1 sm:gap-3' : 'portal-tools shrink-0 sm:gap-0.5'">
         <AnnouncementBell v-if="user" />
 
         <a
@@ -38,12 +42,14 @@
           :href="docUrl"
           target="_blank"
           rel="noopener noreferrer"
-          class="btn hidden px-2 text-[0.8125rem] text-on-signal hover:bg-black/10 sm:inline-flex"
+          :class="isClassic
+            ? 'hidden sm:flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-ink-soft hover:bg-paper-inset hover:text-ink'
+            : 'btn hidden px-2 text-[0.8125rem] text-on-signal hover:bg-black/10 sm:inline-flex'"
           :aria-label="t('nav.docs')"
           :title="t('nav.docs')"
         >
           <Icon name="book" size="sm" />
-          <span class="hidden xl:inline">{{ t('nav.docs') }}</span>
+          <span :class="isClassic ? 'hidden sm:inline' : 'hidden xl:inline'">{{ t('nav.docs') }}</span>
         </a>
 
         <router-link
@@ -51,10 +57,12 @@
           :to="{ path: '/model-plaza', query: { embedded: '1' } }"
           :title="t('nav.modelPlaza')"
           :aria-label="t('nav.modelPlaza')"
-          class="btn hidden px-2 text-[0.8125rem] text-on-signal hover:bg-black/10 sm:inline-flex"
+          :class="isClassic
+            ? 'flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-sm font-medium text-ink-soft hover:bg-paper-inset hover:text-ink'
+            : 'btn hidden px-2 text-[0.8125rem] text-on-signal hover:bg-black/10 sm:inline-flex'"
         >
           <Icon name="grid" size="sm" />
-          <span class="hidden xl:inline">{{ t('nav.modelPlaza') }}</span>
+          <span :class="isClassic ? 'hidden sm:inline' : 'hidden xl:inline'">{{ t('nav.modelPlaza') }}</span>
         </router-link>
 
         <LocaleSwitcher />
@@ -65,14 +73,18 @@
         <div
           v-if="user"
           tabindex="0"
-          class="group relative hidden items-center gap-1.5 whitespace-nowrap rounded-sm border border-on-signal/40 px-2.5 py-1 md:flex"
+          class="group relative hidden items-center whitespace-nowrap"
+          :class="isClassic
+            ? 'gap-2 rounded-xl bg-primary-50 px-3 py-1.5 dark:bg-primary-900/20 sm:flex'
+            : 'gap-1.5 rounded-sm border border-on-signal/40 px-2.5 py-1 md:flex'"
         >
-          <span class="hidden font-read text-[0.6875rem] text-on-signal lg:block">{{ balanceAvailableText }}</span>
-          <span class="max-w-32 truncate font-read text-xs font-semibold text-on-signal">
+          <Icon v-if="isClassic" name="creditCard" size="sm" class="text-primary-600 dark:text-primary-400" />
+          <span v-else class="hidden font-read text-[0.6875rem] text-on-signal lg:block">{{ balanceAvailableText }}</span>
+          <span class="max-w-32 truncate font-semibold" :class="isClassic ? 'text-sm text-primary-700 dark:text-primary-300' : 'font-read text-xs text-on-signal'">
             {{ formatHeaderMoney(availableBalance) }}
           </span>
           <span
-            v-if="frozenBalance > 0"
+            v-if="frozenBalance && frozenBalance > 0"
             class="badge badge-warning hidden 2xl:inline-flex"
           >
             {{ balanceFrozenLabel }}
@@ -107,7 +119,12 @@
             :aria-label="t('common.userMenu')"
             :aria-expanded="dropdownOpen"
           >
-            <span class="flex h-7 w-7 items-center justify-center overflow-hidden rounded-sm bg-primary-800 font-read text-[0.6875rem] font-semibold text-on-signal">
+            <span
+              class="flex items-center justify-center overflow-hidden text-on-signal"
+              :class="isClassic
+                ? 'h-8 w-8 rounded-xl bg-gradient-to-br from-primary-500 to-primary-600 text-sm font-medium shadow-sm'
+                : 'h-7 w-7 rounded-sm bg-primary-800 font-read text-[0.6875rem] font-semibold'"
+            >
               <img
                 v-if="avatarUrl"
                 :src="avatarUrl"
@@ -116,12 +133,13 @@
               >
               <span v-else>{{ userInitials }}</span>
             </span>
-            <span class="hidden text-left xl:block">
-              <span class="block max-w-[6rem] truncate text-[0.8125rem] font-medium text-on-signal">
+            <span class="hidden text-left" :class="isClassic ? 'md:block' : 'xl:block'">
+              <span class="block max-w-[6rem] truncate font-medium" :class="isClassic ? 'text-sm text-ink' : 'text-[0.8125rem] text-on-signal'">
                 {{ displayName }}
               </span>
+              <span v-if="isClassic" class="block text-xs text-gray-500 dark:text-dark-400">{{ t('admin.users.roles.' + user.role) }}</span>
             </span>
-            <Icon name="chevronDown" size="sm" class="hidden text-on-signal xl:block" />
+            <Icon name="chevronDown" size="sm" :class="isClassic ? 'hidden text-gray-400 md:block' : 'hidden text-on-signal xl:block'" />
           </button>
 
           <transition name="dropdown">
@@ -135,12 +153,12 @@
               </div>
 
               <!-- 移动端：余额在这里也可见 -->
-              <div class="border-b border-rule px-3 py-2 md:hidden">
+              <div class="border-b border-rule px-3 py-2" :class="isClassic ? 'sm:hidden' : 'md:hidden'">
                 <div class="font-read text-[0.6875rem] text-ink-faint">{{ balanceAvailableText }}</div>
                 <div class="font-read text-[0.9375rem] font-semibold text-ink">
                   {{ formatHeaderMoney(availableBalance) }}
                 </div>
-                <div v-if="frozenBalance > 0" class="mt-0.5 font-read text-[0.6875rem] text-warning-600">
+                <div v-if="frozenBalance && frozenBalance > 0" class="mt-0.5 font-read text-[0.6875rem] text-warning-600">
                   {{ balanceFrozenText }} {{ formatHeaderMoney(frozenBalance) }}
                 </div>
               </div>
@@ -213,6 +231,7 @@
   </header>
 </template>
 <script setup lang="ts">
+import { isClassic } from '@/composables/useInterface'
 import { formatCustomerCredit } from '@/utils/billingCredits'
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useRouter, useRoute } from 'vue-router'
@@ -249,9 +268,11 @@ const siteName = computed(() => appStore.siteName)
 const docUrl = computed(() => sanitizeUrl(appStore.docUrl))
 const modelPlazaEnabled = computed(() => isFeatureFlagEnabled(FeatureFlags.modelPlaza))
 const avatarUrl = computed(() => user.value?.avatar_url?.trim() || '')
-const availableBalance = computed(() => Number(user.value?.balance || 0))
-const frozenBalance = computed(() => Number(user.value?.frozen_balance || 0))
-const totalBalance = computed(() => availableBalance.value + frozenBalance.value)
+const availableBalance = computed(() => user.value?.balance)
+const frozenBalance = computed(() => user.value?.frozen_balance)
+const totalBalance = computed(() => availableBalance.value == null || frozenBalance.value == null
+  ? null
+  : Number(availableBalance.value) + Number(frozenBalance.value))
 const balanceAvailableText = computed(() => t('common.availableBalance') === 'common.availableBalance' ? '可用余额' : t('common.availableBalance'))
 const balanceFrozenText = computed(() => t('common.frozenBalance') === 'common.frozenBalance' ? '冻结金额' : t('common.frozenBalance'))
 const balanceTotalText = computed(() => t('common.totalBalance') === 'common.totalBalance' ? '总余额' : t('common.totalBalance'))
@@ -346,7 +367,7 @@ function handleReplayGuide() {
   onboardingStore.replay()
 }
 
-function formatHeaderMoney(value: number) {
+function formatHeaderMoney(value: number | null | undefined) {
   return formatCustomerCredit(value)
 }
 

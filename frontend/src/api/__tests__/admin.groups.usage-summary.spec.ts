@@ -16,6 +16,13 @@ describe('admin group usage summary API', () => {
     get.mockResolvedValue({ data: [] })
   })
 
+  it('opts in to per-section coverage without changing the server calendar', async () => {
+    const summary = [{ group_id: 1, today_cost: 0, yesterday_cost: null, total_cost: null }]
+    get.mockResolvedValue({ data: summary })
+    await expect(getUsageSummary({ sections: true })).resolves.toEqual(summary)
+    expect(get).toHaveBeenCalledWith('/admin/groups/usage-summary', { params: { sections: true } })
+  })
+
   it('does not send browser timezone parameters', async () => {
     const summary = [
       { group_id: 1, today_cost: 1.25, yesterday_cost: 2.5, total_cost: 9.75 },

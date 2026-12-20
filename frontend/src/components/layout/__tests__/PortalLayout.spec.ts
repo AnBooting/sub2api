@@ -7,12 +7,14 @@ import { mount, flushPromises, type VueWrapper } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createMemoryHistory } from 'vue-router'
 import { createI18n } from 'vue-i18n'
-import { nextTick } from 'vue'
+import { effectScope, nextTick } from 'vue'
 import { useAdminSettingsStore, useAppStore } from '@/stores'
 import zh from '@/i18n/locales/zh'
 import en from '@/i18n/locales/en'
 import type { PublicSettings } from '@/types'
 import AppLayout from '../AppLayout.vue'
+import { initScene, choose, theme } from '@/composables/useScene'
+import { isClassic, setClassic } from '@/composables/useInterface'
 
 const auth = vi.hoisted(() => ({
   isAdmin: false, isSimpleMode: false,
@@ -169,5 +171,70 @@ describe('Portal navigation', () => {
     await flushPromises()
     expect(app.mobileOpen).toBe(false)
     expect(document.activeElement).toBe(opener.element)
+  })
+})
+
+describe('Classic interface', () => {
+  afterEach(() => {
+    setClassic(false)
+    choose('blue')
+    localStorage.removeItem('sub2.home.scene')
+    document.documentElement.classList.remove('classic')
+    delete document.documentElement.dataset.scene
+  })
+
+  it('switches the live shell both ways without replacing the active route or previous scene', async () => {
+    const scope = effectScope()
+    scope.run(initScene)
+    try {
+      choose('sunset')
+      const { router } = await renderPortal()
+      const picker = wrapper.get('dialog')
+      Object.defineProperty(picker.element, 'close', { value: vi.fn() })
+      const classic = picker.get('button[data-interface="classic"]')
+      expect(isClassic.value).toBe(false)
+      expect(classic.attributes('aria-pressed')).toBe('false')
+      expect(wrapper.find('.portal-services').exists()).toBe(true)
+      const routes = links('.sidebar-nav')
+      await classic.trigger('click')
+      expect(classic.attributes('aria-pressed')).toBe('true')
+      expect(localStorage.getItem('sub2.interface')).toBe('classic')
+      expect(localStorage.getItem('sub2.home.scene')).toBe('sunset')
+      expect(theme.value).toBe('sunset')
+      expect(document.documentElement.classList.contains('classic')).toBe(true)
+      expect(document.documentElement.dataset.scene).toBeUndefined()
+      expect(wrapper.find('.classic-layout .bg-mesh-gradient').exists()).toBe(true)
+      expect(wrapper.find('header h1').exists()).toBe(true)
+      expect(wrapper.get('header').text()).toContain('28.50 Credit')
+      expect(wrapper.find('.portal-services, .mobile-dock, .scene-strip').exists()).toBe(false)
+      expect(links('.sidebar-nav')).toEqual(routes)
+      await picker.get('button[data-scene="signal"]').trigger('click')
+      expect(localStorage.getItem('sub2.interface')).toBeNull()
+      expect(document.documentElement.classList.contains('classic')).toBe(false)
+      expect(document.documentElement.dataset.scene).toBe('signal')
+      expect(wrapper.find('.portal-services').exists()).toBe(true)
+      expect(router.currentRoute.value.path).toBe('/dashboard')
+    } finally {
+      scope.stop()
+    }
+  })
+
+  it('respects restricted navigation and keeps the mobile drawer accessible in classic mode', async () => {
+    const media = window.matchMedia('(min-width: 1024px)')
+    vi.spyOn(window, 'matchMedia').mockReturnValue({ ...media, matches: false })
+    setClassic(true)
+    const { app } = await renderPortal({ admin: true, simple: true, locale: 'en' })
+    expect(links('.sidebar-nav')).toContain('/admin/dashboard')
+    expect(links('.sidebar-nav')).not.toContain('/admin/users')
+    expect(wrapper.find(search).exists()).toBe(false)
+    await wrapper.get('header button[aria-controls="portal-sidebar"]').trigger('click')
+    await flushPromises()
+    expect(app.mobileOpen).toBe(true)
+    expect(wrapper.get('aside').attributes('role')).toBe('dialog')
+    expect(wrapper.get('.classic-content').attributes()).toHaveProperty('inert')
+    await wrapper.get('aside dialog').trigger('keydown', { key: 'Escape' })
+    expect(app.mobileOpen).toBe(true)
+    await wrapper.get('aside').trigger('keydown', { key: 'Escape' })
+    expect(app.mobileOpen).toBe(false)
   })
 })

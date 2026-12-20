@@ -20,6 +20,10 @@ type dashboardUsageRepoCacheProbe struct {
 	usersTrendCalls atomic.Int32
 }
 
+func (*dashboardUsageRepoCacheProbe) CheckUsageStatsAvailable(context.Context, time.Time, time.Time) error {
+	return nil
+}
+
 func (r *dashboardUsageRepoCacheProbe) GetUsageTrendWithFilters(
 	ctx context.Context,
 	startTime, endTime time.Time,
@@ -61,6 +65,7 @@ func (r *dashboardUsageRepoCacheProbe) GetUserUsageTrend(
 
 func resetDashboardReadCachesForTest() {
 	dashboardTrendCache = newSnapshotCache(30 * time.Second)
+	dashboardUsersRankingCache = newSnapshotCache(5 * time.Minute)
 	dashboardUsersTrendCache = newSnapshotCache(30 * time.Second)
 	dashboardAPIKeysTrendCache = newSnapshotCache(30 * time.Second)
 	dashboardModelStatsCache = newSnapshotCache(30 * time.Second)

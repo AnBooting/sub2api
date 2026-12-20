@@ -1,39 +1,39 @@
 <template>
   <!-- Core Stats -->
-  <div v-if="stats || (!isSimple && balance != null)" class="usage-cards portal-metrics grid grid-cols-2 gap-px overflow-hidden rounded-md border border-rule bg-rule tabular-nums xl:grid-cols-4">
+  <div v-if="!platformsOnly && (stats || (!isSimple && balance != null))" class="usage-cards portal-metrics grid grid-cols-2 gap-px overflow-hidden rounded-md border border-rule bg-rule tabular-nums xl:grid-cols-4">
     <!-- Balance -->
     <div v-if="!isSimple && balance != null" class="wallet">
       <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.balance') }}</p>
-      <p class="text-xl font-bold text-success-700 dark:text-success-400">{{ formatCustomerCredit(balance, 2) }}</p>
+      <p class="text-xl font-bold text-success-700 dark:text-success-400">{{ formatCustomerCredit(balance) }}</p>
       <p class="text-xs text-ink-soft">{{ t('common.available') }}</p>
-      <p v-if="frozenBalance" class="text-xs text-ink-soft">{{ t('common.frozenBalance') }} · {{ formatCustomerCredit(frozenBalance, 4) }}</p>
+      <p v-if="frozenBalance" class="text-xs text-ink-soft">{{ t('common.frozenBalance') }} · {{ formatCost(frozenBalance) }}</p>
     </div>
 
     <!-- API Keys -->
     <div v-if="stats" :class="{ 'col-span-2': isSimple }">
       <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.apiKeys') }}</p>
-      <p class="text-xl font-bold text-ink">{{ stats?.total_api_keys || 0 }}</p>
-      <p class="text-xs text-success-700 dark:text-success-400">{{ stats?.active_api_keys || 0 }} {{ t('common.active') }}</p>
+      <p class="text-xl font-bold text-ink">{{ stats.total_api_keys }}</p>
+      <p class="text-xs text-success-700 dark:text-success-400">{{ stats.active_api_keys }} {{ t('common.active') }}</p>
     </div>
 
     <!-- Today Requests -->
     <div v-if="stats">
       <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.todayRequests') }}</p>
-      <p class="text-xl font-bold text-ink">{{ stats?.today_requests || 0 }}</p>
-      <p class="text-xs text-ink-soft">{{ t('common.total') }}: {{ formatNumber(stats?.total_requests || 0) }}</p>
+      <p class="text-xl font-bold text-ink">{{ stats.today_requests ?? unavailable }}</p>
+      <p class="text-xs text-ink-soft">{{ t('common.total') }}: {{ stats.total_requests?.toLocaleString() ?? unavailable }}</p>
     </div>
 
     <!-- Today Cost -->
     <div v-if="stats">
       <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.todayCost') }}</p>
       <p class="text-xl font-bold text-ink">
-        <span class="text-primary-600 dark:text-primary-400" :title="t('dashboard.actual')">{{ formatCustomerCredit(formatCost(stats?.today_actual_cost || 0)) }}</span>
-        <span class="text-sm font-normal text-ink-faint" :title="t('dashboard.standard')"> / {{ formatCustomerCredit(formatCost(stats?.today_cost || 0)) }}</span>
+        <span class="text-primary-600 dark:text-primary-400" :title="t('dashboard.actual')">{{ formatCost(stats.today_actual_cost) }}</span>
+        <span class="text-sm font-normal text-ink-faint" :title="t('dashboard.standard')"> / {{ formatCost(stats.today_cost) }}</span>
       </p>
       <p class="text-xs">
         <span class="text-ink-soft">{{ t('common.total') }}: </span>
-        <span class="text-primary-600 dark:text-primary-400" :title="t('dashboard.actual')">{{ formatCustomerCredit(formatCost(stats?.total_actual_cost || 0)) }}</span>
-        <span class="text-ink-faint" :title="t('dashboard.standard')"> / {{ formatCustomerCredit(formatCost(stats?.total_cost || 0)) }}</span>
+        <span class="text-primary-600 dark:text-primary-400" :title="t('dashboard.actual')">{{ formatCost(stats.total_actual_cost) }}</span>
+        <span class="text-ink-faint" :title="t('dashboard.standard')"> / {{ formatCost(stats.total_cost) }}</span>
       </p>
     </div>
 
@@ -41,26 +41,26 @@
     <!-- Today Tokens -->
     <div v-if="stats">
       <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.todayTokens') }}</p>
-      <p class="text-xl font-bold text-ink">{{ formatTokens(stats?.today_tokens || 0) }}</p>
-      <p class="text-xs text-ink-soft">{{ t('dashboard.input') }}: {{ formatTokens(stats?.today_input_tokens || 0) }} / {{ t('dashboard.output') }}: {{ formatTokens(stats?.today_output_tokens || 0) }} / {{ t('dashboard.cache') }}: {{ formatTokens((stats?.today_cache_creation_tokens || 0) + (stats?.today_cache_read_tokens || 0)) }}</p>
+      <p class="text-xl font-bold text-ink">{{ formatTokens(stats.today_tokens) }}</p>
+      <p v-if="stats.today_tokens != null" class="text-xs text-ink-soft">{{ t('dashboard.input') }}: {{ formatTokens(stats.today_input_tokens) }} / {{ t('dashboard.output') }}: {{ formatTokens(stats.today_output_tokens) }} / {{ t('dashboard.cache') }}: {{ formatCache(stats.today_cache_creation_tokens, stats.today_cache_read_tokens) }}</p>
     </div>
 
     <!-- Total Tokens -->
     <div v-if="stats">
       <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.totalTokens') }}</p>
-      <p class="text-xl font-bold text-ink">{{ formatTokens(stats?.total_tokens || 0) }}</p>
-      <p class="text-xs text-ink-soft">{{ t('dashboard.input') }}: {{ formatTokens(stats?.total_input_tokens || 0) }} / {{ t('dashboard.output') }}: {{ formatTokens(stats?.total_output_tokens || 0) }} / {{ t('dashboard.cache') }}: {{ formatTokens((stats?.total_cache_creation_tokens || 0) + (stats?.total_cache_read_tokens || 0)) }}</p>
+      <p class="text-xl font-bold text-ink">{{ formatTokens(stats.total_tokens) }}</p>
+      <p v-if="stats.total_tokens != null" class="text-xs text-ink-soft">{{ t('dashboard.input') }}: {{ formatTokens(stats.total_input_tokens) }} / {{ t('dashboard.output') }}: {{ formatTokens(stats.total_output_tokens) }} / {{ t('dashboard.cache') }}: {{ formatCache(stats.total_cache_creation_tokens, stats.total_cache_read_tokens) }}</p>
     </div>
 
     <!-- Performance (RPM/TPM) -->
     <div v-if="stats">
       <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.performance') }}</p>
       <div class="flex flex-wrap items-baseline gap-2">
-        <p class="text-xl font-bold text-ink">{{ formatTokens(stats?.rpm || 0) }}</p>
+        <p class="text-xl font-bold text-ink">{{ formatTokens(stats.rpm) }}</p>
         <span class="text-xs text-ink-soft">RPM</span>
       </div>
       <div class="flex flex-wrap items-baseline gap-2">
-        <p class="text-sm font-semibold text-primary-600 dark:text-primary-400">{{ formatTokens(stats?.tpm || 0) }}</p>
+        <p class="text-sm font-semibold text-primary-600 dark:text-primary-400">{{ formatTokens(stats.tpm) }}</p>
         <span class="text-xs text-ink-soft">TPM</span>
       </div>
     </div>
@@ -68,7 +68,7 @@
     <!-- Avg Response Time -->
     <div v-if="stats">
       <p class="text-xs font-medium text-ink-soft">{{ t('dashboard.avgResponse') }}</p>
-      <p class="text-xl font-bold text-ink">{{ formatDuration(stats?.average_duration_ms || 0) }}</p>
+      <p class="text-xl font-bold text-ink">{{ stats.average_duration_ms == null ? unavailable : formatDuration(stats.average_duration_ms) }}</p>
       <p class="text-xs text-ink-soft">{{ t('dashboard.averageTime') }}</p>
     </div>
   </div>
@@ -94,24 +94,24 @@
    {{ item.isOther ? t('dashboard.platformOther') : platformLabel(item.platform) }}
    </span>
    <span v-if="stats" class="font-mono text-sm text-primary-600 dark:text-primary-400" :title="t('dashboard.actual')">
-   {{ formatCustomerCredit(formatCost(item.total_actual_cost)) }}
+   {{ formatCost(item.total_actual_cost) }}
    </span>
    </div>
    <div v-if="stats" class="mt-2 space-y-1 text-xs">
    <div class="flex items-center justify-between">
    <span class="text-ink-soft">{{ t('dashboard.todayCost') }}</span>
-   <span class="font-mono text-ink">{{ formatCustomerCredit(formatCost(item.today_actual_cost)) }}</span>
+   <span class="font-mono text-ink">{{ formatCost(item.today_actual_cost) }}</span>
    </div>
    <div class="flex items-center justify-between">
    <span class="text-ink-soft">{{ t('dashboard.requests') }}</span>
    <span class="font-mono text-ink">
-   {{ item.total_requests > 0 ? formatNumber(item.total_requests) : '-' }}
+   {{ item.isOther ? '-' : item.total_requests?.toLocaleString() ?? unavailable }}
    </span>
    </div>
    <div class="flex items-center justify-between">
    <span class="text-ink-soft">{{ t('dashboard.tokens') }}</span>
    <span class="font-mono text-ink">
-   {{ item.total_tokens > 0 ? formatTokens(item.total_tokens) : '-' }}
+   {{ item.isOther ? '-' : formatTokens(item.total_tokens) }}
    </span>
    </div>
    </div>
@@ -138,7 +138,7 @@
    <div class="flex items-center justify-between text-xs">
    <span class="text-ink-soft">{{ t(`dashboard.platformQuota.${w}`) }}</span>
    <span class="font-mono text-ink">
-   ${{ formatUsd((quotaVal(item.quota, `${w}_usage_usd`) as number) ?? 0) }} / ${{ formatUsd(quotaVal(item.quota, `${w}_limit_usd`) as number) }}
+   {{ formatCustomerCredit(quotaVal(item.quota, `${w}_usage_usd`) as number) }} / {{ formatCustomerCredit(quotaVal(item.quota, `${w}_limit_usd`) as number) }}
    </span>
    </div>
    <div class="h-1.5 w-full overflow-hidden rounded-full bg-rule">
@@ -149,7 +149,7 @@
    />
    </div>
    <p class="text-xs text-ink-soft">
-   {{ t('dashboard.quotaLeft') }} · {{ formatCustomerCredit(Math.max(0, (quotaVal(item.quota, `${w}_limit_usd`) as number) - ((quotaVal(item.quota, `${w}_usage_usd`) as number) ?? 0)), 2) }}
+   {{ t('dashboard.quotaLeft') }} · {{ formatCustomerCredit(Math.max(0, (quotaVal(item.quota, `${w}_limit_usd`) as number) - ((quotaVal(item.quota, `${w}_usage_usd`) as number) ?? 0))) }}
    </p>
    <p v-if="quotaVal(item.quota, `${w}_window_resets_at`)" class="text-[10px] text-ink-faint">
    {{ t('dashboard.platformQuota.resetsAt', { time: formatResetTime(quotaVal(item.quota, `${w}_window_resets_at`) as string) }) }}
@@ -161,7 +161,7 @@
    </div>
    </div>
   </div>
-  <section v-if="!isSimple && wallet" class="wallet-history card space-y-3 p-4 tabular-nums" aria-labelledby="wallet-history-title">
+  <section v-if="!platformsOnly && !isSimple && wallet" class="wallet-history card space-y-3 p-4 tabular-nums" aria-labelledby="wallet-history-title">
     <div class="flex flex-wrap items-baseline gap-x-3 gap-y-1">
       <h2 id="wallet-history-title" class="font-semibold">{{ t('dashboard.walletHistory') }}</h2>
       <p class="text-xs text-ink-soft">{{ t('dashboard.walletBasis') }}</p>
@@ -173,20 +173,20 @@
           :class="index === selectedPeriod ? 'border-signal bg-paper-inset text-signal' : 'border-rule'"
           :aria-pressed="index === selectedPeriod" @click="selectedPeriod = index">
           <span class="shrink-0 text-xs">{{ period.label }}</span>
-          <strong class="min-w-0 [overflow-wrap:anywhere]">{{ formatCustomerCredit(period.cost) }}</strong>
+          <strong class="min-w-0 [overflow-wrap:anywhere]">{{ period.cost == null ? unavailable : formatCustomerCredit(period.cost) }}</strong>
         </button>
       </div>
       <div class="flex min-w-0 flex-col justify-center gap-1 text-xs text-ink-soft xl:pl-2" aria-live="polite">
         <span>{{ t('dashboard.walletRemaining') }}</span>
         <strong class="text-lg text-ink">{{ wallet.timeRemaining }}</strong>
-        <span>{{ t('dashboard.walletDaily', { period: wallet.selected.label, cost: formatCustomerCredit(wallet.dailySpend) }) }}</span>
+        <span v-if="wallet.dailySpend != null">{{ t('dashboard.walletDaily', { period: wallet.selected.label, cost: formatCustomerCredit(wallet.dailySpend) }) }}</span>
       </div>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
-import { formatCustomerCredit } from '@/utils/billingCredits'
+import { formatCustomerCredit, formatUsageCredit } from '@/utils/billingCredits'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PlatformDashboardStats, UserDashboardStats as UserStatsType } from '@/api/usage'
@@ -194,10 +194,10 @@ import type { PlatformQuotaItem } from '@/types'
 
 interface FusedPlatformCard {
   platform: string
-  total_actual_cost: number
-  today_actual_cost: number
-  total_requests: number
-  total_tokens: number
+  total_actual_cost: number | null
+  today_actual_cost: number | null
+  total_requests: number | null
+  total_tokens: number | null
   isOther?: boolean
   quota?: PlatformQuotaItem
 }
@@ -207,19 +207,22 @@ const props = defineProps<{
   frozenBalance?: number
   balance?: number
   isSimple: boolean
+  platformsOnly?: boolean
   platformQuotas?: PlatformQuotaItem[] | null
 }>()
 const { t } = useI18n()
+const unavailable = computed(() => t('usageStatsIncomplete.short'))
 const selectedPeriod = ref(1)
 const wallet = computed(() => {
   const { stats, balance } = props
-  if (stats?.wallet_cost_7d == null || balance == null) return null
+  if (!stats || balance == null) return null
   const periods = [
     { label: t('dashboard.wallet24h'), days: 1, cost: stats.wallet_cost_24h },
     { label: t('dashboard.wallet7d'), days: 7, cost: stats.wallet_cost_7d },
     { label: t('dashboard.wallet30d'), days: 30, cost: stats.wallet_cost_30d },
   ]
   const selected = periods[selectedPeriod.value]
+  if (selected.cost == null) return { periods, selected, dailySpend: null, timeRemaining: unavailable.value }
   const dailySpend = selected.cost / selected.days
   const days = balance / dailySpend
   const timeRemaining = balance <= 0 ? t('dashboard.walletEmpty')
@@ -274,10 +277,10 @@ const platformCards = computed<FusedPlatformCard[]>(() => {
    const stat = byPlat.get(p)
    cards.push({
    platform: p,
-   total_actual_cost: stat?.total_actual_cost ?? 0,
-   today_actual_cost: stat?.today_actual_cost ?? 0,
-   total_requests: stat?.total_requests ?? 0,
-   total_tokens: stat?.total_tokens ?? 0,
+   total_actual_cost: props.stats?.total_actual_cost == null ? null : (stat ? stat.total_actual_cost : 0),
+   today_actual_cost: props.stats?.today_actual_cost == null ? null : (stat ? stat.today_actual_cost : 0),
+   total_requests: props.stats?.total_requests == null ? null : (stat ? stat.total_requests : 0),
+   total_tokens: props.stats?.total_tokens == null ? null : (stat ? stat.total_tokens : 0),
    quota: byQuota.get(p),
    })
   }
@@ -293,14 +296,12 @@ const platformCards = computed<FusedPlatformCard[]>(() => {
   })
 
   // __other__ 补差逻辑：只对 by_platform 有 usage 数据的总和计算
-  const total = props.stats?.total_actual_cost ?? 0
-  const today = props.stats?.today_actual_cost ?? 0
-  const sumTotal = cards.reduce((s, c) => s + c.total_actual_cost, 0)
-  const sumToday = cards.reduce((s, c) => s + c.today_actual_cost, 0)
-  const diffTotal = Math.max(0, total - sumTotal)
-  const diffToday = Math.max(0, today - sumToday)
+  const total = props.stats?.total_actual_cost
+  const today = props.stats?.today_actual_cost
+  const diffTotal = total == null ? null : Math.max(0, total - cards.reduce((sum, card) => sum + (card.total_actual_cost ?? 0), 0))
+  const diffToday = today == null ? null : Math.max(0, today - cards.reduce((sum, card) => sum + (card.today_actual_cost ?? 0), 0))
 
-  if (diffTotal > OTHER_THRESHOLD || diffToday > OTHER_THRESHOLD) {
+  if ((diffTotal ?? 0) > OTHER_THRESHOLD || (diffToday ?? 0) > OTHER_THRESHOLD) {
    cards.push({
    platform: '__other__',
    total_actual_cost: diffTotal,
@@ -342,15 +343,6 @@ function quotaBarClass(p: number): string {
   return 'bg-success-500'
 }
 
-const usdFormatter = new Intl.NumberFormat('en-US', {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-})
-function formatUsd(n: number): string {
-  if (!Number.isFinite(n)) return '0.00'
-  return usdFormatter.format(n)
-}
-
 function formatResetTime(iso: string | null | undefined): string {
   if (!iso) return ''
   const d = new Date(iso)
@@ -364,9 +356,11 @@ function formatResetTime(iso: string | null | undefined): string {
   })
 }
 
-const formatNumber = (n: number) => n.toLocaleString()
-const formatCost = (c: number) => c.toFixed(4)
-const formatTokens = (t: number) => {
+const formatCost = (cost: number | null) => cost == null ? unavailable.value : formatUsageCredit(cost)
+const formatCache = (creation: number | null, read: number | null) =>
+  creation == null || read == null ? unavailable.value : formatTokens(creation + read)
+const formatTokens = (t: number | null) => {
+  if (t == null) return unavailable.value
   if (t >= 1_000_000) return `${(t / 1_000_000).toFixed(1)}M`
   if (t >= 1000) return `${(t / 1000).toFixed(1)}K`
   return t.toString()

@@ -731,6 +731,22 @@ func (r *usageLogRepository) GetGlobalStats(ctx context.Context, startTime, endT
 
 // GetStatsWithFilters gets usage statistics with optional filters
 func (r *usageLogRepository) GetStatsWithFilters(ctx context.Context, filters UsageLogFilters) (*UsageStats, error) {
+	if _, exact := usagestats.ExactDashboardZone(ctx); !exact && !filters.RequireComplete {
+		return r.getStatsWithFilters(ctx, filters)
+	}
+	var stats *UsageStats
+	err := r.readUsageStatsSnapshot(ctx, func(snapshot *usageLogRepository) error {
+		if err := snapshot.CheckUsageStatsAvailable(ctx, *filters.StartTime, *filters.EndTime); err != nil {
+			return err
+		}
+		var err error
+		stats, err = snapshot.getStatsWithFilters(ctx, filters)
+		return err
+	})
+	return stats, err
+}
+
+func (r *usageLogRepository) getStatsWithFilters(ctx context.Context, filters UsageLogFilters) (*UsageStats, error) {
 	conditions := make([]string, 0, 9)
 	args := make([]any, 0, 9)
 

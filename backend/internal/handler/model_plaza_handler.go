@@ -3,7 +3,6 @@ package handler
 import (
 	"context"
 	"log/slog"
-	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
@@ -134,7 +133,8 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 		return
 	}
 
-	groups, err := h.plazaService.ListGroups(c.Request.Context())
+	ctx := service.WithDeepSeekPricingSnapshot(c.Request.Context())
+	groups, err := h.plazaService.ListGroups(ctx)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -164,12 +164,12 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	// 广场可匿名访问，分组文案随请求语言变化，提示中间缓存按语言区分。
 	// 追加而非覆盖：CORS 中间件已为具体来源写入 Vary: Origin。
 	c.Writer.Header().Add("Vary", "Accept-Language")
-	refs := h.plazaService.ReferenceModels(visible)
+	refs := h.plazaService.ReferenceModels(ctx, visible)
 	referenceModels := make([]modelPlazaModel, 0, len(refs))
 	for _, m := range refs {
 		referenceModels = append(referenceModels, modelPlazaModel{Name: m.Name, Platform: m.Platform, Pricing: toUserPricing(m.Pricing)})
 	}
-	out := toLocalizedModelPlazaGroups(service.WithDeepSeekPricingSnapshot(c.Request.Context()), visible, userRates, c.GetHeader("Accept-Language"))
+	out := toLocalizedModelPlazaGroups(ctx, visible, userRates, c.GetHeader("Accept-Language"))
 	response.Success(c, modelPlazaResponse{
 		Description:     rt.Description,
 		Groups:          out,
@@ -247,7 +247,7 @@ func toModelPlazaGroupDTO(ctx context.Context, g *service.PlazaGroup, userRates 
 		PeakRateMultiplier: g.PeakRateMultiplier,
 		IsExclusive:        g.IsExclusive,
 		DeepSeekPricingState: dto.DeepSeekPricingStateDTOFromService(
-			g.DeepSeekPricingStateAtContext(ctx, time.Now()),
+			g.DeepSeekPricingStateAtContext(ctx, service.DeepSeekDisplayAt(ctx)),
 		),
 		ImageRateIndependent:      g.ImageRateIndependent,
 		ImageRateMultiplier:       g.ImageRateMultiplier,

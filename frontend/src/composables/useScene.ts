@@ -1,4 +1,6 @@
 import { computed, ref, watch, watchEffect } from 'vue'
+import { isClassic } from './useInterface'
+
 const covers = {
   blue: '/gateway/hero.webp',
   sunset: '/gateway/sunset.webp',
@@ -18,9 +20,12 @@ const manual = ref<number | null>(
 const paused = ref(localStorage.getItem('sub2.scene.paused') === 'true')
 export function initScene() {
   watch(
-    theme,
-    (value) => {
-      document.documentElement.dataset.scene = value
+    [theme, isClassic],
+    ([value, classic]) => {
+      const root = document.documentElement
+      root.classList.toggle('classic', classic)
+      if (classic) delete root.dataset.scene
+      else root.dataset.scene = value
     },
     { immediate: true, flush: 'sync' }
   )
@@ -30,7 +35,7 @@ export function initScene() {
   })
   watch(paused, (value) => localStorage.setItem('sub2.scene.paused', String(value)))
   watchEffect((cleanup) => {
-    if (!timed.value || manual.value !== null) return
+    if (isClassic.value || !timed.value || manual.value !== null) return
     let timer: ReturnType<typeof setTimeout>
     function tick() {
       const date = new Date()

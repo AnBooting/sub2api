@@ -429,7 +429,7 @@ func expectDashboardRecomputeStart(mock sqlmock.Sqlmock) {
 	expectGroupRepairControl(mock, groupRollupEpoch, "Asia/Shanghai")
 	mock.ExpectQuery(`(?s)SELECT day_start.*state = 'quarantine'`).
 		WithArgs("Asia/Shanghai", sqlmock.AnyArg(), sqlmock.AnyArg()).
-		WillReturnRows(sqlmock.NewRows([]string{"day_start"}))
+		WillReturnRows(sqlmock.NewRows([]string{"day_start", "state"}))
 }
 
 func TestDashboardAggregationRepositoryRecomputeRangeInvalidatesGroupRollupsBeforeDashboardRebuild(t *testing.T) {

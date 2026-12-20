@@ -37,21 +37,21 @@ func (UsageLog) Fields() []ent.Field {
 		field.Int64("api_key_id"),
 		field.Int64("account_id"),
 		field.String("request_id").
-			MaxLen(64).
+			MaxLen(255).
 			NotEmpty(),
 		field.String("model").
-			MaxLen(100).
+			MaxLen(255).
 			NotEmpty(),
 		// RequestedModel stores the client-requested model name for stable display and analytics.
 		// NULL means historical rows written before requested_model dual-write was introduced.
 		field.String("requested_model").
-			MaxLen(100).
+			MaxLen(255).
 			Optional().
 			Nillable(),
 		// UpstreamModel stores the actual upstream model name when model mapping
 		// is applied. NULL means no mapping — the requested model was used as-is.
 		field.String("upstream_model").
-			MaxLen(100).
+			MaxLen(255).
 			Optional().
 			Nillable(),
 		// UpstreamResponseModel stores the model name declared by the upstream

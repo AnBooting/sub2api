@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/pagination"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/usagestats"
@@ -18,6 +19,7 @@ type adminUsageRepoCapture struct {
 	listParams   pagination.PaginationParams
 	listFilters  usagestats.UsageLogFilters
 	statsFilters usagestats.UsageLogFilters
+	statsErr     error
 }
 
 func (s *adminUsageRepoCapture) ListWithFilters(ctx context.Context, params pagination.PaginationParams, filters usagestats.UsageLogFilters) ([]service.UsageLog, *pagination.PaginationResult, error) {
@@ -33,7 +35,7 @@ func (s *adminUsageRepoCapture) ListWithFilters(ctx context.Context, params pagi
 
 func (s *adminUsageRepoCapture) GetStatsWithFilters(ctx context.Context, filters usagestats.UsageLogFilters) (*usagestats.UsageStats, error) {
 	s.statsFilters = filters
-	return &usagestats.UsageStats{}, nil
+	return &usagestats.UsageStats{}, s.statsErr
 }
 
 func newAdminUsageRequestTypeTestRouter(repo *adminUsageRepoCapture) *gin.Engine {
@@ -44,6 +46,52 @@ func newAdminUsageRequestTypeTestRouter(repo *adminUsageRepoCapture) *gin.Engine
 	router.GET("/admin/usage", handler.List)
 	router.GET("/admin/usage/stats", handler.Stats)
 	return router
+}
+
+func TestAdminUsageRankingWindow(t *testing.T) {
+	repo := &adminUsageRepoCapture{}
+	router := newAdminUsageRequestTypeTestRouter(repo)
+	for _, start := range []string{"2026-12-19T12:56:54.334Z", "2026-12-13T12:56:54.334Z"} {
+		window := "user_id=42&start_time=" + start + "&end_time=2026-12-20T12:56:54.334Z"
+		for _, path := range []string{"/admin/usage", "/admin/usage/stats"} {
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path+"?"+window, nil))
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			filters := repo.listFilters
+			if path == "/admin/usage/stats" {
+				filters = repo.statsFilters
+				require.Equal(t, "bypass", rec.Header().Get("X-Usage-Stats-Cache"))
+			}
+			require.Equal(t, int64(42), filters.UserID)
+			require.Equal(t, start, filters.StartTime.UTC().Format(time.RFC3339Nano))
+			require.Equal(t, "2026-12-20T12:56:54.334Z", filters.EndTime.UTC().Format(time.RFC3339Nano))
+		}
+	}
+	for _, path := range []string{"/admin/usage", "/admin/usage/stats"} {
+		for _, query := range []string{
+			"start_time=2026-12-19T12:56:54.334Z&end_time=2026-12-20T12:56:54.334Z&end_date=2026-12-20",
+			"start_time=2026-12-13T12:56:54.333Z&end_time=2026-12-20T12:56:54.334Z",
+			"start_time=2026-12-19T12:56:54.334Z", "end_time=",
+		} {
+			rec := httptest.NewRecorder()
+			router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path+"?"+query, nil))
+			require.Equal(t, http.StatusBadRequest, rec.Code)
+		}
+	}
+}
+
+func TestAdminUsageCalendarSummaryRejectsIncompleteHistory(t *testing.T) {
+	repo := &adminUsageRepoCapture{statsErr: service.ErrUsageStatsIncomplete}
+	router := newAdminUsageRequestTypeTestRouter(repo)
+	for _, extra := range []string{"", "&nocache=true"} {
+		rec := httptest.NewRecorder()
+		req := httptest.NewRequest(http.MethodGet, "/admin/usage/stats?start_date=2026-11-01&end_date=2026-11-01&timezone=America/New_York"+extra, nil)
+		router.ServeHTTP(rec, req)
+		require.Equal(t, http.StatusServiceUnavailable, rec.Code, rec.Body.String())
+		require.Contains(t, rec.Body.String(), service.UsageStatsIncompleteReason)
+		require.True(t, repo.statsFilters.RequireComplete)
+		require.Equal(t, 25*time.Hour, repo.statsFilters.EndTime.Sub(*repo.statsFilters.StartTime))
+	}
 }
 
 func TestAdminUsageListRequestTypePriority(t *testing.T) {

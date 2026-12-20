@@ -186,7 +186,7 @@
         </button>
         <slot name="after-reset" />
         <template v-if="mode === 'usage'">
-          <button type="button" @click="$emit('cleanup')" class="btn btn-danger">
+          <button type="button" :disabled="!!(filters.start_time || filters.end_time)" @click="$emit('cleanup')" class="btn btn-danger">
             {{ t('admin.usage.cleanup.button') }}
           </button>
           <button type="button" @click="$emit('export')" :disabled="exporting" class="btn btn-primary">
@@ -478,7 +478,7 @@ const onDocumentClick = (e: MouseEvent) => {
 watch(
   () => props.startDate,
   (value) => {
-    filters.value.start_date = value
+    if (!filters.value.start_time) filters.value.start_date = value
   },
   { immediate: true }
 )
@@ -486,7 +486,7 @@ watch(
 watch(
   () => props.endDate,
   (value) => {
-    filters.value.end_date = value
+    if (!filters.value.end_time) filters.value.end_date = value
   },
   { immediate: true }
 )

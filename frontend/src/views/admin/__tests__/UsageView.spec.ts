@@ -244,6 +244,86 @@ describe('admin UsageView route filters', () => {
     wrapper.unmount()
   })
 
+  it('applies a 168-hour preset to usage requests and the user ranking', async () => {
+    const window = { start_time: '2026-12-13T12:56:54.334Z', end_time: '2026-12-20T12:56:54.334Z' }
+    vi.setSystemTime(Date.parse(window.end_time) - 120)
+    const wrapper = mountRouteFilteredUsageView()
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+    const picker = wrapper.getComponent({ name: 'DateRangePicker' })
+    picker.vm.$emit('change', {
+      startDate: formatLocalDate(new Date(window.start_time)),
+      endDate: formatLocalDate(new Date(window.end_time)),
+      preset: '7days'
+    })
+    await flushPromises()
+    expect(picker.props('appliedPreset')).toBe('7days')
+    for (const request of [list, getStats, getModelStats, getSnapshotV2]) {
+      const [params] = request.mock.calls.at(-1)!
+      expect(params).toMatchObject(window)
+      expect(params.start_date).toBeUndefined()
+      expect(params.end_date).toBeUndefined()
+    }
+    expect(getSnapshotV2.mock.calls.at(-1)![0].granularity).toBe('day')
+    await wrapper.findAll('[data-testid="usage-detail-tab"]')[2].trigger('click')
+    expect(wrapper.getComponent({ name: 'UserTokenRanking' }).props('filters')).toMatchObject(window)
+    wrapper.unmount()
+  })
+
+  it.each([
+    { start_time: '2026-12-19T12:56:54.334Z', preset: 'last24Hours', granularity: 'hour' },
+    { start_time: '2026-12-13T12:56:54.334Z', preset: '7days', granularity: 'day' },
+    { start_time: '2026-12-18T12:56:54.334Z', preset: null, granularity: 'day' }
+  ])('keeps the exact ranking interval from $start_time until a calendar range is applied', async ({ start_time, preset, granularity }) => {
+    exportList.mockClear()
+    const window = { start_time, end_time: '2026-12-20T12:56:54.334Z' }
+    Object.assign(routeQuery, window, { user_id: '42' })
+    getById.mockResolvedValue({ id: 42, email: 'route-user@test.com' })
+    const wrapper = mountRouteFilteredUsageView()
+    vi.advanceTimersByTime(120)
+    await flushPromises()
+
+    const picker = wrapper.getComponent({ name: 'DateRangePicker' })
+    expect(picker.props('appliedPreset')).toBe(preset)
+    expect(getSnapshotV2.mock.calls[0][0].granularity).toBe(granularity)
+    expect(picker.props('startDate')).toBe(formatLocalDate(new Date(window.start_time)))
+    expect(picker.props('endDate')).toBe(formatLocalDate(new Date(window.end_time)))
+    ;(wrapper.vm as any).handlePageChange(2)
+    ;(wrapper.vm as any).refreshData()
+    exportList.mockResolvedValueOnce({ items: [], total: 0 })
+    await (wrapper.vm as any).exportToExcel()
+    await flushPromises()
+    for (const request of [list, getStats, getModelStats, getSnapshotV2, exportList]) {
+      expect(request).toHaveBeenCalled()
+      for (const [params] of request.mock.calls) {
+        expect(params).toMatchObject({ ...window, user_id: 42 })
+        expect(params.start_date).toBeUndefined()
+        expect(params.end_date).toBeUndefined()
+      }
+    }
+    for (const name of ['ModelDistributionChart', 'GroupDistributionChart', 'EndpointDistributionChart']) {
+      const chart = wrapper.getComponent({ name })
+      expect(chart.props('filters')).toMatchObject(window)
+      expect(chart.props('startDate')).toBeUndefined()
+      expect(chart.props('endDate')).toBeUndefined()
+    }
+
+    const originalModelChart = wrapper.getComponent({ name: 'ModelDistributionChart' }).element
+    const startDate = picker.props('startDate')
+    const endDate = picker.props('endDate')
+    picker.vm.$emit('change', { startDate, endDate, preset: null })
+    await flushPromises()
+    expect(picker.props('appliedPreset')).toBeNull()
+    expect(wrapper.getComponent({ name: 'ModelDistributionChart' }).element).not.toBe(originalModelChart)
+    for (const request of [list, getStats, getModelStats, getSnapshotV2]) {
+      const [params] = request.mock.calls.at(-1)!
+      expect(params).toMatchObject({ start_date: startDate, end_date: endDate, user_id: 42 })
+      expect(params.start_time).toBeUndefined()
+      expect(params.end_time).toBeUndefined()
+    }
+    wrapper.unmount()
+  })
+
   it('shows the routed user while applying user_id to usage requests', async () => {
     routeQuery.user_id = '42'
     getById.mockResolvedValue({ id: 42, email: 'route-user@test.com' })

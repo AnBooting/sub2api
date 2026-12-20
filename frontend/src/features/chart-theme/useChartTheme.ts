@@ -20,9 +20,8 @@ export function useChartTheme() {
 
   if (typeof document !== 'undefined' && typeof MutationObserver !== 'undefined') {
     observer = new MutationObserver(() => {
-      const next = currentIsDark()
-      if (next === isDark.value) return
-      isDark.value = next
+      // Both the interface and the light/dark mode change the chart colors.
+      isDark.value = currentIsDark()
       palette.value = chartPalette()
     })
     observer.observe(document.documentElement, { attributes: true, attributeFilter: ['class'] })

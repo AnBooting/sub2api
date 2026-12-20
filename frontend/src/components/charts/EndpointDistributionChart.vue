@@ -108,13 +108,13 @@
                   {{ formatTokens(item.total_tokens) }}
                 </td>
                 <td class="py-1.5 text-right text-success-600 dark:text-success-400">
-                  {{ formatCustomerCredit(formatCost(item.actual_cost)) }}
+                  {{ formatDistributionCost(item.actual_cost) }}
                 </td>
                 <td v-if="showAccountCost" class="py-1.5 text-right text-warning-500 dark:text-warning-400">
-                  ${{ formatCost(item.account_cost ?? 0) }}
+                  {{ item.account_cost == null ? t('admin.dashboard.unavailable') : formatDistributionCost(item.account_cost, true) }}
                 </td>
                 <td class="py-1.5 text-right text-gray-400 dark:text-ink-faint">
-                  {{ formatCustomerCredit(formatCost(item.cost)) }}
+                  {{ formatDistributionCost(item.cost) }}
                 </td>
               </tr>
               <tr v-if="expandedKey === item.endpoint">
@@ -138,7 +138,7 @@
 </template>
 
 <script setup lang="ts">
-import { formatCustomerCredit } from '@/utils/billingCredits'
+import { formatDistributionCost } from '@/utils/billingCredits'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
@@ -268,7 +268,7 @@ const doughnutOptions = computed(() => ({
           const total = context.dataset.data.reduce((a: number, b: number) => a + b, 0)
           const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : '0.0'
           const formattedValue = props.metric === 'actual_cost'
-            ? formatCustomerCredit(formatCost(value))
+            ? formatDistributionCost(value)
             : formatTokens(value)
           return `${context.label}: ${formattedValue} (${percentage}%)`
         }
@@ -290,16 +290,5 @@ const formatTokens = (value: number): string => {
 
 const formatNumber = (value: number): string => {
   return value.toLocaleString()
-}
-
-const formatCost = (value: number): string => {
-  if (value >= 1000) {
-    return (value / 1000).toFixed(2) + 'K'
-  } else if (value >= 1) {
-    return value.toFixed(2)
-  } else if (value >= 0.01) {
-    return value.toFixed(3)
-  }
-  return value.toFixed(4)
 }
 </script>

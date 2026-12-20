@@ -8,6 +8,7 @@ import { updateFavicon } from '@/utils/branding'
 import { initScene } from '@/composables/useScene'
 import { initTheme, watchSystemTheme } from '@/composables/useTheme'
 import './style.css'
+import './styles/classic.css'
 
 async function bootstrap() {
   // 主题在挂载前定下来：class、浏览器栏色、存储三者一次对齐，避免首屏闪一下浅色。

@@ -107,7 +107,10 @@ func NewModelPlazaService(
 }
 
 // now 返回展示定价使用的计费时点：未注入时回退 timezone.Now()，生产行为不变。
-func (s *ModelPlazaService) now() time.Time {
+func (s *ModelPlazaService) now(ctx context.Context) time.Time {
+	if at, frozen := ctx.Value(deepSeekDisplayAtKey{}).(time.Time); frozen {
+		return at
+	}
 	if s == nil || s.pricingAt == nil {
 		return timezone.Now()
 	}
@@ -175,20 +178,24 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 	}
 	// modelIdx[groupID][platform+modelName] = index into byGroup[groupID].Models
 	modelIdx := make(map[int64]map[modelKey]int, len(groups))
-	pricingAt := s.now()
+	pricingAt := s.now(ctx)
+	policy := requestDeepSeekPeakPolicy(ctx, s.pricingService)
 	for i := range channels {
 		ch := &channels[i]
 		if ch.Status != StatusActive {
 			continue
 		}
 		ch.normalizeBillingModelSource()
-		supported := ch.SupportedModels()
-		fillGlobalPricingFallback(s.pricingService, supported, ch.ID, pricingAt)
+		base, scoped := channelDisplayModels(ctx, s.pricingService, policy, ch, byGroup, pricingAt)
 
 		for _, gid := range ch.GroupIDs {
 			pg, ok := byGroup[gid]
 			if !ok {
 				continue
+			}
+			supported := base
+			if selected, ok := scoped[gid]; ok {
+				supported = selected
 			}
 			idx := modelIdx[gid]
 			if idx == nil {
@@ -364,7 +371,7 @@ func (s *ModelPlazaService) ListGroups(ctx context.Context) ([]PlazaGroup, error
 
 // ReferenceModels publishes only price catalogue entries and visible channel quotes.
 // Never infer an account, route or group from a catalogue entry.
-func (s *ModelPlazaService) ReferenceModels(visible []PlazaGroup) []PlazaModel {
+func (s *ModelPlazaService) ReferenceModels(ctx context.Context, visible []PlazaGroup) []PlazaModel {
 	seen := map[string]bool{}
 	models := map[string]PlazaModel{}
 	for _, g := range visible {
@@ -402,14 +409,15 @@ func (s *ModelPlazaService) ReferenceModels(visible []PlazaGroup) []PlazaModel {
 			models[key] = PlazaModel{Name: name, Platform: provider, Pricing: price, ReferenceOnly: true}
 		}
 		if nativeEnabled {
-			at := s.now()
+			at := s.now(ctx)
+			usePeak := requestDeepSeekPeakPolicy(ctx, p).applies(0, 0, false)
 			for _, card := range nativeCards {
 				name := card.ModelID
 				key := strings.ToLower(name)
 				if name == "" || seen[key] || strings.Contains(name, "*") {
 					continue
 				}
-				native, err := p.nativePricingAt(name, at)
+				native, err := p.nativePricingForPeakAt(ctx, name, at, usePeak)
 				if err != nil {
 					continue
 				}
@@ -435,16 +443,20 @@ func (s *ModelPlazaService) ReferenceModels(visible []PlazaGroup) []PlazaModel {
 //
 //nolint:unused // 调用点只在 //go:build unit 的测试文件里，默认标签构建看不到
 func (s *ModelPlazaService) fillDisplayPricing(ctx context.Context, m *PlazaModel, g *Group) {
-	s.fillDisplayPricingAt(ctx, m, g, s.now())
+	s.fillDisplayPricingAt(ctx, m, g, s.now(ctx))
 }
 
 func (s *ModelPlazaService) fillDisplayPricingAt(ctx context.Context, m *PlazaModel, g *Group, at time.Time) {
 	if groupPricing := matchGroupModelPricing(g, m.Name); groupPricing != nil {
-		m.Pricing = groupPricing
-		// 分组模型级固定价就是实收价，不能再被分组图片兜底档位覆盖。
-		// 否则模型广场会显示 image_price_1k/2k/4k，而实际按 model_pricing 扣费。
+		// 与锁价解析器一致，分组图片档位优先，未配置的尺寸沿用模型价卡。
+		m.Pricing = groupImagePricing(groupPricing, g)
 		if groupPricing.BillingMode == BillingModeImage || groupPricing.BillingMode == BillingModePerRequest {
 			return
+		}
+		// 分组卡替换了渠道报价，需按解析器已判定的峰谷状态给这张原卡定价。
+		if state := m.DeepSeekPricingState; state != nil && hasManualTokenRates(groupPricing) {
+			groupPricing.TimePricing = nil
+			scaleDisplayPrices(groupPricing, state.Multiplier, tokenPriceOverrides{})
 		}
 	}
 	if s.billingService != nil && s.resolver != nil {

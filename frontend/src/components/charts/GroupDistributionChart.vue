@@ -74,13 +74,13 @@
                   {{ formatTokens(group.total_tokens) }}
                 </td>
                 <td class="py-1.5 text-right text-success-600 dark:text-success-400">
-                  {{ formatCustomerCredit(formatCost(group.actual_cost)) }}
+                  {{ formatDistributionCost(group.actual_cost) }}
                 </td>
                 <td v-if="showAccountCost" class="py-1.5 text-right text-warning-500 dark:text-warning-400">
-                  ${{ formatCost(group.account_cost) }}
+                  {{ group.account_cost == null ? t('admin.dashboard.unavailable') : formatDistributionCost(group.account_cost, true) }}
                 </td>
                 <td class="py-1.5 text-right text-gray-400 dark:text-ink-faint">
-                  {{ formatCustomerCredit(formatCost(group.cost)) }}
+                  {{ formatDistributionCost(group.cost) }}
                 </td>
               </tr>
               <!-- User breakdown sub-rows -->
@@ -108,7 +108,7 @@
 </template>
 
 <script setup lang="ts">
-import { formatCustomerCredit } from '@/utils/billingCredits'
+import { formatDistributionCost } from '@/utils/billingCredits'
 import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
@@ -218,7 +218,7 @@ const doughnutOptions = computed(() => ({
           const total = context.dataset.data.reduce((a: number, b: number) => a + b, 0)
           const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : '0.0'
           const formattedValue = props.metric === 'actual_cost'
-            ? formatCustomerCredit(formatCost(value))
+            ? formatDistributionCost(value)
             : formatTokens(value)
           return `${context.label}: ${formattedValue} (${percentage}%)`
         }
@@ -245,17 +245,5 @@ const formatNumber = (value: number): string => {
 const toFiniteNumber = (value: unknown): number => {
   const numberValue = Number(value)
   return Number.isFinite(numberValue) ? numberValue : 0
-}
-
-const formatCost = (value: number | null | undefined): string => {
-  const safeValue = toFiniteNumber(value)
-  if (safeValue >= 1000) {
-    return (safeValue / 1000).toFixed(2) + 'K'
-  } else if (safeValue >= 1) {
-    return safeValue.toFixed(2)
-  } else if (safeValue >= 0.01) {
-    return safeValue.toFixed(3)
-  }
-  return safeValue.toFixed(4)
 }
 </script>

@@ -23,6 +23,7 @@ export default {
     rangeCost: 'Period spend',
     rangeRequests: 'Period requests',
     rangeTokens: 'Period tokens',
+    chartFailed: 'Could not load this chart. Please try again.',
     rangeFailed: 'Usage for this period is unavailable. Please try again.',
     quotaFailed: 'Platform quotas are unavailable.',
     quotaLeft: 'Remaining',

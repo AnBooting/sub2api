@@ -100,8 +100,8 @@ func runMessagesFallbackRebill(t *testing.T, groupsPopulated bool) {
 	billing := service.NewBillingService(cfg, nil)
 	channels := service.NewChannelService(&openAIWSUsageHandlerChannelRepoStub{groupPlatforms: map[int64]string{primaryGroupID: service.PlatformAnthropic, fallbackGroupID: service.PlatformAnthropic}}, nil, nil, nil, nil)
 	upstream := &messagesPromptTooLongUpstream{promptTooLong: map[int64]bool{primaryAcctID: true}}
-	ledger := &lockedHTTPLedger{balance: 100, seen: map[string]bool{}}
 	logs := &lockedHTTPLogs{}
+	ledger := newLockedHTTPLedger(logs)
 	gatewayService := service.NewGatewayService(
 		nil, groupRepo, logs, ledger, nil, nil, nil, nil, cfg,
 		service.NewSchedulerSnapshotService(cache, nil, nil, nil, cfg),

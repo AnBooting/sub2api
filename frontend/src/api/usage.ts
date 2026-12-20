@@ -22,39 +22,47 @@ import type {
 
 export interface PlatformDashboardStats {
   platform: string
-  total_requests: number
-  total_tokens: number
-  total_actual_cost: number
-  today_requests: number
-  today_tokens: number
-  today_actual_cost: number
+  total_requests: number | null
+  total_tokens: number | null
+  total_actual_cost: number | null
+  today_requests: number | null
+  today_tokens: number | null
+  today_actual_cost: number | null
 }
 
 export interface UserDashboardStats {
+  usage_availability?: {
+    total: boolean
+    today: boolean
+    performance: boolean
+    wallet_cost_24h: boolean
+    wallet_cost_7d: boolean
+    wallet_cost_30d: boolean
+  }
   total_api_keys: number
   active_api_keys: number
-  total_requests: number
-  total_input_tokens: number
-  total_output_tokens: number
-  total_cache_creation_tokens: number
-  total_cache_read_tokens: number
-  total_tokens: number
-  total_cost: number // 标准计费
-  total_actual_cost: number // 实际扣除
-  wallet_cost_24h: number
-  wallet_cost_7d: number
-  wallet_cost_30d: number
-  today_requests: number
-  today_input_tokens: number
-  today_output_tokens: number
-  today_cache_creation_tokens: number
-  today_cache_read_tokens: number
-  today_tokens: number
-  today_cost: number // 今日标准计费
-  today_actual_cost: number // 今日实际扣除
-  average_duration_ms: number
-  rpm: number // 近5分钟平均每分钟请求数
-  tpm: number // 近5分钟平均每分钟Token数
+  total_requests: number | null
+  total_input_tokens: number | null
+  total_output_tokens: number | null
+  total_cache_creation_tokens: number | null
+  total_cache_read_tokens: number | null
+  total_tokens: number | null
+  total_cost: number | null // 标准计费
+  total_actual_cost: number | null // 实际扣除
+  wallet_cost_24h: number | null
+  wallet_cost_7d: number | null
+  wallet_cost_30d: number | null
+  today_requests: number | null
+  today_input_tokens: number | null
+  today_output_tokens: number | null
+  today_cache_creation_tokens: number | null
+  today_cache_read_tokens: number | null
+  today_tokens: number | null
+  today_cost: number | null // 今日标准计费
+  today_actual_cost: number | null // 今日实际扣除
+  average_duration_ms: number | null
+  rpm: number | null // 近5分钟平均每分钟请求数
+  tpm: number | null // 近5分钟平均每分钟Token数
   by_platform?: PlatformDashboardStats[]
 }
 
@@ -106,12 +114,16 @@ export interface ApiKeyDailyUsageResponse {
 }
 
 export interface UsageDashboardSnapshotV2Params extends TrendParams {
+  allow_partial?: boolean
   include_trend?: boolean
   include_model_stats?: boolean
   include_group_stats?: boolean
 }
 
+export type UsageSectionErrors = Partial<Record<'trend' | 'models' | 'groups', 'usage_stats_incomplete' | 'failed'>>
+
 export interface UsageDashboardSnapshotV2Response {
+  section_errors?: UsageSectionErrors
   generated_at: string
   start_date: string
   end_date: string
@@ -327,8 +339,8 @@ export async function getDashboardSnapshotV2(
 
 export interface BatchApiKeyUsageStats {
   api_key_id: number
-  today_actual_cost: number
-  total_actual_cost: number
+  today_actual_cost: number | null
+  total_actual_cost: number | null
 }
 
 export interface BatchApiKeysUsageResponse {

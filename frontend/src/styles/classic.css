@@ -1,0 +1,543 @@
+/* Sub2API v0.2.29 · 复用本项目封闭色板的类名，数值取自原版 Tailwind 配置。 */
+html.classic {
+  --font-ui: system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, 'Helvetica Neue',
+    Arial, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-display: var(--font-ui);
+  --font-read: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  --radius-cut: 0.75rem;
+  --classic-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.04), 0 1px 2px rgba(0, 0, 0, 0.06);
+  --classic-glass-shadow: 0 8px 32px rgba(0, 0, 0, 0.08);
+
+  --c-cobalt-50: 240 253 250;
+  --c-cobalt-100: 204 251 241;
+  --c-cobalt-200: 153 246 228;
+  --c-cobalt-300: 94 234 212;
+  --c-cobalt-400: 45 212 191;
+  --c-cobalt-500: 20 184 166;
+  --c-cobalt-600: 13 148 136;
+  --c-cobalt-700: 15 118 110;
+  --c-cobalt-800: 17 94 89;
+  --c-cobalt-900: 19 78 74;
+  --c-cobalt-950: 4 47 46;
+
+  --c-graphite-50: 248 250 252;
+  --c-graphite-100: 241 245 249;
+  --c-graphite-200: 226 232 240;
+  --c-graphite-300: 203 213 225;
+  --c-graphite-400: 148 163 184;
+  --c-graphite-500: 100 116 139;
+  --c-graphite-600: 71 85 105;
+  --c-graphite-700: 51 65 85;
+  --c-graphite-800: 30 41 59;
+  --c-graphite-900: 15 23 42;
+  --c-graphite-950: 2 6 23;
+
+  --c-gray-50: 249 250 251;
+  --c-gray-100: 243 244 246;
+  --c-gray-200: 229 231 235;
+  --c-gray-300: 209 213 219;
+  --c-gray-400: 156 163 175;
+  --c-gray-500: 107 114 128;
+  --c-gray-600: 75 85 99;
+  --c-gray-700: 55 65 81;
+  --c-gray-800: 31 41 55;
+  --c-gray-900: 17 24 39;
+  --c-gray-950: 3 7 18;
+
+  --c-oxide-50: 254 242 242;
+  --c-oxide-100: 254 226 226;
+  --c-oxide-200: 254 202 202;
+  --c-oxide-300: 252 165 165;
+  --c-oxide-400: 248 113 113;
+  --c-oxide-500: 239 68 68;
+  --c-oxide-600: 220 38 38;
+  --c-oxide-700: 185 28 28;
+  --c-oxide-800: 153 27 27;
+  --c-oxide-900: 127 29 29;
+  --c-oxide-950: 69 10 10;
+  --c-oxide-solid: var(--c-oxide-600);
+  --c-oxide-solid-hover: var(--c-oxide-700);
+  --c-oxide-solid-active: var(--c-oxide-800);
+
+  --c-moss-50: 236 253 245;
+  --c-moss-100: 209 250 229;
+  --c-moss-200: 167 243 208;
+  --c-moss-300: 110 231 183;
+  --c-moss-400: 52 211 153;
+  --c-moss-500: 16 185 129;
+  --c-moss-600: 5 150 105;
+  --c-moss-700: 4 120 87;
+  --c-moss-800: 6 95 70;
+  --c-moss-900: 6 78 59;
+  --c-moss-950: 2 44 34;
+  --c-moss-solid: var(--c-moss-600);
+  --c-moss-solid-hover: var(--c-moss-700);
+  --c-moss-solid-active: var(--c-moss-800);
+
+  --c-ochre-50: 255 251 235;
+  --c-ochre-100: 254 243 199;
+  --c-ochre-200: 253 230 138;
+  --c-ochre-300: 252 211 77;
+  --c-ochre-400: 251 191 36;
+  --c-ochre-500: 245 158 11;
+  --c-ochre-600: 217 119 6;
+  --c-ochre-700: 180 83 9;
+  --c-ochre-800: 146 64 14;
+  --c-ochre-900: 120 53 15;
+  --c-ochre-950: 69 26 3;
+  --c-ochre-solid: var(--c-ochre-600);
+  --c-ochre-solid-hover: var(--c-ochre-700);
+  --c-ochre-solid-active: var(--c-ochre-800);
+
+  --c-tax-blue-50: 239 246 255;
+  --c-tax-blue-100: 219 234 254;
+  --c-tax-blue-200: 191 219 254;
+  --c-tax-blue-300: 147 197 253;
+  --c-tax-blue-400: 96 165 250;
+  --c-tax-blue-500: 59 130 246;
+  --c-tax-blue-600: 37 99 235;
+  --c-tax-blue-700: 29 78 216;
+  --c-tax-blue-800: 30 64 175;
+  --c-tax-blue-900: 30 58 138;
+  --c-tax-blue-950: 23 37 84;
+
+  --c-tax-plum-50: 250 245 255;
+  --c-tax-plum-100: 243 232 255;
+  --c-tax-plum-200: 233 213 255;
+  --c-tax-plum-300: 216 180 254;
+  --c-tax-plum-400: 192 132 252;
+  --c-tax-plum-500: 168 85 247;
+  --c-tax-plum-600: 147 51 234;
+  --c-tax-plum-700: 126 34 206;
+  --c-tax-plum-800: 107 33 168;
+  --c-tax-plum-900: 88 28 135;
+  --c-tax-plum-950: 59 7 100;
+
+  --c-tax-sage-50: 240 253 244;
+  --c-tax-sage-100: 220 252 231;
+  --c-tax-sage-200: 187 247 208;
+  --c-tax-sage-300: 134 239 172;
+  --c-tax-sage-400: 74 222 128;
+  --c-tax-sage-500: 34 197 94;
+  --c-tax-sage-600: 22 163 74;
+  --c-tax-sage-700: 21 128 61;
+  --c-tax-sage-800: 22 101 52;
+  --c-tax-sage-900: 20 83 45;
+  --c-tax-sage-950: 5 46 22;
+
+  --c-tax-clay-50: 255 247 237;
+  --c-tax-clay-100: 255 237 213;
+  --c-tax-clay-200: 254 215 170;
+  --c-tax-clay-300: 253 186 116;
+  --c-tax-clay-400: 251 146 60;
+  --c-tax-clay-500: 249 115 22;
+  --c-tax-clay-600: 234 88 12;
+  --c-tax-clay-700: 194 65 12;
+  --c-tax-clay-800: 154 52 18;
+  --c-tax-clay-900: 124 45 18;
+  --c-tax-clay-950: 67 20 7;
+
+  --c-lilac-50: 245 243 255;
+  --c-lilac-100: 237 233 254;
+  --c-lilac-200: 221 214 254;
+  --c-lilac-300: 196 181 253;
+  --c-lilac-400: 167 139 250;
+  --c-lilac-500: 139 92 246;
+  --c-lilac-600: 124 58 237;
+  --c-lilac-700: 109 40 217;
+  --c-lilac-800: 91 33 182;
+  --c-lilac-900: 76 29 149;
+  --c-lilac-950: 46 16 101;
+
+  --c-azure-50: var(--c-graphite-50);
+  --c-azure-100: var(--c-graphite-100);
+  --c-azure-200: var(--c-graphite-200);
+  --c-azure-300: var(--c-graphite-300);
+  --c-azure-400: var(--c-graphite-400);
+  --c-azure-500: var(--c-graphite-500);
+  --c-azure-600: var(--c-graphite-600);
+  --c-azure-700: var(--c-graphite-700);
+  --c-azure-800: var(--c-graphite-800);
+  --c-azure-900: var(--c-graphite-900);
+  --c-azure-950: var(--c-graphite-950);
+
+  --paper: var(--c-gray-50);
+  --paper-inset: var(--c-gray-100);
+  --surface: 255 255 255;
+  --surface-raised: var(--surface);
+  --ink: var(--c-gray-900);
+  --ink-soft: var(--c-gray-700);
+  --ink-faint: var(--c-gray-500);
+  --rule: var(--c-gray-200);
+  --rule-strong: var(--c-gray-300);
+  --signal: var(--c-cobalt-500);
+  --on-signal: 255 255 255;
+}
+
+html.classic.dark {
+  --paper: var(--c-graphite-950);
+  --paper-inset: var(--c-graphite-900);
+  --surface: var(--c-graphite-800);
+  --ink: var(--c-gray-100);
+  --ink-soft: var(--c-gray-300);
+  --ink-faint: var(--c-graphite-400);
+  --rule: var(--c-graphite-700);
+  --rule-strong: var(--c-graphite-600);
+  --signal: var(--c-cobalt-400);
+}
+
+html.classic body {
+  line-height: 1.5;
+  font-feature-settings: normal;
+}
+
+:where(html.classic) :is(h1, h2, h3, h4) {
+  font-weight: inherit;
+  line-height: inherit;
+  color: inherit;
+}
+
+html.classic ::selection {
+  @apply bg-primary-500/20 text-primary-900 dark:text-primary-100;
+}
+
+html.classic .bg-mesh-gradient {
+  background-image:
+    radial-gradient(at 40% 20%, rgb(20 184 166 / 0.12) 0, transparent 50%),
+    radial-gradient(at 80% 0%, rgb(6 182 212 / 0.08) 0, transparent 50%),
+    radial-gradient(at 0% 50%, rgb(20 184 166 / 0.08) 0, transparent 50%);
+}
+
+/* 当前 Tailwind 将 lg 以上圆角封顶为 6px。经典界面恢复原版尺寸。 */
+html.classic .rounded { border-radius: 0.25rem; }
+html.classic .rounded-md { border-radius: 0.375rem; }
+html.classic .rounded-lg { border-radius: 0.5rem; }
+html.classic .rounded-xl { border-radius: 0.75rem; }
+html.classic .rounded-2xl { border-radius: 1rem; }
+html.classic .rounded-3xl { border-radius: 1.5rem; }
+html.classic .rounded-4xl { border-radius: 2rem; }
+
+html.classic .glass {
+  @apply bg-surface/80 backdrop-blur-xl;
+}
+
+html.classic .card-glass,
+html.classic .glass-card {
+  @apply border border-white/20 bg-surface/70 backdrop-blur-xl dark:border-dark-700/50;
+  border-radius: 1rem;
+  box-shadow: var(--classic-glass-shadow);
+}
+
+html.classic .card,
+html.classic .stat-card,
+html.classic .panel {
+  @apply border border-gray-100 bg-surface transition-all duration-300;
+  @apply dark:border-dark-700/50 dark:bg-dark-800/50;
+  border-radius: 1rem;
+  box-shadow: var(--classic-card-shadow);
+}
+
+html.classic .card-hover:hover {
+  @apply -translate-y-0.5 border-gray-200 bg-surface dark:border-dark-600 dark:bg-dark-800/50;
+  box-shadow: 0 10px 40px rgb(0 0 0 / 0.08);
+}
+
+html.classic .card-header,
+html.classic .card-footer {
+  @apply border-gray-100 px-6 py-4 dark:border-dark-700;
+}
+
+html.classic .card-body {
+  @apply p-6;
+}
+
+html.classic .stat-card {
+  @apply gap-4 p-5;
+}
+
+html.classic .stat-icon {
+  @apply h-12 w-12 border-0 text-xl;
+}
+
+html.classic .stat-value {
+  @apply font-sans text-2xl font-bold text-gray-900 dark:text-on-signal;
+  font-variant-numeric: normal;
+}
+
+html.classic .stat-label {
+  @apply font-sans text-sm text-gray-500 dark:text-dark-400;
+}
+
+html.classic .stat-trend {
+  @apply mt-1 font-sans text-xs font-medium;
+}
+
+html.classic .stat-trend-up { @apply text-success-600 dark:text-success-400; }
+html.classic .stat-trend-down { @apply text-danger-600 dark:text-danger-400; }
+
+html.classic .badge {
+  @apply rounded-full border-0 px-2.5 font-sans text-xs font-medium tracking-normal;
+}
+
+html.classic .stat-icon-primary,
+html.classic .badge-primary {
+  @apply bg-primary-100 text-primary-600 dark:bg-primary-900/30 dark:text-primary-400;
+}
+
+html.classic .stat-icon-success,
+html.classic .badge-success {
+  @apply bg-success-100 text-success-600 dark:bg-success-900/30 dark:text-success-400;
+}
+
+html.classic .stat-icon-warning,
+html.classic .badge-warning {
+  @apply bg-warning-100 text-warning-600 dark:bg-warning-900/30 dark:text-warning-400;
+}
+
+html.classic .stat-icon-danger,
+html.classic .badge-danger {
+  @apply bg-danger-100 text-danger-600 dark:bg-danger-900/30 dark:text-danger-400;
+}
+
+html.classic .badge-primary { @apply text-primary-700; }
+html.classic .badge-success { @apply text-success-700; }
+html.classic .badge-warning { @apply text-warning-700; }
+html.classic .badge-danger { @apply text-danger-700; }
+
+html.classic .badge-gray {
+  @apply bg-gray-100 text-gray-700 dark:bg-dark-700 dark:text-dark-300;
+}
+
+html.classic .badge-purple {
+  @apply bg-tax-plum-100 text-tax-plum-700 dark:bg-tax-plum-900/30 dark:text-tax-plum-400;
+}
+
+html.classic .btn {
+  @apply border-0 px-4 py-2.5 text-sm font-medium tracking-normal duration-200 ease-out;
+  @apply focus:outline-none focus:ring-2 focus:ring-primary-500/50 focus:ring-offset-2;
+  @apply active:scale-[0.98] disabled:transform-none disabled:opacity-50;
+}
+
+html.classic .btn-primary {
+  @apply bg-gradient-to-r from-primary-500 to-primary-600 text-on-signal shadow-md shadow-primary-500/25;
+  @apply hover:from-primary-600 hover:to-primary-700 hover:shadow-lg hover:shadow-primary-500/30;
+  @apply dark:shadow-primary-500/20;
+}
+
+html.classic .btn-success {
+  @apply bg-gradient-to-r from-success-500 to-success-600 shadow-md shadow-success-500/25;
+  @apply hover:from-success-600 hover:to-success-700 hover:shadow-lg hover:shadow-success-500/30;
+  @apply dark:shadow-success-500/20;
+}
+
+html.classic .btn-danger {
+  @apply bg-gradient-to-r from-danger-500 to-danger-600 shadow-md shadow-danger-500/25;
+  @apply hover:from-danger-600 hover:to-danger-700 hover:shadow-lg hover:shadow-danger-500/30;
+}
+
+html.classic .btn-warning {
+  @apply bg-gradient-to-r from-warning-500 to-warning-600 shadow-md shadow-warning-500/25;
+  @apply hover:from-warning-600 hover:to-warning-700 hover:shadow-lg hover:shadow-warning-500/30;
+  @apply dark:shadow-warning-500/20;
+}
+
+html.classic .btn-secondary {
+  @apply border border-gray-200 bg-surface text-gray-700 shadow-sm hover:border-gray-300 hover:bg-gray-50;
+  @apply dark:border-dark-600 dark:text-gray-200 dark:hover:border-dark-500 dark:hover:bg-dark-700;
+}
+
+html.classic .btn-ghost {
+  @apply text-gray-600 hover:bg-gray-100 dark:text-gray-300 dark:hover:bg-dark-800;
+}
+
+html.classic .btn-sm {
+  @apply px-3 py-1.5 text-xs;
+  border-radius: 0.5rem;
+}
+
+html.classic .btn-md { @apply py-2; }
+
+html.classic .btn-lg {
+  @apply px-6 py-3 text-base;
+  border-radius: 1rem;
+}
+
+html.classic .btn-icon { @apply w-auto p-2.5; }
+
+/* 保留窄屏 44px 触控面积、16px 输入字号以及图标输入框各自的左右留白。 */
+@media (min-width: 768px) {
+  html.classic .btn { min-height: 0; }
+}
+
+html.classic .input {
+  @apply border-gray-200 bg-surface py-2.5 text-ink transition-all duration-200;
+  @apply placeholder:text-gray-400 focus:border-primary-500 focus:ring-2 focus:ring-primary-500/30;
+  @apply disabled:bg-gray-100 dark:border-dark-600 dark:placeholder:text-dark-400 dark:disabled:bg-dark-900;
+}
+
+html.classic .select-trigger,
+html.classic .date-picker-trigger {
+  @apply border-gray-200 transition-all duration-200 hover:border-gray-300;
+  @apply focus:border-primary-500 focus:ring-2 focus:ring-primary-500/30;
+  @apply dark:border-dark-600 dark:hover:border-dark-500;
+}
+
+html.classic .select-trigger { @apply px-4 py-2.5; }
+
+html.classic .date-picker-trigger {
+  @apply text-ink-soft;
+  border-radius: 0.5rem;
+}
+
+html.classic .select-trigger.select-trigger-open,
+html.classic .date-picker-trigger.date-picker-trigger-open {
+  @apply border-primary-500 ring-2 ring-primary-500/30;
+}
+
+html.classic .select-dropdown-portal,
+html.classic .date-picker-dropdown {
+  @apply border-rule shadow-lg;
+  border-radius: 0.75rem;
+}
+
+/* 与原有窄屏日期选择器一致，为两端留边，内容超高时在浮层中滚动。 */
+@media (max-width: 639px) {
+  html.classic .date-picker-dropdown {
+    @apply fixed inset-x-3 top-[4.5rem] m-0 min-w-0 overflow-y-auto overscroll-contain;
+    max-height: calc(100dvh - 5.25rem);
+  }
+
+  html.classic .date-picker-custom { @apply flex-col items-stretch; }
+  html.classic .date-picker-separator { @apply hidden; }
+}
+
+html.classic .date-picker-input,
+html.classic .date-picker-preset {
+  border-radius: 0.375rem;
+}
+
+html.classic .select-dropdown-portal .select-option-selected,
+html.classic .date-picker-preset-active {
+  @apply bg-primary-100 text-primary-700 dark:bg-primary-900/30 dark:text-primary-300;
+}
+
+html.classic .select-dropdown-portal .select-option-focused {
+  @apply bg-gray-100 dark:bg-dark-700;
+}
+
+html.classic .input.input-error,
+html.classic .select-trigger.select-trigger-error {
+  @apply border-danger-500 focus:border-danger-500 focus:ring-danger-500/30;
+}
+
+html.classic .input-label { @apply text-sm text-ink-soft; }
+html.classic .input-error-text { @apply text-danger-500; }
+
+html.classic .table {
+  @apply border-collapse;
+}
+
+html.classic .table th {
+  @apply static whitespace-normal bg-gray-50 px-4 py-3 font-sans text-sm text-gray-600;
+  @apply dark:bg-dark-800/50 dark:text-dark-300;
+}
+
+html.classic .table td {
+  @apply border-gray-100 px-4 py-3 text-ink-soft dark:border-dark-800;
+}
+
+html.classic .table tbody tr {
+  @apply duration-150 hover:bg-gray-50 dark:hover:bg-dark-800/30;
+}
+
+/* DataTable 使用独立的固定表头和表体，不继承 .table。 */
+html.classic .table-wrapper .sticky-header-cell {
+  @apply bg-gray-50 py-3 font-sans text-xs uppercase tracking-wider text-ink-faint dark:bg-gray-800;
+}
+
+html.classic .table-wrapper .table-body > tr[data-row-id] > td {
+  @apply py-4 text-sm text-ink;
+}
+
+html.classic .table-wrapper .table-body > tr:hover,
+html.classic .table-wrapper .table-body > tr:hover .sticky-col {
+  @apply bg-gray-50 dark:bg-gray-800;
+}
+
+html.classic .table-scroll-container.card {
+  @apply border-rule bg-surface shadow-sm;
+}
+
+html.classic .table-scroll-container .table-wrapper th,
+html.classic .table-scroll-container .table-wrapper .table-body > tr[data-row-id] > td {
+  @apply py-4 text-sm text-ink-soft;
+}
+
+html.classic .table-scroll-container .table-wrapper th {
+  @apply text-gray-600 dark:text-dark-300;
+}
+
+html.classic .table-scroll-container .table-wrapper :is(th, td):not(:has(> input[type='checkbox'])) {
+  @apply px-5;
+}
+
+html.classic .table-page-layout.mobile-mode .table-scroll-container {
+  @apply border-0 bg-transparent shadow-none;
+}
+
+html.classic .dropdown {
+  @apply border-rule shadow-lg;
+}
+
+html.classic .dropdown-item {
+  @apply px-4 text-ink-soft hover:bg-gray-100 dark:hover:bg-dark-700;
+}
+
+html.classic .modal-overlay,
+html.classic .dialog-overlay {
+  @apply items-center bg-[rgb(0_0_0_/_0.5)] p-2 backdrop-blur-sm sm:p-4;
+}
+
+html.classic .modal-content,
+html.classic .dialog-container {
+  @apply max-h-[95vh] border-rule shadow-2xl sm:max-h-[90vh];
+  border-radius: 1rem;
+}
+
+html.classic .page-header,
+html.classic .title-block {
+  @apply mb-6 border-0 pb-0;
+}
+
+html.classic .page-title,
+html.classic .title-block-title {
+  @apply text-2xl font-bold text-ink dark:text-on-signal;
+}
+
+html.classic .page-description,
+html.classic .title-block .lead {
+  @apply text-sm text-ink-faint;
+}
+
+html.classic .tabs {
+  @apply gap-1 border-0 bg-gray-100 p-1 dark:bg-dark-800;
+  border-radius: 0.75rem;
+}
+
+html.classic .tab {
+  @apply min-h-0 px-4 text-sm text-gray-600 duration-200 hover:text-gray-900 dark:text-dark-400 dark:hover:text-on-signal;
+  border-radius: 0.5rem;
+}
+
+html.classic .tab-active {
+  @apply bg-surface text-gray-900 shadow-sm dark:bg-dark-700 dark:text-on-signal;
+}
+
+html.classic .tab-active::after { content: none; }
+
+html.classic .progress { @apply h-2 bg-gray-200 dark:bg-dark-700; }
+html.classic .progress-bar { @apply bg-gradient-to-r from-primary-500 to-primary-400; }
+html.classic .switch { @apply h-6 w-11 bg-gray-300 dark:bg-dark-600; }
+html.classic .switch-active { @apply bg-primary-500 dark:bg-primary-500; }
+html.classic .switch-thumb { @apply h-5 w-5 bg-on-signal shadow-sm; }
+html.classic .switch-active .switch-thumb { @apply translate-x-5; }
