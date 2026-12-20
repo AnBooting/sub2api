@@ -320,8 +320,12 @@ func (s *DashboardService) fetchDashboardStats(ctx context.Context) (*usagestats
 }
 
 func (s *DashboardService) saveDashboardStatsCache(ctx context.Context, stats *usagestats.DashboardStats) {
-	// Repairs can publish or withdraw verified days before the cache expires.
-	if s.cache == nil || stats == nil || (stats.UsageAvailability != nil && !stats.UsageAvailability.Total) {
+	if s.cache == nil || stats == nil {
+		return
+	}
+	// A repair can withdraw a previously complete report before its TTL expires.
+	if stats.UsageAvailability != nil && !stats.UsageAvailability.Total {
+		s.evictDashboardStatsCache(nil)
 		return
 	}
 

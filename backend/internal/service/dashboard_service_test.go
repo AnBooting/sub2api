@@ -315,6 +315,38 @@ func TestDashboardService_CacheHitStale_TriggersAsyncRefresh(t *testing.T) {
 	}, 1*time.Second, 10*time.Millisecond)
 }
 
+func TestDashboardService_BackgroundRefreshWithdrawsCompleteHistory(t *testing.T) {
+	payload, err := json.Marshal(dashboardStatsCacheEntry{
+		UpdatedAt: time.Now().Add(-defaultDashboardStatsFreshTTL - time.Second).Unix(),
+		Stats: &usagestats.DashboardStats{
+			TotalRequests:     9,
+			UsageAvailability: &usagestats.DashboardUsageAvailability{Total: true},
+		},
+	})
+	require.NoError(t, err)
+	cache := &dashboardCacheStub{}
+	cache.get = func(context.Context) (string, error) {
+		if atomic.LoadInt32(&cache.delCalls) > 0 {
+			return "", ErrDashboardStatsCacheMiss
+		}
+		return string(payload), nil
+	}
+	repo := &usageRepoStub{stats: &usagestats.DashboardStats{
+		UsageAvailability: &usagestats.DashboardUsageAvailability{Today: true},
+		VerifiedTotals:    &usagestats.DashboardVerifiedTotals{TotalRequests: 2},
+	}}
+	svc := NewDashboardService(repo, nil, cache, nil)
+	before, err := svc.GetDashboardStats(context.Background())
+	require.NoError(t, err)
+	require.Equal(t, int64(9), before.TotalRequests)
+	require.Eventually(t, func() bool { return atomic.LoadInt32(&svc.refreshing) == 0 }, time.Second, time.Millisecond)
+	after, err := svc.GetDashboardStats(context.Background())
+	require.NoError(t, err)
+	require.False(t, after.UsageAvailability.Total)
+	require.NotNil(t, after.VerifiedTotals)
+	require.Equal(t, int64(2), after.VerifiedTotals.TotalRequests)
+}
+
 func TestDashboardService_CacheParseError_EvictsAndRefetches(t *testing.T) {
 	cache := &dashboardCacheStub{
 		get: func(ctx context.Context) (string, error) {
