@@ -214,6 +214,32 @@ func TestDashboardService_CacheMiss_StoresCache(t *testing.T) {
 	require.WithinDuration(t, time.Now(), time.Unix(entry.UpdatedAt, 0), time.Second)
 }
 
+func TestDashboardService_RechecksPartialHistoryAfterPublicationChanges(t *testing.T) {
+	ctx := context.Background()
+	cache := &dashboardCacheStub{}
+	cache.get = func(context.Context) (string, error) {
+		if cache.lastSet == "" {
+			return "", ErrDashboardStatsCacheMiss
+		}
+		return cache.lastSet, nil
+	}
+	repo := &usageRepoStub{stats: &usagestats.DashboardStats{
+		UsageAvailability: &usagestats.DashboardUsageAvailability{Today: true},
+		VerifiedTotals:    &usagestats.DashboardVerifiedTotals{TotalRequests: 5},
+	}}
+	svc := NewDashboardService(repo, nil, cache, nil)
+	first, err := svc.GetDashboardStats(ctx)
+	require.NoError(t, err)
+	require.Equal(t, int64(5), first.VerifiedTotals.TotalRequests)
+
+	// A late arrival withdrew a closed day before the normal cache TTL expired.
+	repo.stats.VerifiedTotals = &usagestats.DashboardVerifiedTotals{TotalRequests: 2}
+	second, err := svc.GetDashboardStats(ctx)
+	require.NoError(t, err)
+	require.Equal(t, int64(2), second.VerifiedTotals.TotalRequests)
+	require.Equal(t, int32(0), cache.setCalls)
+}
+
 func TestDashboardService_CacheDisabled_SkipsCache(t *testing.T) {
 	stats := &usagestats.DashboardStats{
 		TotalUsers:     3,
