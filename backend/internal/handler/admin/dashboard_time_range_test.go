@@ -66,7 +66,9 @@ func TestDashboardExactRangeAndCalendarDayAcrossDST(t *testing.T) {
 		require.Equal(t, tc.startDate, body.Data["start_date"])
 		require.Equal(t, tc.endDate, body.Data["end_date"])
 		require.ElementsMatch(t, []string{"trend", "models"}, body.Data["unavailable_sections"])
-		require.Equal(t, 5.0, body.Data["stats"].(map[string]any)["today_actual_cost"])
+		stats, ok := body.Data["stats"].(map[string]any)
+		require.True(t, ok, "stats must be a JSON object")
+		require.Equal(t, 5.0, stats["today_actual_cost"])
 	}
 }
 
