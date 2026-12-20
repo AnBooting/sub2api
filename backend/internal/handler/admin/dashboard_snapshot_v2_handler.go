@@ -43,6 +43,8 @@ func (s dashboardSnapshotV2Stats) MarshalJSON() ([]byte, error) {
 type dashboardSnapshotV2Response struct {
 	GeneratedAt string `json:"generated_at"`
 
+	StartTime           string   `json:"start_time"`
+	EndTime             string   `json:"end_time"`
 	StartDate           string   `json:"start_date"`
 	EndDate             string   `json:"end_date"`
 	Granularity         string   `json:"granularity"`
@@ -69,6 +71,7 @@ type dashboardSnapshotV2Filters struct {
 }
 
 type dashboardSnapshotV2CacheKey struct {
+	Timezone              string `json:"timezone"`
 	StartTime             string `json:"start_time"`
 	EndTime               string `json:"end_time"`
 	Granularity           string `json:"granularity"`
@@ -91,7 +94,10 @@ type dashboardSnapshotV2CacheKey struct {
 }
 
 func (h *DashboardHandler) GetSnapshotV2(c *gin.Context) {
-	startTime, endTime := parseTimeRange(c)
+	startTime, endTime, ok := parseDashboardTimeRange(c)
+	if !ok {
+		return
+	}
 	granularity := strings.TrimSpace(c.DefaultQuery("granularity", "day"))
 	if granularity != "hour" {
 		granularity = "day"
@@ -116,8 +122,9 @@ func (h *DashboardHandler) GetSnapshotV2(c *gin.Context) {
 	}
 
 	keyRaw, _ := json.Marshal(dashboardSnapshotV2CacheKey{
-		StartTime:             startTime.UTC().Format(time.RFC3339),
-		EndTime:               endTime.UTC().Format(time.RFC3339),
+		Timezone:              startTime.Location().String(),
+		StartTime:             startTime.UTC().Format(time.RFC3339Nano),
+		EndTime:               endTime.UTC().Format(time.RFC3339Nano),
 		Granularity:           granularity,
 		UserID:                filters.UserID,
 		APIKeyID:              filters.APIKeyID,
@@ -137,6 +144,11 @@ func (h *DashboardHandler) GetSnapshotV2(c *gin.Context) {
 		UsersTrendLimit:       usersTrendLimit,
 	})
 	cacheKey := string(keyRaw)
+	// Recheck the published days on each stats refresh. Moving cutoffs are
+	// effectively unique. Keep ETags and cache calendar chart-only requests.
+	if _, exact := usagestats.ExactDashboardZone(c.Request.Context()); exact || includeStats {
+		cacheKey = ""
+	}
 
 	cached, hit, err := dashboardSnapshotV2Cache.GetOrLoad(cacheKey, func() (any, error) {
 		return h.buildSnapshotV2Response(
@@ -203,8 +215,10 @@ func (h *DashboardHandler) buildSnapshotV2InUsageSnapshot(
 ) (*dashboardSnapshotV2Response, error) {
 	resp := &dashboardSnapshotV2Response{
 		GeneratedAt: time.Now().UTC().Format(time.RFC3339),
-		StartDate:   startTime.Format("2006-01-02"),
-		EndDate:     endTime.Add(-24 * time.Hour).Format("2006-01-02"),
+		StartTime:   startTime.UTC().Format(time.RFC3339Nano),
+		EndTime:     endTime.UTC().Format(time.RFC3339Nano),
+		StartDate:   startTime.Format(time.DateOnly),
+		EndDate:     endTime.Add(-time.Nanosecond).Format(time.DateOnly),
 		Granularity: granularity,
 	}
 

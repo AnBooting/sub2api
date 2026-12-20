@@ -320,7 +320,8 @@ func (s *DashboardService) fetchDashboardStats(ctx context.Context) (*usagestats
 }
 
 func (s *DashboardService) saveDashboardStatsCache(ctx context.Context, stats *usagestats.DashboardStats) {
-	if s.cache == nil || stats == nil {
+	// A partial history can gain or lose a published day on any repair generation.
+	if s.cache == nil || stats == nil || (stats.UsageAvailability != nil && !stats.UsageAvailability.Total) {
 		return
 	}
 

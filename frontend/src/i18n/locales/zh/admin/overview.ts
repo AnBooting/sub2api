@@ -1,6 +1,15 @@
 export default {
     // Dashboard
     dashboard: {
+      intervalTotal: '区间累计',
+      intervalTokens: '区间累计 Token',
+      intervalAvgResponse: '区间平均响应',
+      intervalCoverage: '历史记录有缺口。累计和平均响应仅覆盖以下日期（含首尾两日）',
+      acceptedDay: '{date} 按现存明细核定，未推算缺失请求。今日用量单独统计。',
+      verifiedTotal: '已核实累计',
+      verifiedTokens: '已核实累计 Token',
+      verifiedAvgResponse: '已核实平均响应',
+      verifiedCoverage: '累计和平均响应仅覆盖以下完整自然日（含首尾两日）',
       partialUsage: '部分用量统计不可用：缺失区间需要核对，其他已确认完整的指标仍可查看。',
       unavailable: '不可用',
       chartsUnavailable: '所选时间范围包含不完整数据，暂不显示统计图表。请改选完整日期或完成数据核对。',
@@ -58,6 +67,7 @@ export default {
       viewModelDistribution: '模型分布',
       viewSpendingRanking: '用户消费榜',
       spendingRankingTitle: '用户消费榜',
+      rankingWholeDays: '按整日查看用量',
       spendingRankingUser: '用户',
       spendingRankingRequests: '请求',
       spendingRankingTokens: 'Token',

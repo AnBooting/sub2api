@@ -13,7 +13,12 @@
       <template v-else-if="stats">
         <div v-if="hasPartialUsage" role="status" data-testid="usage-partial-notice"
           class="border-l-2 border-l-warning-500 border-y border-r border-rule bg-warning-50 px-4 py-3 text-sm text-warning-900 dark:bg-warning-900/20 dark:text-warning-200">
-          {{ t('admin.dashboard.partialUsage') }}
+          <p v-if="!acceptedDate">{{ t('admin.dashboard.partialUsage') }}</p>
+          <p v-if="verifiedTotals">
+            {{ acceptedDate ? t('admin.dashboard.intervalCoverage') : t('admin.dashboard.verifiedCoverage') }}
+            {{ verifiedTotals.start_date }} → {{ verifiedTotals.end_date }} ({{ verifiedTotals.timezone }})
+          </p>
+          <p v-if="acceptedDate">{{ t('admin.dashboard.acceptedDay', { date: acceptedDate }) }}</p>
         </div>
 
         <!-- 读数册：核心计数 -->
@@ -41,7 +46,7 @@
             <div class="border-b border-rule p-4 sm:border-b-0">
               <p class="stat-label">{{ t('admin.dashboard.todayRequests') }}</p>
               <p class="stat-value mt-1">{{ formatNumber(usageAvailable('today') ? stats.today_requests : null) }}</p>
-              <p class="stat-trend">{{ t('common.total') }} {{ formatNumber(usageAvailable('total') ? stats.total_requests : null) }}</p>
+              <p class="stat-trend">{{ t(acceptedDate ? 'admin.dashboard.intervalTotal' : verifiedTotals ? 'admin.dashboard.verifiedTotal' : 'common.total') }} {{ formatNumber(totals?.total_requests) }}</p>
             </div>
             <div class="p-4">
               <p class="stat-label">{{ t('admin.dashboard.users') }}</p>
@@ -55,9 +60,6 @@
         <section class="panel">
           <div class="panel-header flex-wrap gap-2">
             <h2 class="text-sm font-semibold text-ink">{{ t('admin.dashboard.todayTokens') }} · {{ t('admin.dashboard.performance') }}</h2>
-            <span class="font-read text-[0.6875rem] text-ink-faint">
-              {{ startDate }} → {{ endDate }}
-            </span>
           </div>
           <div class="grid grid-cols-1 divide-rule sm:grid-cols-2 sm:divide-x lg:grid-cols-4">
             <div class="border-b border-rule p-4 lg:border-b-0">
@@ -79,19 +81,19 @@
               <p v-else class="stat-trend text-warning-700 dark:text-warning-300">{{ t('admin.dashboard.unavailable') }}</p>
             </div>
             <div class="border-b border-rule p-4 lg:border-b-0">
-              <p class="stat-label">{{ t('admin.dashboard.totalTokens') }}</p>
-              <p data-testid="total-tokens" class="stat-value mt-1">{{ formatTokens(usageAvailable('total') ? stats.total_tokens : null) }}</p>
-              <p v-if="usageAvailable('total')" class="stat-trend">
+              <p class="stat-label">{{ t(acceptedDate ? 'admin.dashboard.intervalTokens' : verifiedTotals ? 'admin.dashboard.verifiedTokens' : 'admin.dashboard.totalTokens') }}</p>
+              <p data-testid="total-tokens" class="stat-value mt-1">{{ formatTokens(totals?.total_tokens) }}</p>
+              <p v-if="totals" class="stat-trend">
                 <span class="text-success-600 dark:text-success-400" :title="t('admin.dashboard.actual')">
-                  {{ formatUsageCost(stats.total_actual_cost) }}
+                  {{ formatUsageCost(totals.total_actual_cost) }}
                 </span>
                 <span class="text-ink-faint">/</span>
                 <span class="text-warning-600 dark:text-warning-400" :title="t('admin.dashboard.accountCost')">
-                  {{ formatUsageCost(stats.total_account_cost, true) }}
+                  {{ formatUsageCost(totals.total_account_cost, true) }}
                 </span>
                 <span class="text-ink-faint">/</span>
                 <span class="text-ink-faint" :title="t('admin.dashboard.standard')">
-                  {{ formatUsageCost(stats.total_cost) }}
+                  {{ formatUsageCost(totals.total_cost) }}
                 </span>
               </p>
               <p v-else class="stat-trend text-warning-700 dark:text-warning-300">{{ t('admin.dashboard.unavailable') }}</p>
@@ -105,8 +107,8 @@
               <p class="stat-trend">{{ formatTokens(usageAvailable('performance') ? stats.tpm : null) }} TPM</p>
             </div>
             <div class="p-4">
-              <p class="stat-label">{{ t('admin.dashboard.avgResponse') }}</p>
-              <p class="stat-value mt-1">{{ formatDuration(usageAvailable('total') ? stats.average_duration_ms : null) }}</p>
+              <p class="stat-label">{{ t(acceptedDate ? 'admin.dashboard.intervalAvgResponse' : verifiedTotals ? 'admin.dashboard.verifiedAvgResponse' : 'admin.dashboard.avgResponse') }}</p>
+              <p class="stat-value mt-1">{{ formatDuration(totals?.average_duration_ms) }}</p>
               <p class="stat-trend">
                 {{ (usageAvailable('today') ? stats.active_users : null) ?? t('admin.dashboard.unavailable') }} {{ t('admin.dashboard.activeUsers') }}
               </p>
@@ -119,9 +121,14 @@
           <div class="panel-header flex-wrap gap-2">
             <h2 class="text-sm font-semibold text-ink">{{ t('admin.dashboard.timeRange') }}</h2>
             <div class="flex min-w-0 flex-wrap items-center gap-2">
+              <span v-if="chartRange.start_time && chartRange.end_time" data-testid="rolling-window"
+                class="font-read text-xs text-ink-soft">
+                {{ formatInstant(chartRange.start_time) }} → {{ formatInstant(chartRange.end_time) }}
+              </span>
               <DateRangePicker
                 v-model:start-date="startDate"
                 v-model:end-date="endDate"
+                :applied-preset="appliedPreset"
                 @change="onDateRangeChange"
               />
               <div class="flex gap-2">
@@ -146,7 +153,7 @@
             <UsageStatsIncompleteNotice v-if="modelsUnavailable && !chartsLoading" />
             <ModelDistributionChart
               v-else
-              :key="String(rankingAvailable)"
+              :key="`${rankingAvailable}-${chartRange.start_time ?? startDate}-${chartRange.end_time ?? endDate}`"
               :model-stats="modelStats"
               :enable-ranking-view="rankingAvailable"
               :ranking-items="rankingItems"
@@ -156,8 +163,7 @@
               :loading="chartsLoading"
               :ranking-loading="rankingLoading"
               :ranking-error="rankingError"
-              :start-date="startDate"
-              :end-date="endDate"
+              :filters="chartRange"
               @ranking-click="goToUserUsage"
             />
             <UsageStatsIncompleteNotice v-if="trendUnavailable && !chartsLoading" data-testid="charts-unavailable" />
@@ -215,6 +221,7 @@ import { useAppStore } from '@/stores/app'
 
 const { t } = useI18n()
 import { adminAPI } from '@/api/admin'
+import type { DashboardRange } from '@/api/admin/dashboard'
 import type {
   DashboardStats,
   TrendDataPoint,
@@ -269,7 +276,10 @@ const userTrendFailed = ref(false)
 const hasPartialUsage = computed(() => trendUnavailable.value || modelsUnavailable.value || userTrendIncomplete.value
   || Object.values(stats.value?.usage_availability ?? {}).some(available => !available))
 const usageAvailable = (section: 'total' | 'today' | 'performance') => stats.value?.usage_availability?.[section] !== false
-// The ranking endpoint does not enforce raw coverage itself.
+const verifiedTotals = computed(() => usageAvailable('total') ? undefined : stats.value?.verified_totals)
+const acceptedDate = computed(() => verifiedTotals.value?.accepted_date)
+const totals = computed(() => usageAvailable('total') ? stats.value : verifiedTotals.value)
+// Calendar rankings rely on snapshot coverage.
 const rankingAvailable = computed(() => !snapshotFailed.value && !trendUnavailable.value && !modelsUnavailable.value)
 const userTrendLoading = ref(false)
 const rankingLoading = ref(false)
@@ -294,20 +304,16 @@ const formatLocalDate = (date: Date): string => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
 }
 
-const getLast24HoursRangeDates = (): { start: string; end: string } => {
-  const end = new Date()
-  const start = new Date(end.getTime() - 24 * 60 * 60 * 1000)
-  return {
-    start: formatLocalDate(start),
-    end: formatLocalDate(end)
-  }
+const formatInstant = (instant: string) => {
+  const date = new Date(instant)
+  return `${formatLocalDate(date)} ${date.toTimeString().split(' (')[0]}`
 }
 
-// Date range
 const granularity = ref<'day' | 'hour'>('hour')
-const defaultRange = getLast24HoursRangeDates()
-const startDate = ref(defaultRange.start)
-const endDate = ref(defaultRange.end)
+const appliedPreset = ref<string | null>('last24Hours')
+const startDate = ref('')
+const endDate = ref('')
+const chartRange = ref<DashboardRange>({})
 
 // Granularity options for Select component
 const granularityOptions = computed(() => [
@@ -410,7 +416,8 @@ const userTrendChartData = computed(() => {
     userGroups.get(key)!.data.set(point.date, userTrendMetric.value === 'tokens' ? point.tokens : point.actual_cost)
   })
 
-  const sortedDates = Array.from(allDates).sort()
+  // The server orders buckets by instant. Repeated local hours do not sort lexically.
+  const sortedDates = Array.from(allDates)
   // 序列色只有 palette 一个来源；超过 6 条时按顺序循环，保证第 1 条永远是信号色
   const colors = palette.value.series
 
@@ -477,7 +484,7 @@ const formatUsageCost = (value: number | null | undefined, usd = false): string 
   return usd ? `$${formatCost(value, true)}` : formatCustomerCredit(formatCost(value))
 }
 
-const formatDuration = (ms: number | null): string => {
+const formatDuration = (ms: number | null | undefined): string => {
   if (ms == null) return t('admin.dashboard.unavailable')
   if (ms >= 1000) {
     return `${(ms / 1000).toFixed(2)}s`
@@ -502,13 +509,14 @@ const onDateRangeChange = (range: {
   endDate: string
   preset: string | null
 }) => {
+  appliedPreset.value = range.preset
   // Auto-select granularity based on date range
   const start = new Date(range.startDate)
   const end = new Date(range.endDate)
   const daysDiff = Math.ceil((end.getTime() - start.getTime()) / (1000 * 60 * 60 * 24))
 
   // If range is 1 day, use hourly granularity
-  if (daysDiff <= 1) {
+  if (range.preset === 'last24Hours' || daysDiff <= 1) {
     granularity.value = 'hour'
   } else {
     granularity.value = 'day'
@@ -519,6 +527,17 @@ const onDateRangeChange = (range: {
 
 // Load data
 const loadDashboardSnapshot = async (includeStats: boolean) => {
+  // Freeze one interval for the snapshot, subsequent metric switches and drill-downs.
+  if (appliedPreset.value === 'last24Hours' || appliedPreset.value === '7days') {
+    const hours = appliedPreset.value === '7days' ? 168 : 24
+    const end = new Date()
+    const start = new Date(end.getTime() - hours * 60 * 60 * 1000)
+    startDate.value = formatLocalDate(start)
+    endDate.value = formatLocalDate(new Date(end.getTime() - 1))
+    chartRange.value = { start_time: start.toISOString(), end_time: end.toISOString() }
+  } else {
+    chartRange.value = { start_date: startDate.value, end_date: endDate.value }
+  }
   const currentSeq = ++chartLoadSeq
   usersTrendLoadSeq++
   rankingLoadSeq++
@@ -534,8 +553,7 @@ const loadDashboardSnapshot = async (includeStats: boolean) => {
   chartsLoading.value = true
   try {
     const response = await adminAPI.dashboard.getSnapshotV2({
-      start_date: startDate.value,
-      end_date: endDate.value,
+      ...chartRange.value,
       granularity: granularity.value,
       include_stats: includeStats,
       include_trend: true,
@@ -584,8 +602,7 @@ const loadUsersTrend = async () => {
   userTrendFailed.value = false
   try {
     const response = await adminAPI.dashboard.getUserUsageTrend({
-      start_date: startDate.value,
-      end_date: endDate.value,
+      ...chartRange.value,
       granularity: granularity.value,
       limit: 12,
       metric: userTrendMetric.value
@@ -612,8 +629,7 @@ const loadUserSpendingRanking = async () => {
   rankingError.value = false
   try {
     const response = await adminAPI.dashboard.getUserSpendingRanking({
-      start_date: startDate.value,
-      end_date: endDate.value,
+      ...chartRange.value,
       limit: rankingLimit
     })
     if (currentSeq !== rankingLoadSeq) return
