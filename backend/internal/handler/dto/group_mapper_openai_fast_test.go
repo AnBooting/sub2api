@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -13,12 +14,12 @@ func TestGroupMapperExposesForceOpenAIFastOnlyToAdmins(t *testing.T) {
 		ID: 7, Name: "fast", Platform: service.PlatformOpenAI, Status: service.StatusActive, ForceOpenAIFast: true, FreeOpenAIFast: true,
 	}
 
-	userJSON, err := json.Marshal(GroupFromService(group))
+	userJSON, err := json.Marshal(GroupFromService(context.Background(), group))
 	require.NoError(t, err)
 	require.NotContains(t, string(userJSON), "force_openai_fast")
 	require.NotContains(t, string(userJSON), "free_openai_fast")
 
-	adminJSON, err := json.Marshal(GroupFromServiceAdmin(group))
+	adminJSON, err := json.Marshal(GroupFromServiceAdmin(context.Background(), group))
 	require.NoError(t, err)
 	require.Contains(t, string(adminJSON), `"force_openai_fast":true`)
 	require.Contains(t, string(adminJSON), `"free_openai_fast":true`)
@@ -29,11 +30,11 @@ func TestGroupMapperExposesForceOpenAIUltrafastOnlyToAdmins(t *testing.T) {
 		ID: 7, Name: "ultrafast", Platform: service.PlatformOpenAI, Status: service.StatusActive, ForceOpenAIUltrafast: true,
 	}
 
-	userJSON, err := json.Marshal(GroupFromService(group))
+	userJSON, err := json.Marshal(GroupFromService(context.Background(), group))
 	require.NoError(t, err)
 	require.NotContains(t, string(userJSON), "force_openai_ultrafast")
 
-	adminJSON, err := json.Marshal(GroupFromServiceAdmin(group))
+	adminJSON, err := json.Marshal(GroupFromServiceAdmin(context.Background(), group))
 	require.NoError(t, err)
 	require.Contains(t, string(adminJSON), `"force_openai_ultrafast":true`)
 	require.Contains(t, string(adminJSON), `"force_openai_fast":false`)

@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"context"
 	"encoding/json"
 	"testing"
 
@@ -21,7 +22,7 @@ func TestGroupMapperRoundTripsCodexModelsManifestConfig(t *testing.T) {
 		},
 	}
 
-	adminJSON, err := json.Marshal(GroupFromServiceAdmin(group))
+	adminJSON, err := json.Marshal(GroupFromServiceAdmin(context.Background(), group))
 	require.NoError(t, err)
 	var adminEnvelope struct {
 		CodexModelsManifestConfig *struct {
@@ -38,7 +39,7 @@ func TestGroupMapperRoundTripsCodexModelsManifestConfig(t *testing.T) {
 	require.True(t, adminEnvelope.CodexModelsManifestConfig.FallbackToScheduler)
 	require.True(t, adminEnvelope.CodexModelsManifestConfig.KeepHiddenAutoModes)
 
-	userJSON, err := json.Marshal(GroupFromService(group))
+	userJSON, err := json.Marshal(GroupFromService(context.Background(), group))
 	require.NoError(t, err)
 	require.NotContains(t, string(userJSON), "codex_models_manifest_config", "用户侧分组 DTO 不得暴露管理端 manifest 配置")
 }

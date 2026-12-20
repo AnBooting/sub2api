@@ -3,6 +3,7 @@
 package handler
 
 import (
+	"context"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -11,7 +12,7 @@ import (
 
 // TestToModelPlazaGroupDTOCarriesDeepSeekPricingState 模型广场的分组必须带出峰谷状态。
 func TestToModelPlazaGroupDTOCarriesDeepSeekPricingState(t *testing.T) {
-	out := toModelPlazaGroupDTO(&service.PlazaGroup{
+	out := toModelPlazaGroupDTO(context.Background(), &service.PlazaGroup{
 		ID:               1,
 		Name:             "cn",
 		Platform:         service.PlatformDeepseek,
@@ -23,7 +24,7 @@ func TestToModelPlazaGroupDTOCarriesDeepSeekPricingState(t *testing.T) {
 		out.DeepSeekPricingState.State)
 	require.Equal(t, service.DeepSeekPricingTimezone, out.DeepSeekPricingState.Timezone)
 
-	other := toModelPlazaGroupDTO(&service.PlazaGroup{ID: 2, Platform: service.PlatformOpenAI}, nil)
+	other := toModelPlazaGroupDTO(context.Background(), &service.PlazaGroup{ID: 2, Platform: service.PlatformOpenAI}, nil)
 	require.NotNil(t, other.DeepSeekPricingState)
 	require.Equal(t, service.DeepSeekPricingStateNone, other.DeepSeekPricingState.State)
 }

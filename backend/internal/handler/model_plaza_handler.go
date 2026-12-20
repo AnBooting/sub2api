@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"log/slog"
 	"time"
 
@@ -168,7 +169,7 @@ func (h *ModelPlazaHandler) Get(c *gin.Context) {
 	for _, m := range refs {
 		referenceModels = append(referenceModels, modelPlazaModel{Name: m.Name, Platform: m.Platform, Pricing: toUserPricing(m.Pricing)})
 	}
-	out := toLocalizedModelPlazaGroups(visible, userRates, c.GetHeader("Accept-Language"))
+	out := toLocalizedModelPlazaGroups(service.WithDeepSeekPricingSnapshot(c.Request.Context()), visible, userRates, c.GetHeader("Accept-Language"))
 	response.Success(c, modelPlazaResponse{
 		Description:     rt.Description,
 		Groups:          out,
@@ -201,10 +202,11 @@ func filterPlazaVisibleGroups(
 }
 
 // toLocalizedModelPlazaGroups 转换可见分组，并把名称与描述换成请求首选语言的版本。
-func toLocalizedModelPlazaGroups(visible []service.PlazaGroup, userRates map[int64]float64, acceptLanguage string) []modelPlazaGroup {
+// ctx 用 service.WithDeepSeekPricingSnapshot 预先抓过一份峰谷快照（整个列表共用）。
+func toLocalizedModelPlazaGroups(ctx context.Context, visible []service.PlazaGroup, userRates map[int64]float64, acceptLanguage string) []modelPlazaGroup {
 	out := make([]modelPlazaGroup, 0, len(visible))
 	for i := range visible {
-		group := toModelPlazaGroupDTO(&visible[i], userRates)
+		group := toModelPlazaGroupDTO(ctx, &visible[i], userRates)
 		if len(visible[i].Models) > 0 && len(group.Models) == 0 {
 			continue
 		}
@@ -215,7 +217,7 @@ func toLocalizedModelPlazaGroups(visible []service.PlazaGroup, userRates map[int
 }
 
 // toModelPlazaGroupDTO 将 service 层广场分组映射为白名单 DTO,并合并用户专属倍率。
-func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) modelPlazaGroup {
+func toModelPlazaGroupDTO(ctx context.Context, g *service.PlazaGroup, userRates map[int64]float64) modelPlazaGroup {
 	models := make([]modelPlazaModel, 0, len(g.Models))
 	for i := range g.Models {
 		m := &g.Models[i]
@@ -245,7 +247,7 @@ func toModelPlazaGroupDTO(g *service.PlazaGroup, userRates map[int64]float64) mo
 		PeakRateMultiplier: g.PeakRateMultiplier,
 		IsExclusive:        g.IsExclusive,
 		DeepSeekPricingState: dto.DeepSeekPricingStateDTOFromService(
-			g.DeepSeekPricingStateAt(time.Now()),
+			g.DeepSeekPricingStateAtContext(ctx, time.Now()),
 		),
 		ImageRateIndependent:      g.ImageRateIndependent,
 		ImageRateMultiplier:       g.ImageRateMultiplier,

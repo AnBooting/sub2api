@@ -1,6 +1,7 @@
 package dto
 
 import (
+	"context"
 	"testing"
 
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -18,7 +19,7 @@ func TestGroupFromServiceOmitsSchedulingStrategy(t *testing.T) {
 	}
 
 	for name, got := range map[string]any{
-		"GroupFromService":        GroupFromService(group),
+		"GroupFromService":        GroupFromService(context.Background(), group),
 		"GroupFromServiceShallow": GroupFromServiceShallow(group),
 	} {
 		fields := marshalToMap(t, got)
@@ -38,7 +39,7 @@ func TestGroupFromServiceAdminIncludesSchedulingStrategy(t *testing.T) {
 		SchedulingStrategy: string(service.SchedulingStrategyLatency),
 	}
 
-	admin := GroupFromServiceAdmin(group)
+	admin := GroupFromServiceAdmin(context.Background(), group)
 	if admin.SchedulingStrategy != string(service.SchedulingStrategyLatency) {
 		t.Fatalf("管理员 DTO 未透传分组调度策略: %+v", admin)
 	}

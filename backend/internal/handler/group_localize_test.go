@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -21,13 +22,13 @@ func TestToLocalizedModelPlazaGroups(t *testing.T) {
 		{ID: 2, Name: "无译文", Description: "原描述", Platform: "openai"},
 	}
 
-	english := toLocalizedModelPlazaGroups(visible, nil, "en")
+	english := toLocalizedModelPlazaGroups(context.Background(), visible, nil, "en")
 	require.Equal(t, "Standard", english[0].Name)
 	require.Equal(t, "Pro + Max pool", english[0].Description)
 	require.Equal(t, "无译文", english[1].Name)
 	require.Equal(t, "原描述", english[1].Description)
 
-	chinese := toLocalizedModelPlazaGroups(visible, nil, "zh")
+	chinese := toLocalizedModelPlazaGroups(context.Background(), visible, nil, "zh")
 	require.Equal(t, "标准", chinese[0].Name)
 	require.Equal(t, "号池", chinese[0].Description)
 
@@ -48,12 +49,12 @@ func TestLocalizeUserAvailableGroups(t *testing.T) {
 	}
 	allowed := map[int64]struct{}{1: {}, 2: {}}
 
-	english := filterUserVisibleGroups(refs, allowed)
+	english := filterUserVisibleGroups(context.Background(), refs, allowed)
 	localizeUserAvailableGroups(english, "en")
 	require.Equal(t, "Standard", english[0].Name)
 	require.Equal(t, "无译文", english[1].Name)
 
-	chinese := filterUserVisibleGroups(refs, allowed)
+	chinese := filterUserVisibleGroups(context.Background(), refs, allowed)
 	localizeUserAvailableGroups(chinese, "zh")
 	require.Equal(t, "标准", chinese[0].Name)
 

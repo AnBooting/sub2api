@@ -3,6 +3,7 @@
 package dto
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -22,14 +23,14 @@ func TestGroupDTODeepSeekPricingState(t *testing.T) {
 		PeakRateMultiplier: 1.5,
 	}
 
-	userDTO := GroupFromService(group)
+	userDTO := GroupFromService(context.Background(), group)
 	if userDTO == nil {
 		t.Fatal("用户分组 DTO 不应为 nil")
 	}
 	if userDTO.DeepSeekPricingState == nil {
 		t.Fatal("用户分组 DTO 必须带出 deepseek_pricing_state")
 	}
-	adminDTO := GroupFromServiceAdmin(group)
+	adminDTO := GroupFromServiceAdmin(context.Background(), group)
 	if adminDTO == nil {
 		t.Fatal("管理员分组 DTO 不应为 nil")
 	}
@@ -69,7 +70,7 @@ func TestGroupDTODeepSeekPricingState(t *testing.T) {
 func TestGroupDTODeepSeekPricingStateNone(t *testing.T) {
 	group := &service.Group{ID: 2, Name: "openai", Platform: service.PlatformOpenAI}
 
-	userDTO := GroupFromService(group)
+	userDTO := GroupFromService(context.Background(), group)
 	if userDTO.DeepSeekPricingState == nil {
 		t.Fatal("用户分组 DTO 必须带出 deepseek_pricing_state")
 	}

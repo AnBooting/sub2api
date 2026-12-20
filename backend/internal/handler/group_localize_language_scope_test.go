@@ -1,6 +1,7 @@
 package handler
 
 import (
+	"context"
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
@@ -42,7 +43,7 @@ func TestUserFacingGroupNameFollowsRequestLanguage(t *testing.T) {
 				c.Request.Header.Set("Accept-Language", tc.lang)
 			}
 
-			out := dto.GroupFromService(group).Localized(c.GetHeader("Accept-Language"))
+			out := dto.GroupFromService(context.Background(), group).Localized(c.GetHeader("Accept-Language"))
 			require.Equal(t, tc.wantName, out.Name)
 			require.Equal(t, tc.wantDescription, out.Description)
 

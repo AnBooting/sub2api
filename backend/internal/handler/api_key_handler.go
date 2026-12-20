@@ -485,7 +485,7 @@ func decodeHAEnablementJSON(c *gin.Context, req *SetAPIKeyHAGroupRequest) error 
 func (h *APIKeyHandler) writeHAEnablementResponse(c *gin.Context, result *service.APIKeyHAGroupEnablementResult) {
 	response.Success(c, gin.H{
 		"api_key":              dto.APIKeyFromService(result.APIKey).Localized(c.GetHeader("Accept-Language")),
-		"group":                dto.GroupFromService(result.Group).Localized(c.GetHeader("Accept-Language")),
+		"group":                dto.GroupFromService(c.Request.Context(), result.Group).Localized(c.GetHeader("Accept-Language")),
 		"enabled":              result.Enabled,
 		"rate_multiplier":      result.RateMultiplier,
 		"group_chain_revision": result.GroupChainRevision,
@@ -508,10 +508,12 @@ func (h *APIKeyHandler) GetAvailableGroups(c *gin.Context) {
 	}
 
 	lang := c.GetHeader("Accept-Language")
+	// 整份分组列表共用一份峰谷策略/日历快照。
+	ctx := service.WithDeepSeekPricingSnapshot(c.Request.Context())
 	out := make([]dto.UserFacingGroup, 0, len(groups))
 	for i := range groups {
 		g := &groups[i]
-		out = append(out, *dto.UserFacingGroupFromService(g).Localized(g.I18n, lang))
+		out = append(out, *dto.UserFacingGroupFromService(ctx, g).Localized(g.I18n, lang))
 	}
 	response.Success(c, out)
 }
