@@ -296,12 +296,11 @@ func queryUsageBillingLogKeys(ctx context.Context, tx *sql.Tx, keys []usageBilli
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	found := make(map[usageBillingRequestKey]bool, len(keys))
 	for rows.Next() {
 		var key usageBillingRequestKey
 		if err := rows.Scan(&key.requestID, &key.apiKeyID); err != nil {
-			return nil, err
+			return nil, errors.Join(err, rows.Close())
 		}
 		found[key] = true
 	}

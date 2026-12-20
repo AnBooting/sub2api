@@ -11,11 +11,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
-// getPerformanceStats 获取 RPM 和 TPM（近5分钟平均值，可选按用户过滤）
-func (r *usageLogRepository) getPerformanceStats(ctx context.Context, userID int64) (rpm, tpm int64, err error) {
-	return r.getPerformanceStatsAt(ctx, userID, time.Now())
-}
-
+// getPerformanceStatsAt 获取截至 now 的近 5 分钟 RPM 和 TPM，可选按用户过滤。
 func (r *usageLogRepository) getPerformanceStatsAt(ctx context.Context, userID int64, now time.Time) (rpm, tpm int64, err error) {
 	filterColumn, filterValue := "", int64(0)
 	if userID > 0 {

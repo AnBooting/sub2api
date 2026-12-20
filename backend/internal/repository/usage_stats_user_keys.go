@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"errors"
 
 	"github.com/Wei-Shaw/sub2api/internal/pkg/timezone"
 	"github.com/Wei-Shaw/sub2api/internal/service"
@@ -35,12 +36,11 @@ func (r *usageLogRepository) GetUserAPIKeyUsageStats(ctx context.Context, userID
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
 	stats := make(map[int64]*service.UserAPIKeyUsageStats, len(apiKeyIDs))
 	for rows.Next() {
 		var item service.UserAPIKeyUsageStats
 		if err := rows.Scan(&item.APIKeyID, &item.TodayActualCost, &item.TotalActualCost); err != nil {
-			return nil, err
+			return nil, errors.Join(err, rows.Close())
 		}
 		stats[item.APIKeyID] = &item
 	}

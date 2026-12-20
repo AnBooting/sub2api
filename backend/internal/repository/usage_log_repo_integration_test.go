@@ -821,8 +821,8 @@ func (s *UsageLogRepoSuite) TestDashboardStats_TodayTotalsAndPerformance() {
 	s.Require().GreaterOrEqual(stats.TodayCost, 0.0, "expected TodayCost >= 0")
 	s.Require().GreaterOrEqual(stats.TodayAccountCost, 0.0, "expected TodayAccountCost >= 0")
 
-	wantRpm, wantTpm, err := s.repo.getPerformanceStats(s.ctx, 0)
-	s.Require().NoError(err, "getPerformanceStats")
+	wantRpm, wantTpm, err := s.repo.getPerformanceStatsAt(s.ctx, 0, now)
+	s.Require().NoError(err, "getPerformanceStatsAt")
 	s.Require().Equal(wantRpm, stats.Rpm, "Rpm mismatch")
 	s.Require().Equal(wantTpm, stats.Tpm, "Tpm mismatch")
 }
