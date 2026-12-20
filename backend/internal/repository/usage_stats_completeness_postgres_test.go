@@ -299,7 +299,7 @@ func TestReview29GroupContinuousPrefixAndExplicitReconciliation(t *testing.T) {
 	require.Equal(t, float64(11), rows[0].TotalCost)
 }
 
-func TestDashboardVerifiedTotalsOnlyIncludeConsecutivePublishedDays(t *testing.T) {
+func TestReview29DashboardVerifiedTotalsOnlyIncludeConsecutivePublishedDays(t *testing.T) {
 	setGroupUsageRollupTestTimezone(t)
 	db := review29DB(t)
 	review29Exec(t, db, `UPDATE usage_stats_repair_control SET raw_safe_from='2026-08-12 06:00+08';
@@ -349,7 +349,7 @@ func TestDashboardVerifiedTotalsOnlyIncludeConsecutivePublishedDays(t *testing.T
 	require.NotContains(t, read(), "verified_totals")
 }
 
-func TestDashboardVerifiedTotalsDoNotBridgeMissingDailyReport(t *testing.T) {
+func TestReview29DashboardVerifiedTotalsDoNotBridgeMissingDailyReport(t *testing.T) {
 	setGroupUsageRollupTestTimezone(t)
 	db := review29DB(t)
 	review29Exec(t, db, `UPDATE usage_stats_repair_control SET raw_safe_from='2026-08-10 12:00+08';

@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestDashboardAcceptBoundaryDay(t *testing.T) {
+func TestReview29DashboardAcceptBoundaryDay(t *testing.T) {
 	setGroupUsageRollupTestTimezone(t)
 	db := review29DB(t)
 	ctx := context.Background()

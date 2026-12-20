@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-func TestDashboardExactWindowPostgres(t *testing.T) {
+func TestReview29DashboardExactWindowPostgres(t *testing.T) {
 	setGroupUsageRollupTestTimezone(t)
 	db := review29DB(t)
 	review29Exec(t, db, `CREATE TABLE users(id bigint PRIMARY KEY, email text, username text);
@@ -88,7 +88,7 @@ func TestDashboardExactWindowPostgres(t *testing.T) {
 	require.ErrorIs(t, repo.CheckUsageStatsAvailable(ctx, boundary.Add(-time.Millisecond), boundary.Add(time.Hour)), service.ErrUsageStatsIncomplete)
 }
 
-func TestDashboardExactWindowTwoHourRollbackPostgres(t *testing.T) {
+func TestReview29DashboardExactWindowTwoHourRollbackPostgres(t *testing.T) {
 	setGroupUsageRollupTestTimezone(t)
 	db := review29DB(t)
 	review29Exec(t, db, `CREATE TABLE users(id bigint PRIMARY KEY, email text, username text);
