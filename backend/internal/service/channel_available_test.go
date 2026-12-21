@@ -249,6 +249,13 @@ func TestSynthesizePricingFromLiteLLM_RespectsExistingChannelMode(t *testing.T) 
 	require.InDelta(t, 0.04, *got.PerRequestPrice, 1e-12)
 }
 
+func fillGlobalPricingFallback(ps *PricingService, models []SupportedModel, channelID int64, at time.Time) {
+	if ps == nil {
+		return
+	}
+	fillGlobalPricingForScope(context.Background(), ps, ps.deepSeekPeakPolicy(), models, channelID, 0, at)
+}
+
 func TestFillGlobalPricingFallback_NilPricing(t *testing.T) {
 	pricingSvc := newStubPricingServiceFromMap(map[string]*LiteLLMModelPricing{
 		"claude-opus-4-5": {Mode: "chat", InputCostPerToken: 5e-6},
@@ -340,13 +347,19 @@ func TestListAvailableDeepSeekPeakUsesSelectedGroupScope(t *testing.T) {
 	}}
 	groups := &stubGroupRepoForAvailable{activeGroups: []Group{{ID: 17, Platform: PlatformOpenAI}, {ID: 21, Platform: PlatformOpenAI}}}
 	s := newAvailableChannelService([]Channel{channel}, groups)
-	s.pricingService = newNativeBillingTest(t).pricingService
+	billing := newNativeBillingTest(t)
+	s.pricingService = billing.pricingService
 	require.NoError(t, s.pricingService.UpdateControls(ctx, PricingControls{DeepSeekPeak: &DeepSeekPeakPolicy{Mode: "selected", GroupIDs: []int64{17}}}))
-	got, err := s.ListAvailable(ctx)
+	request := captureRequestPricingSnapshot(ctx, billing)
+	require.NoError(t, s.pricingService.UpdateControls(ctx, PricingControls{DeepSeekPeak: &DeepSeekPeakPolicy{Mode: "off"}}))
+	got, err := s.ListAvailable(request)
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	require.NotNil(t, got[0].SupportedModels[0].Pricing.TimePricing)
 	require.Contains(t, got[0].GroupScopeModels, int64(17))
 	require.Nil(t, got[0].GroupScopeModels[17][0].Pricing.TimePricing)
 	require.NotContains(t, got[0].GroupScopeModels, int64(21))
+	fresh, err := s.ListAvailable(captureRequestPricingSnapshot(ctx, billing))
+	require.NoError(t, err)
+	require.Empty(t, fresh[0].GroupScopeModels)
 }

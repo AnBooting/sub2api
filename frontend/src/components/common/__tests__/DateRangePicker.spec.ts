@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { mount } from '@vue/test-utils'
 import { ref } from 'vue'
 
@@ -34,6 +34,27 @@ const formatLocalDate = (date: Date): string => {
 }
 
 describe('DateRangePicker', () => {
+  afterEach(() => vi.useRealTimers())
+
+  it.each([
+    { appliedPreset: null, startDate: '2026-12-13' },
+    { appliedPreset: undefined, startDate: '2026-12-14' }
+  ])('previews and applies seven days with appliedPreset=$appliedPreset', async ({ appliedPreset, startDate }) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 11, 20, 12))
+    const endDate = '2026-12-20'
+    const wrapper = mount(DateRangePicker, {
+      props: { startDate: endDate, endDate, appliedPreset },
+      global: { stubs: { Icon: true } }
+    })
+    await wrapper.get('.date-picker-trigger').trigger('click')
+    await wrapper.findAll('.date-picker-preset').find(button => button.text() === 'Last 7 Days')!.trigger('click')
+    expect(wrapper.get<HTMLInputElement>('input[type=date]').element.value).toBe(startDate)
+    await wrapper.get('.date-picker-apply').trigger('click')
+    expect(wrapper.emitted('change')?.[0]).toEqual([{ startDate, endDate, preset: '7days' }])
+    wrapper.unmount()
+  })
+
   it('uses last 24 hours as the default recognized preset', () => {
     const now = new Date()
     const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000)

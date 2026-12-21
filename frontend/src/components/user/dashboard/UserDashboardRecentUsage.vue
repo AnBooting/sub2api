@@ -27,8 +27,8 @@
           <td class="hidden text-ink-soft sm:table-cell">{{ formatDateTime(log.created_at) }}</td>
           <td class="text-right">{{ (log.input_tokens + log.output_tokens + log.cache_creation_tokens + log.cache_read_tokens).toLocaleString() }}</td>
           <td class="text-right">
-            <span class="text-success-700 dark:text-success-400" :title="t('dashboard.actual')">{{ formatCustomerCredit(formatCost(log.actual_cost)) }}</span>
-            <span class="block text-ink-soft sm:inline" :title="t('dashboard.standard')"><span class="hidden sm:inline"> / </span>{{ formatCustomerCredit(formatCost(log.total_cost)) }}</span>
+            <span class="text-success-700 dark:text-success-400" :title="t('dashboard.actual')">{{ formatStoredCustomerCredit(log.actual_cost, 4) }}</span>
+            <span class="block text-ink-soft sm:inline" :title="t('dashboard.standard')"><span class="hidden sm:inline"> / </span>{{ formatStoredCustomerCredit(log.total_cost, 4) }}</span>
           </td>
         </tr>
       </tbody>
@@ -37,7 +37,7 @@
 </template>
 
 <script setup lang="ts">
-import { formatCustomerCredit } from '@/utils/billingCredits'
+import { formatStoredCustomerCredit } from '@/utils/billingCredits'
 import { useI18n } from 'vue-i18n'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import EmptyState from '@/components/common/EmptyState.vue'
@@ -51,5 +51,4 @@ defineProps<{
   loading: boolean
 }>()
 const { t } = useI18n()
-const formatCost = (c: number) => c.toFixed(4)
 </script>

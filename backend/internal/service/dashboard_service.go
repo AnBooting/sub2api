@@ -323,6 +323,11 @@ func (s *DashboardService) saveDashboardStatsCache(ctx context.Context, stats *u
 	if s.cache == nil || stats == nil {
 		return
 	}
+	// A repair can withdraw a previously complete report before its TTL expires.
+	if stats.UsageAvailability != nil && !stats.UsageAvailability.Total {
+		s.evictDashboardStatsCache(nil)
+		return
+	}
 
 	entry := dashboardStatsCacheEntry{
 		Stats:     stats,

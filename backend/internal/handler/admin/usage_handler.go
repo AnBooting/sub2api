@@ -161,8 +161,15 @@ func (h *UsageHandler) List(c *gin.Context) {
 
 	// Parse date range
 	var startTime, endTime *time.Time
-	userTZ := c.Query("timezone") // Get user's timezone from request
-	if startDateStr := c.Query("start_date"); startDateStr != "" {
+	userTZ := c.Query("timezone")
+	query := c.Request.URL.Query()
+	if query.Has("start_time") || query.Has("end_time") {
+		start, end, ok := parseDashboardTimeRange(c)
+		if !ok {
+			return
+		}
+		startTime, endTime = &start, &end
+	} else if startDateStr := c.Query("start_date"); startDateStr != "" {
 		t, err := timezone.ParseInUserLocation("2006-01-02", startDateStr, userTZ)
 		if err != nil {
 			response.BadRequest(c, "Invalid start_date format, use YYYY-MM-DD")
@@ -314,7 +321,15 @@ func (h *UsageHandler) Stats(c *gin.Context) {
 	startDateStr := c.Query("start_date")
 	endDateStr := c.Query("end_date")
 
-	if startDateStr != "" && endDateStr != "" {
+	query := c.Request.URL.Query()
+	exact := query.Has("start_time") || query.Has("end_time")
+	if exact {
+		var ok bool
+		startTime, endTime, ok = parseDashboardTimeRange(c)
+		if !ok {
+			return
+		}
+	} else if startDateStr != "" && endDateStr != "" {
 		var err error
 		startTime, err = timezone.ParseInUserLocation("2006-01-02", startDateStr, userTZ)
 		if err != nil {
@@ -359,28 +374,28 @@ func (h *UsageHandler) Stats(c *gin.Context) {
 		UpstreamModelMismatch: upstreamModelMismatch,
 		StartTime:             &startTime,
 		EndTime:               &endTime,
+		RequireComplete:       true,
 	}
 
 	var stats *usagestats.UsageStats
-	// nocache: 绕过缓存直接回源,刷新者本人拿最新;不回写缓存(管理台"我刷新我自己拿最新"语义,非全局失效)。
-	if parseBoolQueryWithDefault(c.Query("nocache"), false) {
-		s, err := h.usageService.GetStatsWithFilters(c.Request.Context(), filters)
-		if err != nil {
-			response.ErrorFrom(c, err)
-			return
-		}
-		stats = s
-		c.Header("X-Usage-Stats-Cache", "bypass")
+	var cacheStatus string
+	// Exact cutoffs and explicit refreshes bypass both cache reads and writes.
+	if exact || parseBoolQueryWithDefault(c.Query("nocache"), false) {
+		stats, err = h.usageService.GetStatsWithFilters(c.Request.Context(), filters)
+		cacheStatus = "bypass"
 	} else {
-		s, hit, err := h.getStatsCached(c.Request.Context(), filters)
-		if err != nil {
-			response.ErrorFrom(c, err)
+		var hit bool
+		stats, hit, err = h.getStatsCached(c.Request.Context(), filters)
+		cacheStatus = cacheStatusValue(hit)
+	}
+	if err != nil {
+		if respondUsageStatsIncomplete(c, err) {
 			return
 		}
-		stats = s
-		c.Header("X-Usage-Stats-Cache", cacheStatusValue(hit))
+		response.ErrorFrom(c, err)
+		return
 	}
-
+	c.Header("X-Usage-Stats-Cache", cacheStatus)
 	response.Success(c, stats)
 }
 

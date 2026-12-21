@@ -122,7 +122,7 @@ func runWSGroupCase(t *testing.T, spec wsGroupCase) wsGroupResult {
 		&groupScopedSchedulerCache{fakeSchedulerCache: &fakeSchedulerCache{accounts: accounts}}, nil, nil, nil, cfg,
 	)
 	usageRepo := &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 4)}
-	ledger := &lockedHTTPLedger{balance: 100, seen: map[string]bool{}}
+	ledger := newLockedHTTPLedger(usageRepo)
 	platforms := map[int64]string{}
 	for id, group := range groupsByID {
 		platforms[id] = group.Platform

@@ -546,10 +546,10 @@ func (s *PricingService) nativePricingAt(model string, at time.Time) (*ModelPric
 }
 
 func (s *PricingService) nativePricingForChannelAt(model string, at time.Time, channelID int64, customTime bool) (*ModelPricing, error) {
-	return s.nativePricingForPeakAt(model, at, s.deepSeekPeakPolicy().applies(channelID, 0, customTime))
+	return s.nativePricingForPeakAt(context.Background(), model, at, s.deepSeekPeakPolicy().applies(channelID, 0, customTime))
 }
 
-func (s *PricingService) nativePricingForPeakAt(model string, at time.Time, usePeak bool) (*ModelPricing, error) {
+func (s *PricingService) nativePricingForPeakAt(ctx context.Context, model string, at time.Time, usePeak bool) (*ModelPricing, error) {
 	card, _ := s.nativeCardForModel(model)
 	if !validNativeCard(card) {
 		return nil, fmt.Errorf("%w: no valid original CNY price for %s", ErrModelPricingUnavailable, model)
@@ -561,7 +561,7 @@ func (s *PricingService) nativePricingForPeakAt(model string, at time.Time, useP
 	clone.deepSeek = isDeepSeekModel(s.canonicalPricingModel(model)) || strings.EqualFold(card.Provider, "deepseek")
 	if clone.deepSeek {
 		clone.peakDisabled = !usePeak
-		clone.holidayCalendar = s.deepseekCalendarAt(at)
+		clone.holidayCalendar = requestDeepseekCalendar(ctx, s, at)
 	}
 	card = &clone
 	rates := card.ratesAt(0, at)

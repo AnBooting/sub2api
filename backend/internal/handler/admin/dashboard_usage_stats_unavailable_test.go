@@ -17,11 +17,13 @@ import (
 )
 
 // usageStatsIncompleteRepo 让**所有**图表/汇总查询返回 ErrUsageStatsIncomplete。
-//
-// 线上只有"不走预聚合"的请求才会命中该 sentinel（shouldUsePreaggregatedTrend 要求
-// 全部过滤为空），因此这条缺陷无法靠线上参数组合稳定复现，必须用 stub 锁死。
+// 先让区间检查通过，以便验证各读取操作自身返回该错误时的 HTTP 契约。
 type usageStatsIncompleteRepo struct {
 	service.UsageLogRepository
+}
+
+func (*usageStatsIncompleteRepo) CheckUsageStatsAvailable(context.Context, time.Time, time.Time) error {
+	return nil
 }
 
 var errUsageStatsIncompleteStub = service.ErrUsageStatsIncomplete
@@ -134,14 +136,7 @@ func TestUsageStatsIncompleteContractIsSingleSource(t *testing.T) {
 // 所有管理端图表/汇总入口必须同一口径：不许 500 "Failed to ..."，
 // 也不许把该 sentinel 静默吞成空数据。
 //
-// **范围说明（刻意排除 4 个入口）**：GetUserSpendingRanking、GetBatchUsersUsage、
-// GetBatchAPIKeysUsage、GetUserBreakdown 不纳入本契约测试，原因是它们的仓储函数
-// （GetUserSpendingRanking / GetBatchUserUsageStats / GetBatchAPIKeyUsageStats /
-// GetUserBreakdownStats）结构上不经过 usage_stats_completeness 守卫，err 永远不可能
-// 是 service.ErrUsageStatsIncomplete；对应的 handler 映射也已刻意不接
-// respondUsageStatsIncomplete（否则是误导性的死代码）。
-// 若未来在 repo 层为它们补上 completeness 守卫，请把 handler 映射与这 4 条测试
-// 用例一并恢复。
+// 此处测试旧日期参数。批量用量接口不接收区间。
 func TestAllAdminUsageStatsEndpointsShareContract(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	t.Cleanup(resetDashboardReadCachesForTest)
@@ -158,6 +153,8 @@ func TestAllAdminUsageStatsEndpointsShareContract(t *testing.T) {
 	router.GET("/dashboard/groups", dh.GetGroupStats)
 	router.GET("/dashboard/api-keys-trend", dh.GetAPIKeyUsageTrend)
 	router.GET("/dashboard/users-trend", dh.GetUserUsageTrend)
+	router.GET("/dashboard/users-ranking", dh.GetUserSpendingRanking)
+	router.GET("/dashboard/user-breakdown", dh.GetUserBreakdown)
 	router.GET("/groups/usage-summary", gh.GetUsageSummary)
 
 	cases := []struct{ method, path, body string }{
@@ -169,6 +166,8 @@ func TestAllAdminUsageStatsEndpointsShareContract(t *testing.T) {
 		{http.MethodGet, "/dashboard/groups", ""},
 		{http.MethodGet, "/dashboard/api-keys-trend", ""},
 		{http.MethodGet, "/dashboard/users-trend", ""},
+		{http.MethodGet, "/dashboard/users-ranking", ""},
+		{http.MethodGet, "/dashboard/user-breakdown", ""},
 		{http.MethodGet, "/groups/usage-summary", ""},
 	}
 	for _, tc := range cases {
@@ -256,6 +255,10 @@ func TestAdminUsageStatsRealFailureStays500(t *testing.T) {
 
 type usageStatsBrokenRepo struct {
 	service.UsageLogRepository
+}
+
+func (*usageStatsBrokenRepo) CheckUsageStatsAvailable(context.Context, time.Time, time.Time) error {
+	return nil
 }
 
 func (r *usageStatsBrokenRepo) GetUsageTrendWithUsageFilters(

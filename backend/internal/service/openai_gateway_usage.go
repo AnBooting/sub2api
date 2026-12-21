@@ -766,14 +766,11 @@ func (s *OpenAIGatewayService) RecordUsage(ctx context.Context, input *OpenAIRec
 		SimpleModeKeyRateLimitOnly: simpleModeKeyRateLimitOnly,
 	}, s.billingDeps(), s.usageBillingRepo)
 
-	if billingErr != nil {
-		usageLog.ActualCost = 0
+	// 只有未接入统一计费仓储的旧路径需要独立写明细。结算失败不能用零价行占用重试键。
+	if billingErr == nil && s.usageBillingRepo == nil {
 		writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.openai_gateway")
-		return billingErr
 	}
-	writeUsageLogBestEffort(ctx, s.usageLogRepo, usageLog, "service.openai_gateway")
-
-	return nil
+	return billingErr
 }
 
 // calculateLockedRequestUsageCost 是请求锁价消费者的用量计价分派：token 维度走

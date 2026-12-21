@@ -105,8 +105,8 @@ func newGeminiLockedFixture(t *testing.T, withPrices bool, nilDimension string) 
 	billing := service.NewBillingService(cfg, nil)
 	channels := service.NewChannelService(&openAIWSUsageHandlerChannelRepoStub{groupPlatforms: map[int64]string{groupID: service.PlatformGemini}}, nil, nil, nil, nil)
 	upstream := &geminiLockedUpstream{failFirstIDs: map[int64]bool{}}
-	ledger := &lockedHTTPLedger{balance: 100, seen: map[string]bool{}}
 	logs := &lockedHTTPLogs{}
+	ledger := newLockedHTTPLedger(logs)
 	gatewayService := service.NewGatewayService(
 		nil, groupRepo, logs, ledger, nil, nil, nil, nil, cfg,
 		service.NewSchedulerSnapshotService(cache, nil, nil, nil, cfg),

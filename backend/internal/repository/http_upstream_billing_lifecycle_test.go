@@ -135,10 +135,12 @@ func TestHTTPUpstreamForwardDrainsUsageAfterClientDisconnect(t *testing.T) {
 		t.Fatal("forward did not finish draining usage")
 	}
 	require.Len(t, billingRepo.commands, 1)
-	require.Len(t, usageRepo.logs, 1)
-	require.Equal(t, 17, usageRepo.logs[0].InputTokens)
-	require.Equal(t, 8, usageRepo.logs[0].OutputTokens)
-	require.Greater(t, usageRepo.logs[0].ActualCost, 0.0)
+	require.Empty(t, usageRepo.logs, "there must be no second, out-of-transaction insert")
+	log := billingRepo.commands[0].UsageLog
+	require.NotNil(t, log)
+	require.Equal(t, 17, log.InputTokens)
+	require.Equal(t, 8, log.OutputTokens)
+	require.Greater(t, log.ActualCost, 0.0)
 	s, ok := upstream.(*httpUpstreamService)
 	require.True(t, ok)
 	requireNoUpstreamInFlight(t, s)

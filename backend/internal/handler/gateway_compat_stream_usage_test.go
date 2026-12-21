@@ -37,12 +37,16 @@ func (u *compatStreamUsageUpstream) Do(*http.Request, string, int64, int) (*http
 type compatStreamUsageBillingRepo struct {
 	service.UsageBillingRepository
 	mu       sync.Mutex
+	logs     service.UsageLogRepository
 	commands []*service.UsageBillingCommand
 }
 
 func (r *compatStreamUsageBillingRepo) Apply(ctx context.Context, cmd *service.UsageBillingCommand) (*service.UsageBillingApplyResult, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
+	if err := createHandlerBillingLog(ctx, r.logs, cmd); err != nil {
+		return nil, err
+	}
 	r.commands = append(r.commands, cmd)
 	return &service.UsageBillingApplyResult{Applied: true}, nil
 }
@@ -83,10 +87,11 @@ func runCompatStreamUsageHandler(t *testing.T, endpoint, upstreamStream string, 
 		AccountGroups: []service.AccountGroup{{AccountID: 9301, GroupID: groupID}},
 	}
 	snapshot := service.NewSchedulerSnapshotService(&fakeSchedulerCache{accounts: []*service.Account{account}}, nil, nil, nil, nil)
+	usageRepo := &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 2)}
 	run := compatStreamUsageRun{
 		rec:         httptest.NewRecorder(),
-		usageRepo:   &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 2)},
-		billingRepo: &compatStreamUsageBillingRepo{},
+		usageRepo:   usageRepo,
+		billingRepo: &compatStreamUsageBillingRepo{logs: usageRepo},
 	}
 	billingCache := service.NewBillingCacheService(newHandlerInflightCache(100), nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(billingCache.Stop)

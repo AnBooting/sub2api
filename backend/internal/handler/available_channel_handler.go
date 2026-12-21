@@ -4,7 +4,6 @@ import (
 	"context"
 	"reflect"
 	"sort"
-	"time"
 
 	"github.com/Wei-Shaw/sub2api/internal/handler/dto"
 	"github.com/Wei-Shaw/sub2api/internal/pkg/response"
@@ -161,15 +160,14 @@ func (h *AvailableChannelHandler) List(c *gin.Context) {
 		allowedGroupIDs[userGroups[i].ID] = struct{}{}
 	}
 
-	channels, err := h.channelService.ListAvailable(c.Request.Context())
+	ctx := service.WithDeepSeekPricingSnapshot(c.Request.Context())
+	channels, err := h.channelService.ListAvailable(ctx)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
 	}
 
 	acceptLanguage := c.GetHeader("Accept-Language")
-	// 整份渠道列表共用一份峰谷策略/日历快照，避免每个分组各取一次锁。
-	ctx := service.WithDeepSeekPricingSnapshot(c.Request.Context())
 	out := make([]userAvailableChannel, 0, len(channels))
 	for _, ch := range channels {
 		if ch.Status != service.StatusActive {
@@ -293,7 +291,7 @@ func filterUserVisibleGroups(
 	allowed map[int64]struct{},
 ) []userAvailableGroup {
 	visible := make([]userAvailableGroup, 0, len(groups))
-	now := time.Now()
+	now := service.DeepSeekDisplayAt(ctx)
 	for _, g := range groups {
 		if _, ok := allowed[g.ID]; !ok {
 			continue

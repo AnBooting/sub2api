@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -82,7 +83,8 @@ func (s *ChannelService) ListAvailable(ctx context.Context) ([]AvailableChannel,
 	}
 
 	out := make([]AvailableChannel, 0, len(channels))
-	at := time.Now()
+	at := DeepSeekDisplayAt(ctx)
+	policy := requestDeepSeekPeakPolicy(ctx, s.pricingService)
 	for i := range channels {
 		ch := &channels[i]
 		groups := make([]AvailableGroupRef, 0, len(ch.GroupIDs))
@@ -95,26 +97,7 @@ func (s *ChannelService) ListAvailable(ctx context.Context) ([]AvailableChannel,
 
 		ch.normalizeBillingModelSource()
 
-		supported := ch.SupportedModels()
-		var groupScopeModels map[int64][]SupportedModel
-		if ps := s.pricingService; ps != nil {
-			policy := ps.deepSeekPeakPolicy()
-			if policy.Mode == "selected" && !policy.applies(ch.ID, 0, true) {
-				var scoped []SupportedModel
-				for _, g := range groups {
-					if policy.applies(0, g.ID, true) {
-						if groupScopeModels == nil {
-							groupScopeModels = make(map[int64][]SupportedModel)
-							// All selected groups have the same channel price card.
-							scoped = ch.SupportedModels()
-							fillGlobalPricingForScope(ps, policy, scoped, ch.ID, g.ID, at)
-						}
-						groupScopeModels[g.ID] = scoped
-					}
-				}
-			}
-			fillGlobalPricingForScope(ps, policy, supported, ch.ID, 0, at)
-		}
+		supported, groupScopeModels := channelDisplayModels(ctx, s.pricingService, policy, ch, groupByID, at)
 
 		out = append(out, AvailableChannel{
 			ID:                 ch.ID,
@@ -135,15 +118,32 @@ func (s *ChannelService) ListAvailable(ctx context.Context) ([]AvailableChannel,
 	return out, nil
 }
 
-// 可用渠道和模型广场共享同一展示口径。保留对外模型名，按目录终点判定币种、档位和峰谷。
-func fillGlobalPricingFallback(ps *PricingService, models []SupportedModel, channelID int64, at time.Time) {
+// 可用渠道和模型广场按同一请求快照报价。仅选中部分分组时，同一渠道最多需要两份报价。
+func channelDisplayModels[T any](ctx context.Context, ps *PricingService, policy DeepSeekPeakPolicy, ch *Channel, activeGroups map[int64]T, at time.Time) ([]SupportedModel, map[int64][]SupportedModel) {
+	supported := ch.SupportedModels()
 	if ps == nil {
-		return
+		return supported, nil
 	}
-	fillGlobalPricingForScope(ps, ps.deepSeekPeakPolicy(), models, channelID, 0, at)
+	var groupScopeModels map[int64][]SupportedModel
+	if policy.Mode == "selected" && !policy.applies(ch.ID, 0, true) {
+		var scoped []SupportedModel
+		for _, gid := range ch.GroupIDs {
+			if _, active := activeGroups[gid]; !active || !policy.applies(0, gid, true) {
+				continue
+			}
+			if groupScopeModels == nil {
+				groupScopeModels = make(map[int64][]SupportedModel)
+				scoped = slices.Clone(supported)
+				fillGlobalPricingForScope(ctx, ps, policy, scoped, ch.ID, gid, at)
+			}
+			groupScopeModels[gid] = scoped
+		}
+	}
+	fillGlobalPricingForScope(ctx, ps, policy, supported, ch.ID, 0, at)
+	return supported, groupScopeModels
 }
 
-func fillGlobalPricingForScope(ps *PricingService, policy DeepSeekPeakPolicy, models []SupportedModel, channelID, groupID int64, at time.Time) {
+func fillGlobalPricingForScope(ctx context.Context, ps *PricingService, policy DeepSeekPeakPolicy, models []SupportedModel, channelID, groupID int64, at time.Time) {
 	for i := range models {
 		m := &models[i]
 		model := ps.canonicalPricingModel(m.Name)
@@ -152,7 +152,7 @@ func fillGlobalPricingForScope(ps *PricingService, policy DeepSeekPeakPolicy, mo
 		deepSeek := isDeepSeekModel(model)
 		usePeak := deepSeek && policy.applies(channelID, groupID, manual || customTime)
 		if !manual && ps.RequiresNativeCNY(model) {
-			price, err := ps.nativePricingForPeakAt(model, at, policy.applies(channelID, groupID, customTime))
+			price, err := ps.nativePricingForPeakAt(ctx, model, at, policy.applies(channelID, groupID, customTime))
 			if err != nil || price == nil || price.NativeCard == nil {
 				m.Pricing = nil
 				continue
@@ -196,7 +196,7 @@ func fillGlobalPricingForScope(ps *PricingService, policy DeepSeekPeakPolicy, mo
 				m.Pricing = displayPricingCopy(m.Pricing)
 			}
 			m.Pricing.TimePricing = nil
-			scaleDisplayPrices(m.Pricing, deepseekPeakMultiplierWithCalendar(at, ps.deepseekCalendarAt(at)), overrides)
+			scaleDisplayPrices(m.Pricing, deepseekPeakMultiplierWithCalendar(at, requestDeepseekCalendar(ctx, ps, at)), overrides)
 		}
 	}
 }
@@ -228,10 +228,11 @@ func scaleDisplayPrices(p *ChannelModelPricing, multiplier float64, overrides to
 	if !overrides.cacheRead {
 		scale(&p.CacheReadPrice)
 	}
-	scale(&p.CacheWritePrice, &p.CacheWrite1hPrice, &p.CacheWrite12hPrice, &p.ImageInputPrice, &p.ImageOutputPrice)
+	// 与 scaleDeepSeekTokenPricing 一致，显式 12h 写入单价不乘峰谷倍率。
+	scale(&p.CacheWritePrice, &p.CacheWrite1hPrice, &p.ImageInputPrice, &p.ImageOutputPrice)
 	for i := range p.Intervals {
 		tier := &p.Intervals[i]
-		scale(&tier.InputPrice, &tier.OutputPrice, &tier.CacheWritePrice, &tier.CacheWrite1hPrice, &tier.CacheWrite12hPrice, &tier.CacheReadPrice)
+		scale(&tier.InputPrice, &tier.OutputPrice, &tier.CacheWritePrice, &tier.CacheWrite1hPrice, &tier.CacheReadPrice)
 	}
 }
 

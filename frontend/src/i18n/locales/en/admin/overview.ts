@@ -1,6 +1,11 @@
 export default {
     // Dashboard
     dashboard: {
+      verifiedCoverage: 'Verified usage for complete calendar days (inclusive)',
+      intervalCoverage: 'Historical records have gaps. Totals and average response cover only these dates, inclusive',
+      acceptedDay: 'Figures for {date} use the remaining records. Missing requests were not estimated. Today’s usage is shown separately.',
+      intervalAvgResponse: 'Period average response',
+      verifiedAvgResponse: 'Request-weighted average response time',
       partialUsage: 'Some usage statistics are unavailable while incomplete history is reconciled. Other verified metrics remain available.',
       unavailable: 'Unavailable',
       chartsUnavailable: 'This range contains incomplete data. Charts are unavailable; select a complete range or reconcile the missing history.',
@@ -54,7 +59,7 @@ export default {
       accountCost: 'Cost',
       noDataAvailable: 'No data available',
       recentUsage: 'Recent Usage',
-      actualSpending: 'Actual spending ($)',
+      actualSpending: 'Actual spending (Credit)',
       viewModelDistribution: 'Model Distribution',
       viewSpendingRanking: 'User Spending Ranking',
       spendingRankingTitle: 'User Spending Ranking',

@@ -130,7 +130,7 @@ func TestGatewayCompatibilityHandlersReasoningEffortPolicy(t *testing.T) {
 						snapshot := service.NewSchedulerSnapshotService(cache, nil, nil, nil, nil)
 						upstream := &compatEffortPolicyUpstream{}
 						usageRepo := &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 1)}
-						billingRepo := &compatStreamUsageBillingRepo{}
+						billingRepo := &compatStreamUsageBillingRepo{logs: usageRepo}
 						billingCache := service.NewBillingCacheService(newHandlerInflightCache(100), nil, nil, nil, nil, nil, cfg, nil)
 						t.Cleanup(billingCache.Stop)
 						gateway := service.NewGatewayService(

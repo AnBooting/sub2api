@@ -77,3 +77,21 @@ func localGroupUsageDateOrdinal(at time.Time) int {
 func groupUsageDateOrdinal(year int, month time.Month, day int) int {
 	return year*10000 + int(month)*100 + day
 }
+
+// GroupUsageSections uses null for unverified amounts, including on groups with no rows.
+type GroupUsageSections struct {
+	GroupID       int64    `json:"group_id"`
+	TodayCost     *float64 `json:"today_cost"`
+	YesterdayCost *float64 `json:"yesterday_cost"`
+	TotalCost     *float64 `json:"total_cost"`
+}
+
+func (s *DashboardService) GetGroupUsageSections(ctx context.Context, todayStart time.Time) ([]GroupUsageSections, error) {
+	repo, ok := s.usageRepo.(interface {
+		GetGroupUsageSections(context.Context, time.Time) ([]GroupUsageSections, error)
+	})
+	if !ok {
+		return nil, ErrUsageStatsIncomplete
+	}
+	return repo.GetGroupUsageSections(ctx, todayStart)
+}

@@ -57,7 +57,7 @@ func newLockedMediaFixture(t *testing.T, group *Group, model string) *lockedMedi
 	cfg := &config.Config{}
 	cfg.Default.RateMultiplier = 1
 	usageRepo := &openAIRecordUsageLogRepoStub{inserted: true}
-	billingRepo := &openAIRecordUsageBillingRepoStub{result: &UsageBillingApplyResult{Applied: true}}
+	billingRepo := &openAIRecordUsageBillingRepoStub{logs: usageRepo, result: &UsageBillingApplyResult{Applied: true}}
 	userRepo := &openAIRecordUsageUserRepoStub{}
 	subRepo := &openAIRecordUsageSubRepoStub{}
 	cache := NewBillingCacheService(nil, userRepo, subRepo, nil, nil, nil, cfg, nil)

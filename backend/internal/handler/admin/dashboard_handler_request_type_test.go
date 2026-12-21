@@ -30,6 +30,10 @@ type dashboardUsageRepoCapture struct {
 	rankingTotal          float64
 }
 
+func (*dashboardUsageRepoCapture) CheckUsageStatsAvailable(context.Context, time.Time, time.Time) error {
+	return nil
+}
+
 func (s *dashboardUsageRepoCapture) GetUsageTrendWithUsageFilters(
 	ctx context.Context,
 	startTime, endTime time.Time,

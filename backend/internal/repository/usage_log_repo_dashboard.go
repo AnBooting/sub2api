@@ -11,11 +11,7 @@ import (
 	"github.com/Wei-Shaw/sub2api/internal/service"
 )
 
-// getPerformanceStats 获取 RPM 和 TPM（近5分钟平均值，可选按用户过滤）
-func (r *usageLogRepository) getPerformanceStats(ctx context.Context, userID int64) (rpm, tpm int64, err error) {
-	return r.getPerformanceStatsAt(ctx, userID, time.Now())
-}
-
+// getPerformanceStatsAt 获取截至 now 的近 5 分钟 RPM 和 TPM，可选按用户过滤。
 func (r *usageLogRepository) getPerformanceStatsAt(ctx context.Context, userID int64, now time.Time) (rpm, tpm int64, err error) {
 	filterColumn, filterValue := "", int64(0)
 	if userID > 0 {
@@ -153,7 +149,7 @@ type DashboardStats = usagestats.DashboardStats
 func (r *usageLogRepository) GetDashboardStats(ctx context.Context) (*DashboardStats, error) {
 	stats := &DashboardStats{}
 	now := timezone.Now()
-	todayStart := timezone.Today()
+	todayStart := timezone.StartOfDay(now)
 
 	if err := r.fillDashboardEntityStats(ctx, stats, todayStart, now); err != nil {
 		return nil, err
@@ -174,7 +170,7 @@ func (r *usageLogRepository) GetDashboardStatsWithRange(ctx context.Context, sta
 
 	stats := &DashboardStats{}
 	now := timezone.Now()
-	todayStart := timezone.Today()
+	todayStart := timezone.StartOfDay(now)
 
 	if err := r.fillDashboardEntityStats(ctx, stats, todayStart, now); err != nil {
 		return nil, err
@@ -347,7 +343,12 @@ func (r *usageLogRepository) fillDashboardUsageStatsAvailable(ctx context.Contex
 		if stats.TotalRequests > 0 {
 			stats.AverageDurationMs = float64(totalDurationMs) / float64(stats.TotalRequests)
 		}
-
+	} else {
+		totals, err := r.verifiedDashboardTotals(ctx, todayUTC)
+		if err != nil {
+			return err
+		}
+		stats.VerifiedTotals = totals
 	}
 
 	if stats.UsageAvailability.Today {
@@ -404,6 +405,45 @@ func (r *usageLogRepository) fillDashboardUsageStatsAvailable(ctx context.Contex
 	}
 
 	return nil
+}
+
+// Incomplete history leaves the all-time fields unavailable. Show the latest
+// consecutive run of verified daily reports separately. A missing report breaks
+// the run, even on a day with no traffic. Never infer a zero from a missing row.
+func (r *usageLogRepository) verifiedDashboardTotals(ctx context.Context, today time.Time) (*usagestats.DashboardVerifiedTotals, error) {
+	const query = `
+		WITH published AS (
+			SELECT d.*, r.state, d.bucket_date + (ROW_NUMBER() OVER (ORDER BY d.bucket_date DESC))::int AS run
+			FROM usage_dashboard_daily d
+			JOIN usage_stats_repair_control c ON c.id = 1 AND c.timezone_name = $1
+			JOIN usage_stats_repair_days r ON r.timezone_name = c.timezone_name
+				AND r.day_start = d.bucket_date::timestamp AT TIME ZONE c.timezone_name
+				AND r.day_end = (d.bucket_date + 1)::timestamp AT TIME ZONE c.timezone_name
+			WHERE d.bucket_date < $2::date AND r.applied_generation = r.generation
+				AND ((r.state = 'clean' AND r.day_start >= c.raw_safe_from)
+					OR (r.state = 'quarantine' AND r.reason_code = 'dashboard_accepted_existing'
+						AND r.day_start < c.raw_safe_from AND c.raw_safe_from < r.day_end))
+				AND NOT EXISTS (SELECT 1 FROM usage_stats_repair_days q
+					WHERE q.state = 'quarantine' AND q.day_start < r.day_end AND q.day_end > r.day_start
+						AND (q.timezone_name, q.day_start) <> (r.timezone_name, r.day_start))
+		)
+		SELECT TO_CHAR(MIN(bucket_date), 'YYYY-MM-DD'), TO_CHAR(MAX(bucket_date), 'YYYY-MM-DD'),
+			COALESCE(TO_CHAR(MIN(bucket_date) FILTER (WHERE state = 'quarantine'), 'YYYY-MM-DD'), ''),
+			SUM(total_requests), SUM(input_tokens + output_tokens + cache_creation_tokens + cache_read_tokens),
+			SUM(total_cost), SUM(actual_cost), SUM(account_cost), SUM(total_duration_ms) / SUM(total_requests)
+		FROM published GROUP BY run HAVING SUM(total_requests) > 0
+		ORDER BY MAX(bucket_date) DESC LIMIT 1`
+	totals := &usagestats.DashboardVerifiedTotals{Timezone: timezone.Name()}
+	err := scanSingleRow(ctx, r.sql, query, []any{totals.Timezone, service.GroupUsageDate(today)},
+		&totals.StartDate, &totals.EndDate, &totals.AcceptedDate, &totals.TotalRequests, &totals.TotalTokens,
+		&totals.TotalCost, &totals.TotalActualCost, &totals.TotalAccountCost, &totals.AverageDurationMs)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return totals, nil
 }
 
 func (r *usageLogRepository) fillDashboardUsageStatsFromUsageLogs(ctx context.Context, stats *DashboardStats, startUTC, endUTC, todayUTC, now time.Time) error {
@@ -506,8 +546,47 @@ type PlatformDashboardStats = usagestats.PlatformDashboardStats
 
 // GetUserDashboardStats 获取用户专属的仪表盘统计
 func (r *usageLogRepository) GetUserDashboardStats(ctx context.Context, userID int64) (*UserDashboardStats, error) {
-	stats := &UserDashboardStats{}
-	today := timezone.Today()
+	var stats *UserDashboardStats
+	err := r.readUsageStatsSnapshot(ctx, func(snapshot *usageLogRepository) error {
+		var err error
+		stats, err = snapshot.userDashboardStats(ctx, userID)
+		return err
+	})
+	return stats, err
+}
+
+func (r *usageLogRepository) userDashboardStats(ctx context.Context, userID int64) (*UserDashboardStats, error) {
+	// All windows end at NOW(), so only the latest end of a quarantine
+	// that has already started can advance the raw history boundary.
+	const query = `
+		SELECT created_at, NOW(), (
+			SELECT GREATEST(raw_safe_from, (
+				SELECT MAX(day_end) FROM usage_stats_repair_days
+				WHERE state = 'quarantine' AND day_start < NOW()
+			))
+			FROM usage_stats_repair_control WHERE id = 1 AND timezone_name = $2
+		)
+		FROM users WHERE id = $1`
+	var created, now time.Time
+	var safeFrom sql.NullTime
+	if err := scanSingleRow(ctx, r.sql, query, []any{userID, timezone.Name()}, &created, &now, &safeFrom); err != nil {
+		return nil, err
+	}
+	available := func(start time.Time) bool {
+		if start.Before(created) {
+			start = created
+		}
+		return safeFrom.Valid && !start.Before(safeFrom.Time)
+	}
+	today := timezone.StartOfDay(now)
+	stats := &UserDashboardStats{UsageAvailability: &usagestats.UserUsageAvailability{
+		Total:         available(created),
+		Today:         available(today),
+		Performance:   available(now.Add(-dashboardPerformanceWindow)),
+		WalletCost24h: available(now.Add(-24 * time.Hour)),
+		WalletCost7d:  available(now.Add(-168 * time.Hour)),
+		WalletCost30d: available(now.Add(-720 * time.Hour)),
+	}}
 
 	// API Key 统计
 	if err := scanSingleRow(
@@ -544,7 +623,7 @@ func (r *usageLogRepository) GetUserDashboardStats(ctx context.Context, userID i
 			COALESCE(SUM(actual_cost) FILTER (WHERE billing_type = $2 AND created_at >= NOW() - INTERVAL '168 hours'), 0),
 			COALESCE(SUM(actual_cost) FILTER (WHERE billing_type = $2 AND created_at >= NOW() - INTERVAL '720 hours'), 0)
 		FROM usage_logs
-		WHERE user_id = $1
+		WHERE user_id = $1 AND created_at < NOW()
 	`
 	if err := scanSingleRow(
 		ctx,
@@ -578,7 +657,7 @@ func (r *usageLogRepository) GetUserDashboardStats(ctx context.Context, userID i
 			COALESCE(SUM(total_cost), 0) as today_cost,
 			COALESCE(SUM(actual_cost), 0) as today_actual_cost
 		FROM usage_logs
-		WHERE user_id = $1 AND created_at >= $2
+		WHERE user_id = $1 AND created_at >= $2 AND created_at < NOW()
 	`
 	if err := scanSingleRow(
 		ctx,
@@ -597,8 +676,8 @@ func (r *usageLogRepository) GetUserDashboardStats(ctx context.Context, userID i
 	}
 	stats.TodayTokens = stats.TodayInputTokens + stats.TodayOutputTokens + stats.TodayCacheCreationTokens + stats.TodayCacheReadTokens
 
-	// 性能指标：RPM 和 TPM（最近1分钟，仅统计该用户的请求）
-	rpm, tpm, err := r.getPerformanceStats(ctx, userID)
+	// 性能指标：RPM 和 TPM（最近5分钟，仅统计该用户的请求）
+	rpm, tpm, err := r.getPerformanceStatsAt(ctx, userID, now)
 	if err != nil {
 		return nil, err
 	}
@@ -623,7 +702,7 @@ func (r *usageLogRepository) GetUserDashboardStats(ctx context.Context, userID i
 		FROM usage_logs ul
 		LEFT JOIN groups g ON g.id = ul.group_id
 		LEFT JOIN accounts a ON a.id = ul.account_id
-		WHERE ul.user_id = $1
+		WHERE ul.user_id = $1 AND ul.created_at < NOW()
 		  AND ` + usageLogSuccessFilterUL + `
 		GROUP BY ` + usageLogEffectivePlatformExpr + `
 		HAVING ` + usageLogEffectivePlatformExpr + ` IS NOT NULL AND ` + usageLogEffectivePlatformExpr + ` <> ''

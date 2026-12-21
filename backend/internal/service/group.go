@@ -465,11 +465,24 @@ func (g *Group) DeepSeekPricingStateAtContext(ctx context.Context, now time.Time
 	return g.deepSeekPricingStateAt(WithDeepSeekPricingSnapshot(ctx), now)
 }
 
-// WithDeepSeekPricingSnapshot 把当前 DeepSeek 峰谷策略与节假日日历快照到 ctx 上。
-// 已有快照的 ctx 原样返回（计费路径冻结的快照优先，绝不被覆盖）。
+type deepSeekDisplayAtKey struct{}
+
+// DeepSeekDisplayAt 返回列表的统一展示时点。单对象映射没有列表快照时按当前时间展示。
+func DeepSeekDisplayAt(ctx context.Context) time.Time {
+	if at, ok := ctx.Value(deepSeekDisplayAtKey{}).(time.Time); ok {
+		return at
+	}
+	return timezone.Now()
+}
+
+// WithDeepSeekPricingSnapshot 冻结列表展示时点、DeepSeek 峰谷策略与节假日日历。
+// 复用计费路径已冻结的策略、日历和时点，不给展示请求打上计费标记。
 func WithDeepSeekPricingSnapshot(ctx context.Context) context.Context {
 	if ctx == nil {
 		ctx = context.Background()
+	}
+	if _, ok := ctx.Value(deepSeekDisplayAtKey{}).(time.Time); !ok {
+		ctx = context.WithValue(ctx, deepSeekDisplayAtKey{}, requestPricingAt(ctx, time.Time{}))
 	}
 	if RequestPricingSnapshotFromContext(ctx) != nil {
 		return ctx

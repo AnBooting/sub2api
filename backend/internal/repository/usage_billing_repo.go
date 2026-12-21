@@ -54,12 +54,42 @@ func (r *usageBillingRepository) Apply(ctx context.Context, cmd *service.UsageBi
 	if err := r.applyUsageBillingEffects(ctx, tx, cmd, result); err != nil {
 		return nil, err
 	}
+	if cmd.UsageLog != nil {
+		if err := insertUsageBillingLogs(ctx, tx, []*service.UsageBillingCommand{cmd}); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	tx = nil
 	return result, nil
+}
+
+// insertUsageBillingLogs 在扣费后写入新认领的网关明细。若同键在预查后出现并发明细，
+// 影响行数不足会让整个事务回滚，避免账本与明细分离。
+func insertUsageBillingLogs(ctx context.Context, tx *sql.Tx, cmds []*service.UsageBillingCommand) error {
+	prepared := make([]usageLogInsertPrepared, len(cmds))
+	for i, cmd := range cmds {
+		log := *cmd.UsageLog
+		log.RequestID, log.APIKeyID = cmd.RequestID, cmd.APIKeyID
+		log.ActualCost = cmd.BalanceCost + cmd.SubscriptionCost
+		prepared[i] = prepareUsageLogInsert(&log)
+	}
+	query, args := buildUsageLogBestEffortInsertQuery(prepared)
+	result, err := tx.ExecContext(ctx, query, args...)
+	if err != nil {
+		return err
+	}
+	affected, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if affected != int64(len(cmds)) {
+		return service.ErrUsageBillingRequestConflict
+	}
+	return nil
 }
 
 func (r *usageBillingRepository) claimUsageBillingKey(ctx context.Context, tx *sql.Tx, cmd *service.UsageBillingCommand) (bool, error) {

@@ -89,6 +89,33 @@ func TestRegularDeepSeekGroupRoutesOpenAIAPIKey(t *testing.T) {
 		})
 	}
 
+	for _, tc := range []struct {
+		name           string
+		nativePriority int
+		disableChat    bool
+		wantID         int64
+	}{
+		{"native has higher priority", 5, false, 7},
+		{"bound key has higher priority", 7, false, selected.ID},
+		{"bound key disables chat", 7, true, 7},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			native := makeAccount(7, group.ID, AccountTypeAPIKey, "deepseek-flash")
+			native.Platform = PlatformDeepseek
+			native.Priority = tc.nativePriority
+			bound := makeAccount(selected.ID, group.ID, AccountTypeAPIKey, "deepseek-flash")
+			if tc.disableChat {
+				bound.Credentials["openai_capabilities"] = map[string]any{"chat_completions": false}
+			}
+			svc.accountRepo = schedulerGroupAwareOpenAIAccountRepo{schedulerTestOpenAIAccountRepo{accounts: []Account{native, bound}}}
+			t.Cleanup(func() { svc.accountRepo = repo })
+
+			selection, err := selectAccount(ctx, &group.ID, model)
+			require.NoError(t, err)
+			require.Equal(t, tc.wantID, selection.Account.ID)
+		})
+	}
+
 	t.Run("catalog and diagnosis include declared models", func(t *testing.T) {
 		gateway := &GatewayService{cfg: cfg, accountRepo: repo}
 		require.Equal(t, []string{model}, gateway.GetAvailableModels(ctx, &group.ID, PlatformDeepseek))

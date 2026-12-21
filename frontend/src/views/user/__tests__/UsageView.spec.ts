@@ -165,7 +165,7 @@ function mountUsageView() {
         ModelDistributionChart: chartStub,
         GroupDistributionChart: chartStub,
         EndpointDistributionChart: { ...chartStub, name: 'EndpointDistributionChart' },
-        TokenUsageTrend: chartStub,
+        TokenUsageTrend: { template: '<div class="trend" />' },
       },
     },
   })
@@ -215,6 +215,34 @@ describe('user UsageView', () => {
     listMyErrorRequests.mockResolvedValue({ items: [], total: 0, page: 1, page_size: 20, pages: 0 })
     list.mockResolvedValue({ items: [{ id: 1, name: 'demo-key' }], total: 1, page: 1, page_size: 100, pages: 1 })
     getAvailable.mockResolvedValue([{ id: 1, name: 'default' }])
+  })
+
+  it('keeps a successful empty trend when groups are incomplete and models fail', async () => {
+    getDashboardSnapshotV2.mockResolvedValueOnce({ trend: [], section_errors: { groups: 'usage_stats_incomplete' } })
+    getDashboardModels.mockRejectedValueOnce(new Error('model query failed'))
+    const log = vi.spyOn(console, 'error').mockImplementation(() => {})
+    const wrapper = mountUsageView()
+    await flushPromises()
+    expect(getDashboardSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({ allow_partial: true }))
+    expect(wrapper.find('.trend').exists()).toBe(true)
+    expect(wrapper.findAll('[data-testid="usage-stats-incomplete"]')).toHaveLength(1)
+    expect(wrapper.get('[role="alert"]').text()).toContain('dashboard.chartFailed')
+    wrapper.unmount()
+    log.mockRestore()
+  })
+
+  it('explains incomplete summary and endpoints while keeping the detail table and independent trend', async () => {
+    getStats.mockRejectedValueOnce({ reason: 'usage_stats_incomplete' })
+    const wrapper = mountUsageView()
+    await flushPromises()
+    expect(wrapper.findAll('[data-testid="usage-stats-incomplete"]')).toHaveLength(2)
+    expect(wrapper.findComponent({ name: 'UsageStatsCards' }).exists()).toBe(false)
+    expect(wrapper.findComponent(UsageTable).exists()).toBe(true)
+    expect(wrapper.find('.trend').exists()).toBe(true)
+    await wrapper.findAll('button').find(button => button.text() === 'Refresh')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[data-testid="usage-stats-incomplete"]').exists()).toBe(false)
+    wrapper.unmount()
   })
 
   it('invalidates the summary when the key changes and recovers on refresh', async () => {

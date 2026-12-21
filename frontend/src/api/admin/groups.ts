@@ -491,16 +491,19 @@ export async function clearGroupRPMOverrides(id: number): Promise<{ message: str
   return data
 }
 
-/**
- * Get usage summary (today + yesterday + cumulative cost) for all groups
- * @returns Array of group usage summaries
- */
-export async function getUsageSummary(): Promise<
-  { group_id: number; today_cost: number; yesterday_cost: number; total_cost: number }[]
-> {
-  const { data } = await apiClient.get<
-    { group_id: number; today_cost: number; yesterday_cost: number; total_cost: number }[]
-  >('/admin/groups/usage-summary')
+export interface GroupUsageSummary {
+  group_id: number
+  today_cost: number | null
+  yesterday_cost: number | null
+  total_cost: number | null
+}
+
+/** Opt in to independent coverage for each cost in the server timezone. */
+export async function getUsageSummary(params?: { sections: true }): Promise<GroupUsageSummary[]> {
+  const path = '/admin/groups/usage-summary'
+  const { data } = params
+    ? await apiClient.get<GroupUsageSummary[]>(path, { params })
+    : await apiClient.get<GroupUsageSummary[]>(path)
   return data
 }
 

@@ -76,6 +76,7 @@ func TestSchedulingStrategyMigrationNumbering(t *testing.T) {
 		"262_usage_probes.sql",
 		"263_fresh_usage_stats_boundary.sql",
 		"264_cyber_security_events.sql",
+		"265_widen_usage_log_identifiers.sql",
 		"266_add_group_probe_policy.sql",
 		"267_ops_probe_events.sql",
 	}, names)

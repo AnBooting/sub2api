@@ -23,6 +23,10 @@ type userBreakdownRepoCapture struct {
 	result        []usagestats.UserBreakdownItem
 }
 
+func (*userBreakdownRepoCapture) CheckUsageStatsAvailable(context.Context, time.Time, time.Time) error {
+	return nil
+}
+
 func (r *userBreakdownRepoCapture) GetUserBreakdownStats(
 	_ context.Context, _, _ time.Time,
 	dim usagestats.UserBreakdownDimension, limit int,

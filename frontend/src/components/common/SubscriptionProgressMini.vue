@@ -7,10 +7,11 @@
       :aria-expanded="tooltipOpen"
       :aria-label="t('subscriptionProgress.viewDetails')"
       @click="toggleTooltip"
-      class="flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 px-2 py-1.5 text-on-signal transition-colors hover:bg-black/10"
+      class="flex min-h-11 min-w-11 cursor-pointer items-center justify-center gap-2 px-2 py-1.5 transition-colors hover:bg-black/10"
+      :class="isClassic ? 'text-tax-plum-600 dark:text-tax-plum-400' : 'text-on-signal'"
       :title="t('subscriptionProgress.viewDetails')"
     >
-      <Icon name="creditCard" size="sm" class="text-on-signal" />
+      <Icon name="creditCard" size="sm" />
       <div class="hidden items-center gap-1.5 xl:flex">
         <!-- Combined progress indicator -->
         <div class="flex items-center gap-0.5">
@@ -21,7 +22,7 @@
             :class="getProgressDotClass(sub)"
           ></div>
         </div>
-        <span class="font-read text-xs font-medium text-on-signal">
+        <span class="font-read text-xs font-medium">
           {{ activeSubscriptions.length }}
         </span>
       </div>
@@ -184,6 +185,7 @@
 <script setup lang="ts">
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
 import { useI18n } from 'vue-i18n'
+import { isClassic } from '@/composables/useInterface'
 import { formatCustomerCredit } from '@/utils/billingCredits'
 import Icon from '@/components/icons/Icon.vue'
 import { useSubscriptionStore } from '@/stores'

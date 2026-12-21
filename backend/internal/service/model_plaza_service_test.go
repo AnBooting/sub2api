@@ -331,7 +331,7 @@ func TestListPlazaGroups_GroupImagePriceOverridesChannelPricing(t *testing.T) {
 	require.Len(t, channels[0].ModelPricing[0].Intervals, 1)
 }
 
-func TestListPlazaGroups_GroupModelImagePricingWinsOverGroupImageTiers(t *testing.T) {
+func TestListPlazaGroups_GroupImageTiersOverrideModelTiers(t *testing.T) {
 	groupImage1K, groupImage2K, groupImage4K := 0.05, 0.055, 0.06
 	model1K, model2K, model4K := 0.05, 0.075, 0.1
 	channels := []Channel{{
@@ -359,7 +359,8 @@ func TestListPlazaGroups_GroupModelImagePricingWinsOverGroupImageTiers(t *testin
 		}},
 	}}
 
-	out, err := newPlazaService(channels, groups, nil).ListGroups(context.Background())
+	s := newPlazaServiceWithBilling(channels, groups, map[int64]string{10: PlatformOpenAI}, nil)
+	out, err := s.ListGroups(context.Background())
 	require.NoError(t, err)
 	require.Len(t, out, 1)
 	require.Len(t, out[0].Models, 1)
@@ -372,36 +373,40 @@ func TestListPlazaGroups_GroupModelImagePricingWinsOverGroupImageTiers(t *testin
 		tierPrices[iv.TierLabel] = *iv.PerRequestPrice
 	}
 	require.InDelta(t, 0.05, tierPrices["1K"], 1e-9)
-	require.InDelta(t, 0.075, tierPrices["2K"], 1e-9)
-	require.InDelta(t, 0.1, tierPrices["4K"], 1e-9)
+	require.InDelta(t, groupImage2K, tierPrices["2K"], 1e-9)
+	require.InDelta(t, groupImage4K, tierPrices["4K"], 1e-9)
 }
 
-func TestListPlazaGroups_GroupModelFlatImagePriceWinsOverGroupImageTiers(t *testing.T) {
-	groupPrice := 0.2
-	channels := []Channel{{
-		ID: 1, Name: "img-ch", Status: StatusActive, GroupIDs: []int64{10},
-		ModelPricing: []ChannelModelPricing{{
-			Platform: "openai", Models: []string{"gemini-3.1-flash-lite-image"},
-			BillingMode: BillingModeImage, PerRequestPrice: testPtrFloat64(0.2),
-		}},
+func TestListPlazaGroups_GroupImageTiersMatchLockedCharge(t *testing.T) {
+	f := newSharedLockedFixture(t, false, false)
+	g := f.group
+	g.ImagePrice1K = testPtrFloat64(0.2)
+	g.ModelPricing = []ChannelModelPricing{{
+		Platform: g.Platform, Models: []string{"client-model"},
+		BillingMode: BillingModeImage, PerRequestPrice: testPtrFloat64(0.1),
 	}}
-	groups := []Group{{
-		ID: 10, Name: "g", Platform: "openai", RateMultiplier: 1,
-		ImagePrice1K: &groupPrice,
-		ModelPricing: []ChannelModelPricing{{
-			Platform: "openai", Models: []string{"gemini-3.1-flash-lite-image"},
-			BillingMode: BillingModeImage, PerRequestPrice: testPtrFloat64(0.1),
-		}},
-	}}
+	ctx := f.lockedContext(t, "claude-sonnet-4")
+	result := sharedLockedResult("claude-sonnet-4")
+	result.ImageCount, result.ImageSize = 1, "1K"
+	require.NoError(t, f.svc.RecordUsage(ctx, f.input(result)))
+	require.NotNil(t, f.ledger.lastCmd)
+	require.InDelta(t, 0.2, f.ledger.lastCmd.BalanceCost, 1e-12)
 
-	out, err := newPlazaService(channels, groups, nil).ListGroups(context.Background())
+	ch := plazaPricedChannel(1, "img-ch", []int64{g.ID}, g.Platform, "client-model")
+	s := newPlazaServiceWithBilling([]Channel{ch}, []Group{*g}, map[int64]string{g.ID: g.Platform}, nil)
+	out, err := s.ListGroups(context.Background())
 	require.NoError(t, err)
 	require.Len(t, out, 1)
+	require.Len(t, out[0].Models, 1)
 	p := out[0].Models[0].Pricing
 	require.Equal(t, BillingModeImage, p.BillingMode)
 	require.NotNil(t, p.PerRequestPrice)
 	require.InDelta(t, 0.1, *p.PerRequestPrice, 1e-9)
-	require.Empty(t, p.Intervals, "模型级固定价不应被分组图片档位覆盖")
+	require.Len(t, p.Intervals, 3)
+	require.Equal(t, "1K", p.Intervals[0].TierLabel)
+	require.InDelta(t, f.ledger.lastCmd.BalanceCost, *p.Intervals[0].PerRequestPrice, 1e-12)
+	require.InDelta(t, 0.1, *p.Intervals[1].PerRequestPrice, 1e-12)
+	require.InDelta(t, 0.1, *p.Intervals[2].PerRequestPrice, 1e-12)
 }
 
 func TestListPlazaGroups_GroupImagePriceIgnoredForNonImageModes(t *testing.T) {
@@ -661,7 +666,7 @@ func TestPlazaWithoutChannelsUsesPublicAccountKeysAndGroupPrice(t *testing.T) {
 	for _, tier := range m.Pricing.Intervals {
 		require.Equal(t, amount, *tier.PerRequestPrice)
 	}
-	refs := s.ReferenceModels(groups)
+	refs := s.ReferenceModels(context.Background(), groups)
 	require.Len(t, refs, 1)
 	require.Equal(t, "reference-only", refs[0].Name)
 }
@@ -798,6 +803,75 @@ func TestPlazaMixedGroupPeakAndOffPeak(t *testing.T) {
 			cost, err := s.billingService.CalculateCostUnified(CostInput{Ctx: ctx, Model: name, Group: &g, GroupID: &g.ID, Resolver: s.resolver, Tokens: UsageTokens{InputTokens: 1000000}, RateMultiplier: 1, PricingAt: moment.at})
 			require.NoError(t, err)
 			require.InDelta(t, want, cost.ActualCost, 1e-9)
+		}
+	}
+}
+
+func TestPlazaDeepSeekManualImageTokenPricing(t *testing.T) {
+	const model = "deepseek-v4-flash"
+	peak := fixedPeakPricingAt()
+	for _, tc := range []struct {
+		name   string
+		policy DeepSeekPeakPolicy
+		at     time.Time
+		want   float64
+	}{
+		{"official", DeepSeekPeakPolicy{Mode: "official"}, peak, 1},
+		{"all", DeepSeekPeakPolicy{Mode: "all"}, peak, 2},
+		{"channel", DeepSeekPeakPolicy{Mode: "selected", ChannelIDs: []int64{9}}, peak, 2},
+		{"group", DeepSeekPeakPolicy{Mode: "selected", GroupIDs: []int64{17}}, peak, 2},
+		{"both", DeepSeekPeakPolicy{Mode: "selected", ChannelIDs: []int64{9}, GroupIDs: []int64{17}}, peak, 2},
+		{"offpeak", DeepSeekPeakPolicy{Mode: "all"}, fixedOffPeakPricingAt(), 1},
+	} {
+		for _, currency := range []string{"USD", "CNY"} {
+			for _, source := range []string{PricingSourceChannel, PricingSourceGroup} {
+				t.Run(tc.name+"/"+currency+"/"+source, func(t *testing.T) {
+					b := newNativeBillingTest(t)
+					ctx := context.WithValue(context.Background(), deepSeekDisplayAtKey{}, tc.at)
+					require.NoError(t, b.pricingService.UpdateControls(ctx, PricingControls{NativeCNYEnabled: true, DeepSeekPeak: &tc.policy}))
+					ctx = captureRequestPricingSnapshot(ctx, b)
+					ch := plazaPricedChannel(9, "ch", []int64{17}, PlatformDeepseek, model)
+					card := &ch.ModelPricing[0]
+					card.Currency = currency
+					card.CacheWritePrice, card.CacheReadPrice = testPtrFloat64(0), testPtrFloat64(0)
+					card.CacheWrite12hPrice = testPtrFloat64(9e-6)
+					card.ImageInputPrice, card.ImageOutputPrice = testPtrFloat64(5e-6), testPtrFloat64(7e-6)
+					g := Group{ID: 17, Platform: PlatformDeepseek, RateMultiplier: 1}
+					if source == PricingSourceGroup {
+						g.ModelPricing = []ChannelModelPricing{card.Clone()}
+					}
+					s := newPlazaServiceWithBillingAt([]Channel{ch}, []Group{g}, map[int64]string{17: PlatformDeepseek}, b.pricingService, tc.at)
+					groups, err := s.ListGroups(ctx)
+					require.NoError(t, err)
+					require.Len(t, groups, 1)
+					require.Len(t, groups[0].Models, 1)
+					require.False(t, groups[0].Models[0].ReferenceOnly)
+
+					channels, err := NewChannelService(s.channelRepo, s.groupRepo, nil, b.pricingService, nil).ListAvailable(ctx)
+					require.NoError(t, err)
+					models := channels[0].SupportedModels
+					if scoped, ok := channels[0].GroupScopeModels[g.ID]; ok {
+						models = scoped
+					}
+					cost, err := s.billingService.CalculateCostUnified(CostInput{
+						Ctx: ctx, Model: model, Group: &g, GroupID: &g.ID, Resolver: s.resolver, RateMultiplier: 1, PricingAt: tc.at,
+						Tokens: UsageTokens{InputTokens: 2, ImageInputTokens: 1, OutputTokens: 2, ImageOutputTokens: 1, CacheCreationTokens: 1, CacheCreation12hTokens: 1},
+					})
+					require.NoError(t, err)
+					require.InDelta(t, 3e-6*tc.want, cost.InputCost, 1e-15)
+					require.InDelta(t, 5e-6*tc.want, cost.ImageInputCost, 1e-15)
+					require.InDelta(t, 7e-6*tc.want, cost.ImageOutputCost, 1e-15)
+					for _, price := range []*ChannelModelPricing{models[0].Pricing, groups[0].Models[0].Pricing} {
+						require.Equal(t, currency, price.Currency)
+						require.InDelta(t, cost.InputCost, *price.InputPrice, 1e-15)
+						require.InDelta(t, cost.OutputCost, *price.OutputPrice, 1e-15)
+						require.InDelta(t, cost.ImageInputCost, *price.ImageInputPrice, 1e-15)
+						require.InDelta(t, cost.ImageOutputCost, *price.ImageOutputPrice, 1e-15)
+						require.NotNil(t, price.CacheWrite12hPrice)
+						require.InDelta(t, cost.CacheCreationCost, *price.CacheWrite12hPrice, 1e-15)
+					}
+				})
+			}
 		}
 	}
 }

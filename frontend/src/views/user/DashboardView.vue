@@ -1,6 +1,29 @@
 <template>
   <AppLayout portal>
-    <div class="gateway-dashboard space-y-4">
+    <ClassicUserDashboard
+      v-if="isClassic"
+      v-model:start-date="startDate"
+      v-model:end-date="endDate"
+      v-model:granularity="granularity"
+      :loading="loading"
+      :stats="stats"
+      :balance="user?.balance"
+      :frozen-balance="user?.frozen_balance"
+      :is-simple="authStore.isSimpleMode"
+      :platform-quotas="platformQuotas"
+      :quota-failed="quotaFailed"
+      :loading-charts="loadingCharts"
+      :loading-usage="loadingUsage"
+      :incomplete="chartsIncomplete"
+      :failed="chartsFailed"
+      :section-errors="sectionErrors"
+      :trend="trendData"
+      :models="modelStats"
+      :recent-failed="recentFailed"
+      :recent-usage="recentUsage"
+      @refresh="refreshAll"
+    />
+    <div v-else class="gateway-dashboard space-y-4">
       <header>
         <h1>{{ t('portal.usageOverview') }}</h1>
         <p class="mt-1 text-sm text-ink-soft">{{ t('portal.usageSummary') }}</p>
@@ -12,7 +35,7 @@
         <nav v-if="stats && !authStore.isSimpleMode" class="panel flex flex-wrap items-center gap-4 p-4 text-sm" :aria-label="t('portal.steps')">
           <strong>{{ t('portal.steps') }}</strong>
           <RouterLink v-for="(step, index) in steps" :key="step.path" :to="step.path" class="flex items-center gap-2 font-medium text-signal hover:underline">
-            <span class="grid h-6 w-6 place-items-center rounded-full bg-signal/10">{{ step.done ? '✓' : index + 1 }}</span>{{ t('portal.' + step.key) }}
+            <span class="grid h-6 w-6 place-items-center rounded-full bg-signal/10">{{ step.done == null ? '—' : step.done ? '✓' : index + 1 }}</span>{{ t('portal.' + step.key) }}
           </RouterLink>
           <RouterLink class="ml-auto text-signal" to="/docs">{{ t('portal.guide') }} ↗</RouterLink>
         </nav>
@@ -40,6 +63,7 @@
           :refreshing="loadingUsage"
           :incomplete="chartsIncomplete"
           :failed="chartsFailed"
+          :section-errors="sectionErrors"
           :trend="trendData"
           :models="modelStats"
           :groups="groupStats"
@@ -59,9 +83,11 @@
 import { ref, computed, onMounted, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { useAuthStore } from '@/stores/auth'
-import { usageAPI, type UserDashboardStats as UserStatsType } from '@/api/usage'
+import { usageAPI, type UsageSectionErrors, type UserDashboardStats as UserStatsType } from '@/api/usage'
 import AppLayout from '@/components/layout/AppLayout.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
+import { isClassic } from '@/composables/useInterface'
+import ClassicUserDashboard from '@/components/user/dashboard/ClassicUserDashboard.vue'
 import UserDashboardStats from '@/components/user/dashboard/UserDashboardStats.vue'
 import UserDashboardCharts from '@/components/user/dashboard/UserDashboardCharts.vue'
 import UserDashboardRecentUsage from '@/components/user/dashboard/UserDashboardRecentUsage.vue'
@@ -74,14 +100,19 @@ const { t } = useI18n()
 const authStore = useAuthStore()
 const user = computed(() => authStore.user)
 const stats = ref<UserStatsType | null>(null)
-const steps = computed(() => [
-  { key: 'keys', path: '/keys', done: !!stats.value?.active_api_keys },
-  { key: 'first', path: '/docs?chapter=api', done: !!stats.value?.total_requests },
-  { key: 'check', path: '/usage', done: !!stats.value?.total_requests && localStorage.getItem('sub2.reviewed.' + user.value?.id) === 'yes' }
-])
+const steps = computed(() => {
+  const requests = stats.value?.total_requests
+  const firstRequest = requests == null ? null : requests > 0
+  return [
+    { key: 'keys', path: '/keys', done: !!stats.value?.active_api_keys },
+    { key: 'first', path: '/docs?chapter=api', done: firstRequest },
+    { key: 'check', path: '/usage', done: firstRequest && localStorage.getItem('sub2.reviewed.' + user.value?.id) === 'yes' }
+  ]
+})
 const loading = ref(true)
 const loadingUsage = ref(false)
 const loadingCharts = ref(false)
+const sectionErrors = ref<UsageSectionErrors>({})
 const chartsFailed = ref(false)
 const chartsIncomplete = ref(false)
 const recentFailed = ref(false)
@@ -114,12 +145,14 @@ const loadStats = async () => {
 async function loadCharts() {
   const request = ++chartRequest
   loadingCharts.value = true
+  sectionErrors.value = {}
   chartsFailed.value = false
   chartsIncomplete.value = false
   const range = { start_date: startDate.value, end_date: endDate.value }
   try {
-    const snapshot = await usageAPI.getDashboardSnapshotV2({ ...range, granularity: granularity.value, include_group_stats: true })
+    const snapshot = await usageAPI.getDashboardSnapshotV2({ ...range, granularity: granularity.value, include_group_stats: true, allow_partial: true })
     if (request !== chartRequest) return
+    sectionErrors.value = snapshot.section_errors ?? {}
     trendData.value = snapshot.trend ?? []
     modelStats.value = snapshot.models ?? []
     groupStats.value = snapshot.groups ?? []
