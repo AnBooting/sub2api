@@ -144,9 +144,9 @@ func (h *DashboardHandler) GetSnapshotV2(c *gin.Context) {
 		UsersTrendLimit:       usersTrendLimit,
 	})
 	cacheKey := string(keyRaw)
-	// Recheck the published days on each stats refresh. Moving cutoffs are
-	// effectively unique. Keep ETags and cache calendar chart-only requests.
-	if _, exact := usagestats.ExactDashboardZone(c.Request.Context()); exact || includeStats {
+	// Refresh cards against the current publication state: a late write can
+	// invalidate a verified day. Only calendar charts have reusable cutoffs.
+	if _, exact := usagestats.ExactDashboardZone(c.Request.Context()); includeStats || exact {
 		cacheKey = ""
 	}
 

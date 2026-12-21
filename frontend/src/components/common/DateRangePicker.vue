@@ -147,16 +147,7 @@ const presets: DatePreset[] = [
       return { start: yesterday, end: yesterday }
     }
   },
-  props.appliedPreset === undefined ? {
-    labelKey: 'dates.yesterdayAndToday',
-    value: 'yesterdayAndToday',
-    getRange: () => {
-      const start = new Date()
-      const end = formatDateToString(start)
-      start.setDate(start.getDate() - 1)
-      return { start: formatDateToString(start), end }
-    }
-  } : {
+  {
     labelKey: 'dates.last24Hours',
     value: 'last24Hours',
     getRange: () => {
@@ -172,12 +163,11 @@ const presets: DatePreset[] = [
     labelKey: 'dates.last7Days',
     value: '7days',
     getRange: () => {
-      const end = today()
-      const d = new Date()
-      if (props.appliedPreset !== undefined) d.setTime(d.getTime() - 168 * 60 * 60 * 1000)
-      else d.setDate(d.getDate() - 6)
-      const start = formatDateToString(d)
-      return { start, end }
+      const end = new Date()
+      const start = new Date(end)
+      if (props.appliedPreset !== undefined) start.setTime(end.getTime() - 168 * 60 * 60 * 1000)
+      else start.setDate(end.getDate() - 6)
+      return { start: formatDateToString(start), end: formatDateToString(end) }
     }
   },
   {

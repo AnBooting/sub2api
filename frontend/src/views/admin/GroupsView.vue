@@ -219,12 +219,12 @@
                       v-else
                       :class="
                         getQuotaUsageClass(
-                          usageMap.get(row.id)?.today_cost ?? 0,
+                          usageMap.get(row.id)?.today_cost,
                           row.daily_limit_usd
                         )
                       "
                       >{{
-                        formatGroupCredit(usageMap.get(row.id)?.today_cost ?? 0)
+                        formatGroupCredit(usageMap.get(row.id)?.today_cost)
                       }}</span
                     >
                     <span class="text-gray-400 dark:text-ink-faint">
@@ -266,7 +266,7 @@
                     >{{
                       usageLoading
                         ? "—"
-                        : formatGroupCredit(usageMap.get(row.id)?.total_cost ?? 0)
+                        : formatGroupCredit(usageMap.get(row.id)?.total_cost)
                     }}</span
                   >
                 </div>
@@ -371,8 +371,8 @@
                   t("admin.groups.usageToday")
                 }}</span>
                 <span class="ml-1 font-medium text-ink-soft"
-                  >${{
-                    formatCost(usageMap.get(row.id)?.today_cost ?? 0)
+                  >{{
+                    formatGroupCredit(usageMap.get(row.id)?.today_cost)
                   }}</span
                 >
               </div>
@@ -381,8 +381,8 @@
                   t("admin.groups.usageYesterday")
                 }}</span>
                 <span class="ml-1 font-medium text-ink-soft"
-                  >${{
-                    formatCost(usageMap.get(row.id)?.yesterday_cost ?? 0)
+                  >{{
+                    formatGroupCredit(usageMap.get(row.id)?.yesterday_cost)
                   }}</span
                 >
               </div>
@@ -391,8 +391,8 @@
                   t("admin.groups.usageTotal")
                 }}</span>
                 <span class="ml-1 font-medium text-ink-soft"
-                  >${{
-                    formatCost(usageMap.get(row.id)?.total_cost ?? 0)
+                  >{{
+                    formatGroupCredit(usageMap.get(row.id)?.total_cost)
                   }}</span
                 >
               </div>
@@ -4565,7 +4565,7 @@ import { useAppStore } from "@/stores/app";
 import { useAuthStore } from "@/stores/auth";
 import { useOnboardingStore } from "@/stores/onboarding";
 import { adminAPI } from "@/api/admin";
-import type { AdminGroupWithPricingState } from "@/api/admin/groups";
+import type { AdminGroupWithPricingState, GroupUsageSummary } from "@/api/admin/groups";
 import type {
   AdminGroup,
   CodexModelsManifestConfig,
@@ -5097,12 +5097,6 @@ const copyAccountsGroupOptionsForEdit = computed(() => {
 
 const groups = ref<AdminGroupWithPricingState[]>([]);
 const loading = ref(false);
-type GroupUsageSummary = {
-  today_cost: number;
-  yesterday_cost: number;
-  total_cost: number;
-};
-
 const usageMap = ref<Map<number, GroupUsageSummary>>(new Map());
 const usageLoading = ref(false);
 // N-02：/admin/groups/usage-summary 返回 503 + usage_stats_incomplete 时，
@@ -5996,20 +5990,14 @@ const loadGroups = async () => {
   }
 };
 
-const formatCost = (cost: number): string => {
-  if (cost >= 1000) return cost.toFixed(0);
-  if (cost >= 100) return cost.toFixed(1);
-  return cost.toFixed(2);
-};
-
 const formatGroupCredit = (cost: number | null | undefined): string =>
-  formatCustomerCredit(formatCost(cost ?? 0));
+  cost == null ? t("admin.dashboard.unavailable") : formatCustomerCredit(cost);
 
 const getQuotaUsageClass = (
-  used: number,
+  used: number | null | undefined,
   limit: number | null | undefined,
 ): string => {
-  if (!limit || limit <= 0) {
+  if (used == null || !limit || limit <= 0) {
     return "font-medium text-ink-soft";
   }
   const ratio = used / limit;
@@ -6029,22 +6017,14 @@ const loadUsageSummary = async () => {
   }
   usageLoading.value = true;
   try {
-    const data = await adminAPI.groups.getUsageSummary();
-    const map = new Map<number, GroupUsageSummary>();
-    for (const item of data) {
-      map.set(item.group_id, {
-        today_cost: item.today_cost,
-        yesterday_cost: item.yesterday_cost,
-        total_cost: item.total_cost,
-      });
-    }
-    usageMap.value = map;
+    const data = await adminAPI.groups.getUsageSummary({ sections: true });
+    usageMap.value = new Map(data.map((item) => [item.group_id, item]));
     usageIncomplete.value = false;
   } catch (error) {
+    usageMap.value = new Map();
     if (isUsageStatsIncomplete(error)) {
       // 可重试的业务态，不是故障：不污染 console error 基线。
       usageIncomplete.value = true;
-      usageMap.value = new Map();
       return;
     }
     console.error("Error loading group usage summary:", error);

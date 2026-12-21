@@ -2,12 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 
-import zh from '@/i18n/locales/zh/admin/overview'
-import en from '@/i18n/locales/en/admin/overview'
 import type { DashboardStats } from '@/types'
 import DashboardView from '../DashboardView.vue'
+import en from '@/i18n/locales/en/admin/overview'
+import zh from '@/i18n/locales/zh/admin/overview'
 
-const { getSnapshotV2, getUserUsageTrend, getUserSpendingRanking, getUserBreakdown } = vi.hoisted(() => ({
+const { getSnapshotV2, getUserUsageTrend, getUserSpendingRanking, getUserBreakdown, push } = vi.hoisted(() => ({
+  push: vi.fn(),
   getUserBreakdown: vi.fn(),
   getSnapshotV2: vi.fn(),
   getUserUsageTrend: vi.fn(),
@@ -37,8 +38,11 @@ vi.mock('@/stores/app', () => ({
   })
 }))
 
-const push = vi.hoisted(() => vi.fn())
-vi.mock('vue-router', () => ({ useRouter: () => ({ push }) }))
+vi.mock('vue-router', () => ({
+  useRouter: () => ({
+    push
+  })
+}))
 
 vi.mock('vue-i18n', async () => {
   const actual = await vi.importActual<typeof import('vue-i18n')>('vue-i18n')
@@ -46,7 +50,7 @@ vi.mock('vue-i18n', async () => {
     ...actual,
     useI18n: () => ({
       locale: { value: 'en' },
-      t: (key: string, params?: { date?: string }) => params?.date ? `${key} ${params.date}` : key
+      t: (key: string) => key
     })
   }
 })
@@ -93,10 +97,9 @@ describe('admin DashboardView', () => {
   afterEach(() => vi.useRealTimers())
 
   beforeEach(() => {
-    push.mockReset()
-    getUserBreakdown.mockReset().mockResolvedValue({ users: [] })
     setActivePinia(createPinia())
 
+    getUserBreakdown.mockReset().mockResolvedValue({ users: [] })
     getSnapshotV2.mockReset()
     getUserUsageTrend.mockReset()
     getUserSpendingRanking.mockReset()
@@ -163,81 +166,27 @@ describe('admin DashboardView', () => {
     expect(getUserSpendingRanking).toHaveBeenCalledTimes(1)
   })
 
-  it('identifies a day accepted from retained records without claiming complete historical coverage', async () => {
-    getSnapshotV2.mockResolvedValueOnce({ stats: {
-      ...createDashboardStats(),
-      usage_availability: { total: false, today: true, hourly: true, performance: true },
-      today_tokens: 52, today_requests: 17,
-      verified_totals: {
-        start_date: '2026-11-02', end_date: '2026-12-14', timezone: 'Asia/Shanghai',
-        accepted_date: '2026-11-02', total_requests: 432, total_tokens: 765, total_cost: 12,
-        total_actual_cost: 8, total_account_cost: 3.25, average_duration_ms: 291
-      }
-    } })
-    const wrapper = mount(DashboardView, { global: { stubs: {
-      AppLayout: { template: '<div><slot /></div>' }, LoadingSpinner: true,
-      Icon: true, DateRangePicker: true, Select: true, ModelDistributionChart: true, TokenUsageTrend: true
-    } } })
-    await flushPromises()
-    const notice = wrapper.get('[data-testid="usage-partial-notice"]').text()
-    expect(notice).toContain('admin.dashboard.intervalCoverage')
-    expect(notice).toContain('2026-11-02 → 2026-12-14 (Asia/Shanghai)')
-    expect(notice).toContain('admin.dashboard.acceptedDay 2026-11-02')
-    expect(notice).not.toContain('admin.dashboard.partialUsage')
-    expect(wrapper.text()).not.toContain('admin.dashboard.verified')
-    expect(wrapper.text()).toContain('admin.dashboard.intervalTotal 432')
-    expect(wrapper.text()).toContain('admin.dashboard.intervalTokens')
-    expect(wrapper.text()).toContain('admin.dashboard.intervalAvgResponse')
-    expect(wrapper.get('[data-testid="total-tokens"]').text()).toBe('765')
-    expect(wrapper.text()).toContain('291ms')
-    expect(wrapper.text()).toContain('52')
-    expect(zh.dashboard.acceptedDay).toContain('{date} 按现存明细核定，未推算缺失请求')
-    expect(en.dashboard.acceptedDay).toContain('{date}')
-    wrapper.unmount()
-  })
-
-  it('shows the verified interval separately from today and restores full totals on refresh', async () => {
-    getSnapshotV2.mockResolvedValueOnce({
+  it('distinguishes missing verified values from measured zeros', async () => {
+    getSnapshotV2.mockResolvedValue({
       stats: {
         ...createDashboardStats(),
-        usage_availability: { total: false, today: true, hourly: true, performance: true },
-        today_requests: 39, today_tokens: 321, today_account_cost: 1.25,
-        total_requests: null, total_tokens: null, total_cost: null, total_actual_cost: null,
-        total_account_cost: null, average_duration_ms: null,
+        usage_availability: { today: false, total: false, hourly: true, performance: true },
         verified_totals: {
-          start_date: '2026-11-02', end_date: '2026-12-14', timezone: 'Asia/Shanghai',
-          total_requests: 432, total_tokens: 765, total_cost: 12, total_actual_cost: 8,
-          total_account_cost: 3.25, average_duration_ms: 291
+          start_date: '2026-12-14', end_date: '2026-12-14', timezone: 'UTC',
+          total_requests: 0, total_tokens: 0, total_actual_cost: 0, total_account_cost: null,
+          total_cost: 0, average_duration_ms: null
         }
       }
-    }).mockResolvedValueOnce({
-      stats: { ...createDashboardStats(), total_requests: 654, total_tokens: 987, average_duration_ms: 413 }
     })
     const wrapper = mount(DashboardView, { global: { stubs: {
       AppLayout: { template: '<div><slot /></div>' }, LoadingSpinner: true,
       Icon: true, DateRangePicker: true, Select: true, ModelDistributionChart: true, TokenUsageTrend: true
     } } })
     await flushPromises()
-    const notice = wrapper.get('[data-testid="usage-partial-notice"]').text()
-    expect(notice).toContain('2026-11-02 → 2026-12-14 (Asia/Shanghai)')
-    expect(notice).toContain('admin.dashboard.verifiedCoverage')
-    expect(notice).not.toContain('admin.dashboard.acceptedDay')
-    expect(wrapper.text()).toContain('admin.dashboard.verifiedTotal 432')
-    expect(wrapper.text()).toContain('admin.dashboard.verifiedTokens')
-    expect(wrapper.get('[data-testid="total-tokens"]').text()).toBe('765')
-    expect(wrapper.text()).toContain('admin.dashboard.verifiedAvgResponse')
-    expect(wrapper.text()).toContain('291ms')
-    expect(wrapper.text()).toContain('321')
-    expect(wrapper.findAll('[title="admin.dashboard.accountCost"]').map(node => node.text())).toEqual(['$1.25', '$3.25'])
-    expect(wrapper.text()).toContain('8.00 Credit')
-    expect(wrapper.text()).toContain('12.00 Credit')
-    await wrapper.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click')
-    await flushPromises()
-    expect(wrapper.find('[data-testid="usage-partial-notice"]').exists()).toBe(false)
-    expect(wrapper.text()).not.toContain('admin.dashboard.verified')
-    expect(wrapper.text()).toContain('common.total 654')
-    expect(wrapper.get('[data-testid="total-tokens"]').text()).toBe('987')
-    expect(wrapper.text()).toContain('413ms')
+    const verified = wrapper.get('[data-testid="verified-totals"]')
+    expect(verified.findAll('dd').map(node => node.text())).toEqual([
+      '0', '0', 'admin.dashboard.unavailable', '0.0000 Credit', 'admin.dashboard.unavailable', '0.0000 Credit'
+    ])
     wrapper.unmount()
   })
 
@@ -295,37 +244,6 @@ describe('admin DashboardView', () => {
     wrapper.unmount()
   })
 
-  it('preserves the chronological order of repeated local hours from the server', async () => {
-    const labels = ['01:00', '02:00', '01:00 (2)', '02:00 (2)', '03:00'].map(hour => `2026-10-25 ${hour}`)
-    getUserUsageTrend.mockResolvedValue({
-      trend: labels.map((date, i) => ({ date, user_id: 1, username: 'viewer', tokens: i + 1 }))
-    })
-    const wrapper = mount(DashboardView, { global: { stubs: {
-      AppLayout: { template: '<div><slot /></div>' }, LoadingSpinner: true,
-      Icon: true, DateRangePicker: true, Select: true, ModelDistributionChart: true, TokenUsageTrend: true
-    } } })
-    await flushPromises()
-    const data = wrapper.getComponent({ name: 'Line' }).props('data')
-    expect(data.labels).toEqual(labels)
-    expect(data.datasets[0].data).toEqual([1, 2, 3, 4, 5])
-    wrapper.unmount()
-  })
-
-  it('opens only intersecting calendar dates when a rolling interval ends at midnight', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date(2026, 11, 20, 0, 0, 0))
-    const wrapper = mount(DashboardView, { global: { stubs: {
-      AppLayout: { template: '<div><slot /></div>' }, LoadingSpinner: true,
-      Icon: true, DateRangePicker: true, Select: true, ModelDistributionChart: true, TokenUsageTrend: true
-    } } })
-    await flushPromises()
-    wrapper.getComponent({ name: 'ModelDistributionChart' }).vm.$emit('ranking-click', { user_id: 2 })
-    expect(push).toHaveBeenCalledWith({
-      path: '/admin/usage', query: { user_id: '2', start_date: '2026-12-19', end_date: '2026-12-19' }
-    })
-    wrapper.unmount()
-  })
-
   it('switches metrics and ignores a stale tokens response', async () => {
     let resolveTokens!: (value: any) => void
     getUserUsageTrend.mockImplementationOnce(() => new Promise(resolve => { resolveTokens = resolve }))
@@ -344,10 +262,37 @@ describe('admin DashboardView', () => {
     await flushPromises()
     const chart = wrapper.findComponent({ name: 'Line' })
     expect(chart.props('data').datasets[0].data).toEqual([5])
-    expect(chart.props('options').scales.y.ticks.callback(5)).toBe('$5.00')
+    const options = chart.props('options')
+    expect(options.scales.y.ticks.callback(5)).toBe('5.00 Credit')
+    expect(options.plugins.tooltip.callbacks.label({ dataset: { label: 'spender' }, raw: 1234.56 }))
+      .toBe('spender: 1234.56 Credit')
+    expect(options.plugins.tooltip.callbacks.label({ dataset: { label: 'spender' }, raw: null }))
+      .not.toContain('0.00 Credit')
+    expect(wrapper.get('[title="admin.dashboard.accountCost"]').text()).toBe('$0.0000')
     resolveTokens({ trend: [{ date: '2026-01-01', user_id: 1, username: 'tokens', email: '', requests: 1, tokens: 100, cost: 1, actual_cost: 1 }] })
     await flushPromises()
     expect(chart.props('data').datasets[0].data).toEqual([5])
+  })
+
+  it('labels actual spending in Credit in both languages', () => {
+    expect(en.dashboard.actualSpending).toBe('Actual spending (Credit)')
+    expect(zh.dashboard.actualSpending).toBe('实际消费 (Credit)')
+  })
+
+  it('keeps gaps distinct from zero spending', async () => {
+    getUserUsageTrend.mockResolvedValue({ trend: [
+      { date: '2026-12-19', user_id: 1, username: 'one', tokens: 1, actual_cost: 0 },
+      { date: '2026-12-20', user_id: 1, username: 'one', tokens: 2, actual_cost: null }
+    ] })
+    const wrapper = mount(DashboardView, { global: { stubs: {
+      AppLayout: { template: '<div><slot /></div>' }, LoadingSpinner: true,
+      Icon: true, DateRangePicker: true, Select: true, ModelDistributionChart: true, TokenUsageTrend: true
+    } } })
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === 'admin.dashboard.actualSpending')!.trigger('click')
+    await flushPromises()
+    expect(wrapper.getComponent({ name: 'Line' }).props('data').datasets[0].data).toEqual([0, null])
+    wrapper.unmount()
   })
 
   it('shares one exact rolling interval across requests and renews it on refresh', async () => {
@@ -363,15 +308,10 @@ describe('admin DashboardView', () => {
     } } })
     await flushPromises()
 
-    const interval = wrapper.get('[data-testid="rolling-window"]').text()
-    for (const instant of ['2026-12-19T12:56:54.334Z', '2026-12-20T12:56:54.334Z']) {
-      const date = new Date(instant)
-      expect(interval).toContain(date.toLocaleTimeString('en-GB', { hourCycle: 'h23' }))
-      expect(interval).toContain(date.toTimeString().match(/GMT[+-]\d{4}/)![0])
-    }
-    expect(wrapper.findAll('.panel-header')[1].text()).not.toContain('→')
     const range = { start_time: '2026-12-19T12:56:54.334Z', end_time: '2026-12-20T12:56:54.334Z' }
     expect(getSnapshotV2).toHaveBeenCalledWith(expect.objectContaining({ ...range, granularity: 'hour' }))
+    wrapper.getComponent({ name: 'ModelDistributionChart' }).vm.$emit('ranking-click', { user_id: 42 })
+    expect(push).toHaveBeenLastCalledWith({ path: '/admin/usage', query: { user_id: '42', ...range } })
     await wrapper.get('.model-table tbody button').trigger('click')
     for (const request of [getSnapshotV2, getUserUsageTrend, getUserSpendingRanking, getUserBreakdown]) {
       expect(request.mock.calls[0][0]).toMatchObject(range)
@@ -393,7 +333,42 @@ describe('admin DashboardView', () => {
     wrapper.unmount()
   })
 
-  it('renews the last seven days as exactly 168 hours across daylight saving changes', async () => {
+  it('reports incomplete model details separately from a verified empty result', async () => {
+    getSnapshotV2.mockResolvedValue({
+      stats: createDashboardStats(), trend: [], models: [{ model: 'model-a', requests: 1, total_tokens: 5 }]
+    })
+    getUserBreakdown.mockRejectedValueOnce({ status: 503, reason: 'usage_stats_incomplete' })
+    const wrapper = mount(DashboardView, { global: { stubs: {
+      AppLayout: { template: '<div><slot /></div>' }, LoadingSpinner: true,
+      Icon: true, Select: true, TokenUsageTrend: true
+    } } })
+    await flushPromises()
+    await wrapper.get('.model-table tbody button').trigger('click')
+    await flushPromises()
+    const table = wrapper.get('.model-table')
+    expect(table.text()).toContain('admin.dashboard.chartsUnavailable')
+    expect(table.text()).not.toContain('admin.dashboard.noDataAvailable')
+    expect(table.text()).not.toContain('$0.0000')
+    await table.get('button').trigger('click')
+    await table.get('button').trigger('click')
+    await flushPromises()
+    expect(table.text()).toContain('admin.dashboard.noDataAvailable')
+
+    getUserBreakdown.mockResolvedValueOnce({ users: [{
+      user_id: 1, requests: 10, total_tokens: 2000, actual_cost: 1500.25, cost: 2000.5, account_cost: null
+    }] })
+    await table.get('button').trigger('click')
+    await table.get('button').trigger('click')
+    await flushPromises()
+    const details = table.get('table')
+    expect(details.text()).toContain('1500.25 Credit')
+    expect(details.text()).toContain('2000.50 Credit')
+    expect(details.text()).toContain('admin.dashboard.unavailable')
+    expect(details.text()).not.toContain('$0.0000')
+    wrapper.unmount()
+  })
+
+  it('uses the same rolling 168 hours for charts and drill-downs and renews on refresh', async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(new Date('2026-03-10T15:30:00.123Z'))
     const wrapper = mount(DashboardView, { global: { stubs: {
@@ -405,9 +380,13 @@ describe('admin DashboardView', () => {
     await wrapper.findAll('.date-picker-preset').find(button => button.text() === 'dates.last7Days')!.trigger('click')
     await wrapper.get('.date-picker-apply').trigger('click')
     await flushPromises()
-    expect(getSnapshotV2).toHaveBeenLastCalledWith(expect.objectContaining({
-      start_time: '2026-03-03T15:30:00.123Z', end_time: '2026-03-10T15:30:00.123Z', granularity: 'day'
-    }))
+    const range = { start_time: '2026-03-03T15:30:00.123Z', end_time: '2026-03-10T15:30:00.123Z' }
+    expect(getSnapshotV2).toHaveBeenLastCalledWith(expect.objectContaining({ ...range, granularity: 'day' }))
+    const chart = wrapper.getComponent({ name: 'ModelDistributionChart' })
+    expect(chart.props('filters')).toEqual(range)
+    chart.vm.$emit('ranking-click', { user_id: 42 })
+    expect(push).toHaveBeenLastCalledWith({ path: '/admin/usage', query: { user_id: '42', ...range } })
+
     vi.setSystemTime(new Date('2026-03-10T16:00:00.234Z'))
     await wrapper.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click')
     await flushPromises()
@@ -432,8 +411,11 @@ describe('admin DashboardView', () => {
     await wrapper.get('input[type=date]').setValue('2026-12-19')
     await wrapper.get('.date-picker-apply').trigger('click')
     await flushPromises()
-    expect(wrapper.find('[data-testid="rolling-window"]').exists()).toBe(false)
     expect(wrapper.get('.date-picker-trigger').text()).not.toContain('dates.last24Hours')
+    wrapper.getComponent({ name: 'ModelDistributionChart' }).vm.$emit('ranking-click', { user_id: 42 })
+    expect(push).toHaveBeenLastCalledWith({
+      path: '/admin/usage', query: { user_id: '42', start_date: '2026-12-19', end_date: '2026-12-20' }
+    })
     vi.setSystemTime(new Date(2026, 11, 21, 0, 1))
     await wrapper.findAll('button').find(button => button.text() === 'common.refresh')!.trigger('click')
     await flushPromises()

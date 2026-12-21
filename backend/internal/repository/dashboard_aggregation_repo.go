@@ -98,15 +98,16 @@ func (r *dashboardAggregationRepository) AggregateRange(ctx context.Context, sta
 	if err != nil {
 		return err
 	}
-	quarantined, err := loadQuarantinedRepairDays(ctx, tx, dayStart, dayEnd)
+	days, hasGap, err := loadDashboardRepairDays(ctx, tx, dayStart, dayEnd)
 	if err != nil {
 		return err
 	}
 	txRepo := newDashboardAggregationRepositoryWithSQL(tx)
 	var incomplete error
+	now := r.now()
 	for day := dayStart; day.Before(dayEnd); day = day.AddDate(0, 0, 1) {
 		next := day.AddDate(0, 0, 1)
-		if _, blocked := quarantined[day.UTC()]; blocked {
+		if days[day.UTC()] == "quarantine" {
 			incomplete = service.ErrUsageStatsIncomplete
 			continue
 		}
@@ -121,6 +122,11 @@ func (r *dashboardAggregationRepository) AggregateRange(ctx context.Context, sta
 				return err
 			}
 			incomplete = service.ErrUsageStatsIncomplete
+			continue
+		}
+		// A gap pins the watermark. A published closed day stays valid until
+		// its source changes and the repair trigger increments its generation.
+		if hasGap && days[day.UTC()] == "clean" && !next.After(now) {
 			continue
 		}
 		first, last := hourStart, hourEnd
@@ -290,32 +296,34 @@ func quarantineUsageRepairDay(ctx context.Context, q sqlExecutor, day, next time
 	return nil
 }
 
-// loadQuarantinedRepairDays 返回范围内已被持久隔离（quarantine）的日，
-// 这些日不得被聚合/重算覆盖，即使 raw_safe_from 已经越过它们。
-func loadQuarantinedRepairDays(ctx context.Context, q sqlExecutor, start, end time.Time) (map[time.Time]struct{}, error) {
-	loc := timezone.Location()
-	rows, err := q.QueryContext(ctx, `SELECT day_start
-		FROM usage_stats_repair_days
-		WHERE timezone_name = $1
-			AND state = 'quarantine'
-			AND day_start >= $2
-			AND day_start < $3`, timezone.Name(), start.In(loc).UTC(), end.In(loc).UTC())
+// Only a matching published day can be reused. Explicit recomputes always
+// rebuild the entire safe range and reject any quarantine.
+func loadDashboardRepairDays(ctx context.Context, q sqlExecutor, start, end time.Time) (map[time.Time]string, bool, error) {
+	rows, err := q.QueryContext(ctx, `SELECT day_start, state
+		FROM usage_stats_repair_days r
+		WHERE timezone_name = $1 AND day_start >= $2 AND day_start < $3
+			AND (state = 'quarantine' OR (
+				state = 'clean' AND generation = applied_generation
+				AND EXISTS (SELECT 1 FROM usage_dashboard_daily d
+					WHERE d.bucket_date = (r.day_start AT TIME ZONE $1)::date
+					AND r.day_end = (d.bucket_date + 1)::timestamp AT TIME ZONE $1)
+			))`, timezone.Name(), start.UTC(), end.UTC())
 	if err != nil {
-		return nil, fmt.Errorf("read quarantined usage statistics days: %w", err)
+		return nil, false, fmt.Errorf("read dashboard repair days: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
-	quarantined := make(map[time.Time]struct{})
-	var dayStart time.Time
+	days := make(map[time.Time]string)
+	hasGap := false
 	for rows.Next() {
-		if err := rows.Scan(&dayStart); err != nil {
-			return nil, err
+		var dayStart time.Time
+		var state string
+		if err := rows.Scan(&dayStart, &state); err != nil {
+			return nil, false, err
 		}
-		quarantined[dayStart.UTC()] = struct{}{}
+		days[dayStart.UTC()] = state
+		hasGap = hasGap || state == "quarantine"
 	}
-	if err := rows.Err(); err != nil {
-		return nil, err
-	}
-	return quarantined, nil
+	return days, hasGap, rows.Err()
 }
 
 // quarantineUnsafeUsageRepairRange runs after the group-state lock and before any bucket mutation.
@@ -324,12 +332,12 @@ func quarantineUnsafeUsageRepairRange(ctx context.Context, tx *sql.Tx, start, en
 	if err != nil {
 		return false, err
 	}
-	quarantined, err := loadQuarantinedRepairDays(ctx, tx, start, end)
+	days, _, err := loadDashboardRepairDays(ctx, tx, start, end)
 	if err != nil {
 		return false, err
 	}
 	for day := start; day.Before(end); day = day.AddDate(0, 0, 1) {
-		if _, blocked := quarantined[day.UTC()]; blocked {
+		if days[day.UTC()] == "quarantine" {
 			// 范围内任一已有隔离日即整体拒绝：重算会先 DELETE 再重建，绝不能用
 			// 不完整明细覆盖已隔离的旧桶。
 			return true, nil

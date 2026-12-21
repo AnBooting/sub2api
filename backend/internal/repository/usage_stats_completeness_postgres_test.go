@@ -81,7 +81,8 @@ func TestReview29DashboardPartialHistoryKeepsSafeToday(t *testing.T) {
 	review29Exec(t, db, `CREATE TABLE users(created_at timestamptz, deleted_at timestamptz);
 	CREATE TABLE api_keys(status text, deleted_at timestamptz);
 	CREATE TABLE accounts(status text, schedulable boolean, rate_limited_at timestamptz, rate_limit_reset_at timestamptz, overload_until timestamptz, deleted_at timestamptz);
-	INSERT INTO users(created_at) VALUES(clock_timestamp())`)
+	INSERT INTO users(created_at) VALUES(clock_timestamp());
+	UPDATE usage_stats_repair_days SET state='clean',applied_generation=generation WHERE state='dirty'`)
 	for _, raw := range []bool{false, true} {
 		var got *DashboardStats
 		var err error
@@ -99,6 +100,12 @@ func TestReview29DashboardPartialHistoryKeepsSafeToday(t *testing.T) {
 		var payload map[string]any
 		require.NoError(t, json.Unmarshal(data, &payload))
 		require.Nil(t, payload["total_actual_cost"])
+		if raw {
+			require.NotContains(t, payload, "verified_totals")
+		} else {
+			require.Contains(t, payload, "verified_totals")
+			require.Equal(t, float64(5), payload["verified_totals"].(map[string]any)["total_actual_cost"])
+		}
 	}
 	review29Exec(t, db, `DELETE FROM usage_stats_repair_control`)
 	got, err := repo.GetDashboardStats(context.Background())
@@ -297,6 +304,139 @@ func TestReview29GroupContinuousPrefixAndExplicitReconciliation(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	require.Equal(t, float64(11), rows[0].TotalCost)
+}
+
+func TestDashboardVerifiedTotalsOnlyIncludeConsecutivePublishedDays(t *testing.T) {
+	setGroupUsageRollupTestTimezone(t)
+	db := review29DB(t)
+	review29Exec(t, db, `UPDATE usage_stats_repair_control SET raw_safe_from='2026-08-12 06:00+08';
+	INSERT INTO usage_logs(created_at,input_tokens,output_tokens,cache_creation_tokens,cache_read_tokens,total_cost,actual_cost,account_stats_cost,account_rate_multiplier,duration_ms) VALUES
+	('2026-08-12 10:00+08',999,0,0,0,90,90,90,1,1),
+	('2026-08-13 01:00+08',5,3,1,1,3,2,1,2,100),
+	('2026-08-14 15:00+08',2,1,1,1,4,1,3,2,200),
+	('2026-08-14 18:00+08',2,1,1,1,5,1,1,2,901),
+	('2026-08-15 01:00+08',321,0,0,0,100,80,90,1,7000);
+	INSERT INTO usage_dashboard_daily(bucket_date,total_requests,actual_cost) VALUES('2026-08-12',431,999)`)
+	today := time.Date(2026, 8, 15, 0, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	ctx := context.Background()
+	agg := newDashboardAggregationRepositoryWithSQL(db)
+	require.NoError(t, agg.AggregateRange(ctx, today.AddDate(0, 0, -2), today.Add(2*time.Hour)))
+	review29Exec(t, db, `UPDATE usage_stats_repair_days SET state='clean',applied_generation=generation WHERE state='dirty'`)
+	repo := newUsageLogRepositoryWithSQL(nil, db)
+	read := func() map[string]any {
+		t.Helper()
+		var stats DashboardStats
+		require.NoError(t, repo.fillDashboardUsageStatsAggregated(ctx, &stats, today, today.Add(12*time.Hour)))
+		data, err := json.Marshal(stats)
+		require.NoError(t, err)
+		var payload map[string]any
+		require.NoError(t, json.Unmarshal(data, &payload))
+		require.False(t, stats.UsageAvailability.Total)
+		for _, field := range []string{"total_requests", "total_tokens", "total_cost", "total_actual_cost", "total_account_cost", "average_duration_ms"} {
+			require.Contains(t, payload, field)
+			require.Nil(t, payload[field])
+		}
+		return payload
+	}
+	got := read()
+	require.Equal(t, float64(321), got["today_tokens"])
+	require.Equal(t, map[string]any{
+		"start_date": "2026-08-13", "end_date": "2026-08-14", "timezone": "Asia/Shanghai",
+		"total_requests": float64(3), "total_tokens": float64(20), "total_cost": float64(12),
+		"total_actual_cost": float64(4), "total_account_cost": float64(10), "average_duration_ms": 1201.0 / 3,
+	}, got["verified_totals"])
+	review29Exec(t, db, `UPDATE usage_stats_repair_days SET applied_generation=0 WHERE day_start='2026-08-13 00:00+08'`)
+	require.Equal(t, "2026-08-14", read()["verified_totals"].(map[string]any)["start_date"])
+	review29Exec(t, db, `UPDATE usage_stats_repair_days SET state='dirty' WHERE day_start='2026-08-14 00:00+08'`)
+	require.NotContains(t, read(), "verified_totals")
+	review29Exec(t, db, `UPDATE usage_stats_repair_days SET state='clean',applied_generation=generation WHERE state<>'quarantine';
+	UPDATE usage_stats_repair_control SET raw_safe_from='2026-08-14 00:00+08'`)
+	require.Equal(t, float64(2), read()["verified_totals"].(map[string]any)["total_requests"])
+	review29Exec(t, db, `UPDATE usage_stats_repair_control SET raw_safe_from='2026-08-14 00:01+08'`)
+	require.NotContains(t, read(), "verified_totals")
+	review29Exec(t, db, `UPDATE usage_stats_repair_control SET timezone_name='UTC',raw_safe_from='2026-08-13 00:00+08'`)
+	require.NotContains(t, read(), "verified_totals")
+}
+
+func TestDashboardVerifiedTotalsDoNotBridgeMissingDailyReport(t *testing.T) {
+	setGroupUsageRollupTestTimezone(t)
+	db := review29DB(t)
+	review29Exec(t, db, `UPDATE usage_stats_repair_control SET raw_safe_from='2026-08-10 12:00+08';
+	INSERT INTO usage_logs(created_at) VALUES('2026-08-10 15:00+08'),('2026-08-11 15:00+08'),('2026-08-12 15:00+08'),('2026-08-13 15:00+08');
+	UPDATE usage_stats_repair_days SET state='clean',applied_generation=generation WHERE state='dirty';
+	INSERT INTO usage_dashboard_daily(bucket_date,total_requests) VALUES('2026-08-11',7),('2026-08-13',2)`)
+	today := time.Date(2026, 8, 14, 0, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	var stats DashboardStats
+	repo := newUsageLogRepositoryWithSQL(nil, db)
+	require.NoError(t, repo.fillDashboardUsageStatsAggregated(context.Background(), &stats, today, today.Add(12*time.Hour)))
+	data, err := json.Marshal(stats)
+	require.NoError(t, err)
+	var payload map[string]any
+	require.NoError(t, json.Unmarshal(data, &payload))
+	require.Contains(t, payload, "verified_totals")
+	totals := payload["verified_totals"].(map[string]any)
+	require.Equal(t, "2026-08-13", totals["start_date"])
+	require.Equal(t, "2026-08-13", totals["end_date"])
+	require.Equal(t, float64(2), totals["total_requests"])
+
+	// A quarantined day in an earlier timezone still invalidates overlapping reports.
+	review29Exec(t, db, `INSERT INTO usage_stats_repair_days(timezone_name,day_start,day_end,generation,state)
+		VALUES('UTC','2026-08-12 00:00+00','2026-08-13 00:00+00',1,'quarantine')`)
+	require.NoError(t, repo.fillDashboardUsageStatsAggregated(context.Background(), &stats, today, today.Add(12*time.Hour)))
+	require.NotNil(t, stats.VerifiedTotals)
+	require.Equal(t, "2026-08-11", stats.VerifiedTotals.EndDate)
+	require.Equal(t, int64(7), stats.VerifiedTotals.TotalRequests)
+}
+
+// A quarantined day pins the global watermark. Repeating that range must not
+// rewrite already-repaired days, but an actual late insert must still refresh.
+func TestDashboardGapLeavesVerifiedBucketsUntouched(t *testing.T) {
+	setGroupUsageRollupTestTimezone(t)
+	db := review29DB(t)
+	review29Exec(t, db, `UPDATE usage_stats_repair_control SET raw_safe_from='2026-08-11 00:00+08';
+	INSERT INTO usage_logs(created_at,actual_cost) VALUES
+		('2026-08-11 13:00+08',5),('2026-08-12 13:00+08',7),
+		('2026-08-13 13:00+08',11),('2026-08-14 10:00+08',13);
+	UPDATE usage_stats_repair_days SET state='quarantine',reason_code='billing_usage_gap' WHERE day_start='2026-08-12 00:00+08'`)
+	day := time.Date(2026, 8, 11, 0, 0, 0, 0, time.FixedZone("CST", 8*3600))
+	ctx := context.Background()
+	repo := newDashboardAggregationRepositoryWithSQL(db)
+	now := day.Add(84 * time.Hour)
+	repo.clock = func() time.Time { return now }
+	require.ErrorIs(t, repo.AggregateRange(ctx, day, now), service.ErrUsageStatsIncomplete)
+	review29Exec(t, db, `UPDATE usage_stats_repair_days SET state='clean',applied_generation=generation WHERE state='dirty';
+	UPDATE usage_dashboard_daily SET computed_at='epoch';
+	UPDATE usage_dashboard_hourly SET computed_at='epoch'`)
+	require.ErrorIs(t, repo.AggregateRange(ctx, day, now), service.ErrUsageStatsIncomplete)
+	var days, hours, refreshed int
+	require.NoError(t, db.QueryRow(`SELECT
+		(SELECT COUNT(*) FROM usage_dashboard_daily WHERE computed_at='epoch'),
+		(SELECT COUNT(*) FROM usage_dashboard_hourly WHERE computed_at='epoch'),
+		(SELECT COUNT(*) FROM usage_dashboard_daily WHERE bucket_date='2026-08-14' AND computed_at>'epoch')`).Scan(&days, &hours, &refreshed))
+	require.Equal(t, 2, days)
+	require.Equal(t, 2, hours)
+	require.Equal(t, 1, refreshed)
+	review29Exec(t, db, `DELETE FROM usage_dashboard_daily WHERE bucket_date='2026-08-13'`)
+	require.ErrorIs(t, repo.AggregateRange(ctx, day, now), service.ErrUsageStatsIncomplete)
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM usage_dashboard_daily
+		WHERE bucket_date='2026-08-13' AND actual_cost=11`).Scan(&refreshed))
+	require.Equal(t, 1, refreshed, "a missing report must be rebuilt even with a clean marker")
+	review29Exec(t, db, `UPDATE usage_dashboard_daily SET computed_at='epoch'`)
+	review29Exec(t, db, `INSERT INTO usage_logs(created_at,actual_cost) VALUES('2026-08-11 13:30+08',18);
+	UPDATE usage_stats_repair_days SET applied_generation=0 WHERE day_start='2026-08-13 00:00+08'`)
+	require.ErrorIs(t, repo.AggregateRange(ctx, day, now), service.ErrUsageStatsIncomplete)
+	var amount float64
+	require.NoError(t, db.QueryRow(`SELECT SUM(actual_cost),COUNT(*) FILTER (WHERE computed_at>'epoch')
+		FROM usage_dashboard_daily WHERE bucket_date<'2026-08-14'`).Scan(&amount, &refreshed))
+	require.Equal(t, 34.0, amount)
+	require.Equal(t, 2, refreshed)
+
+	review29Exec(t, db, `UPDATE usage_stats_repair_days SET state='clean',applied_generation=generation WHERE day_start='2026-08-11 00:00+08';
+	UPDATE usage_dashboard_daily SET computed_at='epoch'`)
+	require.NoError(t, repo.AggregateRange(ctx, day, day.AddDate(0, 0, 1)))
+	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM usage_dashboard_daily
+		WHERE bucket_date='2026-08-11' AND computed_at>'epoch'`).Scan(&refreshed))
+	require.Equal(t, 1, refreshed, "ordinary backfills still rebuild a clean day")
 }
 
 func TestReview29DashboardVerifiedTotalsOnlyIncludeConsecutivePublishedDays(t *testing.T) {

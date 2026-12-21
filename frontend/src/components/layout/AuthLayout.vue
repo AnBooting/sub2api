@@ -1,6 +1,14 @@
 <template>
-  <div class="flex min-h-screen flex-col bg-surface text-ink" :class="{ 'login-space': login, scenic:scene !== 'blue', paused }">
-    <header class="auth-width flex items-center justify-between gap-4 py-2">
+  <div
+    class="flex min-h-screen flex-col bg-surface text-ink"
+    :class="isClassic ? 'relative isolate' : { 'login-space': login, scenic: scene !== 'blue', paused }"
+  >
+    <ClassicBackdrop v-if="isClassic" />
+    <header v-if="isClassic" class="absolute right-4 top-2 z-20 flex items-center gap-2">
+      <ScenePicker />
+      <LocaleSwitcher />
+    </header>
+    <header v-else class="auth-width flex items-center justify-between gap-4 py-2">
       <router-link to="/home" class="flex min-w-0 items-center gap-2.5">
         <img :src="siteLogo || '/logo.svg'" alt="" class="h-8 w-8 shrink-0 object-contain" />
         <h1 class="truncate text-xl font-semibold" :class="{ 'text-white': login }">{{ siteName }}</h1>
@@ -14,10 +22,17 @@
         <div :class="{ 'dark': login }"><LocaleSwitcher /></div>
       </div>
     </header>
-    <main class="auth-backdrop flex flex-1 items-center py-10">
-      <HomeScene v-if="scene !== 'blue'" class="compact" />
-      <div class="auth-width flex justify-center lg:justify-end" :class="{ 'login-grid': login }">
-        <section v-if="login" class="login-intro">
+    <main class="flex flex-1 items-center" :class="isClassic ? 'relative justify-center px-4 py-16' : 'auth-backdrop py-10'">
+      <HomeScene v-if="!isClassic && scene !== 'blue'" class="compact" />
+      <div :class="isClassic ? 'w-full min-w-0 max-w-md' : ['auth-width flex justify-center lg:justify-end', { 'login-grid': login }]">
+        <div v-if="isClassic && appStore.publicSettingsLoaded" class="mb-8 text-center [overflow-wrap:anywhere]">
+          <router-link to="/home" class="mb-4 inline-flex h-16 w-16 overflow-hidden rounded-2xl shadow-lg shadow-primary-500/30">
+            <img :src="siteLogo || '/logo.svg'" :alt="siteName" class="h-full w-full object-contain" />
+          </router-link>
+          <h1 class="mb-2 bg-gradient-to-r from-primary-600 to-primary-500 bg-clip-text text-3xl font-bold text-transparent">{{ siteName }}</h1>
+          <p class="text-sm text-gray-500 dark:text-dark-400">{{ siteSubtitle || t('admin.settings.site.siteSubtitlePlaceholder') }}</p>
+        </div>
+        <section v-if="!isClassic && login" class="login-intro">
           <h2>{{ t('auth.orbitTitle') }}</h2>
           <p>{{ t('auth.orbitSummary') }}</p>
           <nav class="orbit-links">
@@ -25,21 +40,29 @@
             <router-link to="/key-usage">{{ t('keyUsage.title') }} <span aria-hidden="true">→</span></router-link>
           </nav>
         </section>
-        <div class="auth-panel w-full min-w-0 max-w-[28rem] bg-surface">
+        <div :class="isClassic ? 'card-glass rounded-2xl p-4 sm:p-8' : 'auth-panel w-full min-w-0 max-w-[28rem] bg-surface'">
           <slot />
-          <div v-if="$slots.footer" class="mt-5 text-center text-sm text-ink-soft">
+          <div v-if="!isClassic && $slots.footer" class="mt-5 text-center text-sm text-ink-soft">
             <slot name="footer" />
           </div>
         </div>
+        <div v-if="isClassic && $slots.footer" class="mt-6 text-center text-sm">
+          <slot name="footer" />
+        </div>
+        <footer v-if="isClassic" class="mt-8 text-center text-xs text-gray-400 [overflow-wrap:anywhere] dark:text-dark-500">
+          &copy; {{ currentYear }} {{ siteName }}. {{ t('home.footer.allRightsReserved') }}
+        </footer>
       </div>
     </main>
-    <footer class="auth-width py-4 text-xs text-ink-soft [overflow-wrap:anywhere]">
+    <footer v-if="!isClassic" class="auth-width py-4 text-xs text-ink-soft [overflow-wrap:anywhere]">
       &copy; {{ currentYear }} {{ siteName }}
     </footer>
   </div>
 </template>
 
 <script setup lang="ts">
+import ClassicBackdrop from '@/components/portal/ClassicBackdrop.vue'
+import { isClassic } from '@/composables/useInterface'
 import HomeScene from '@/components/portal/HomeScene.vue'
 import { theme as scene, paused } from '@/composables/useScene'
 import ScenePicker from '@/components/portal/ScenePicker.vue'
@@ -67,6 +90,10 @@ onMounted(() => {
 </script>
 
 <style scoped>
+.card-glass :deep(.title-block-title), .card-glass :deep(.title-block-title + p) {
+  text-align: center;
+}
+
 .scene.compact {z-index:0;}
 .auth-backdrop > :not(.scene) {position:relative;z-index:1;}
 .scenic .auth-backdrop::before, .scenic .login-intro::before {content:none;}

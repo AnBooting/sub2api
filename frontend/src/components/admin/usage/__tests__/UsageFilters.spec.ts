@@ -119,6 +119,18 @@ function deferred<T>() {
   return { promise, resolve, reject }
 }
 
+it('keeps a precise usage window out of calendar-only cleanup', async () => {
+  const filters = { ...defaultFilters(), start_time: '2026-12-19T12:56:54Z', end_time: '2026-12-20T12:56:54Z' }
+  const wrapper = mountFilters(filters)
+  await wrapper.setProps({ showActions: true })
+  expect(filters.start_date).toBe('')
+  expect(filters.end_date).toBe('')
+  expect(wrapper.get('button.btn-danger').attributes('disabled')).toBeDefined()
+  await wrapper.setProps({ modelValue: defaultFilters() })
+  expect(wrapper.get('button.btn-danger').attributes('disabled')).toBeUndefined()
+  wrapper.unmount()
+})
+
 describe('UsageFilters — user search dropdown', () => {
   beforeEach(() => {
     vi.useFakeTimers()

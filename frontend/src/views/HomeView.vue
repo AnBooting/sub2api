@@ -11,6 +11,19 @@
     <div v-else v-html="homeContent"></div>
   </div>
 
+  <ClassicHome
+    v-else-if="isClassic"
+    :compact="compactHomeEnabled"
+    :site-name="siteName"
+    :site-logo="siteLogo"
+    :site-subtitle="siteSubtitle"
+    :doc-url="docUrl"
+    :github-url="githubUrl"
+    :show-model-plaza="showModelPlazaEntry"
+    :dashboard="isAuthenticated ? dashboardPath : undefined"
+    :user-initial="authStore.user?.email?.charAt(0).toUpperCase()"
+  />
+
   <!-- 紧凑首页：品牌、一句说明、一个入口 -->
   <div
     v-else-if="compactHomeEnabled"
@@ -24,6 +37,7 @@
           <span class="brand-name min-w-0 truncate">{{ siteName }}</span>
         </div>
         <div class="flex max-w-full shrink-0 flex-wrap items-center justify-end gap-1.5">
+          <ScenePicker />
           <LocaleSwitcher />
           <a
             v-if="docUrl"
@@ -317,6 +331,8 @@
 
 <script setup lang="ts">
 import { computed, onMounted } from 'vue'
+import ClassicHome from '@/components/portal/ClassicHome.vue'
+import { isClassic } from '@/composables/useInterface'
 import ScenePicker from '@/components/portal/ScenePicker.vue'
 import { paused } from '@/composables/useScene'
 import HomeScene from '@/components/portal/HomeScene.vue'

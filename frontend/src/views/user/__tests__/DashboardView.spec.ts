@@ -15,11 +15,20 @@ vi.mock('@/components/layout/AppLayout.vue', () => ({ default: { template: '<mai
 vi.mock('@/components/user/dashboard/UserDashboardStats.vue', () => ({ default: { template: '<div />' } }))
 vi.mock('@/components/user/dashboard/UserDashboardRecentUsage.vue', () => ({ default: { template: '<div class="recent" />' } }))
 vi.mock('@/components/user/dashboard/UserDashboardCharts.vue', () => ({ default: {
-  name: 'UserDashboardCharts', props: ['trend', 'failed', 'incomplete', 'groups'], template: '<div />',
+  name: 'UserDashboardCharts', props: ['trend', 'failed', 'incomplete', 'groups', 'sectionErrors'], template: '<div />',
 } }))
 
 describe('Personal dashboard range', () => {
   beforeAll(initI18n)
+
+  it('keeps key navigation available without treating unknown history as an unfinished first request', async () => {
+    api.getDashboardStats.mockResolvedValueOnce({ active_api_keys: 1, total_requests: null, today_requests: 0 })
+    api.getDashboardSnapshotV2.mockResolvedValueOnce({ trend: [], models: [], groups: [] })
+    const view = mount(DashboardView, { global: { plugins: [i18n], stubs: { RouterLink: { template: '<a><slot /></a>' } } } })
+    await flushPromises()
+    expect(view.get('nav').findAll('a span').map(item => item.text())).toEqual(['✓', '—', '—'])
+    view.unmount()
+  })
 
   it('updates both requests and ignores the earlier response after a range change', async () => {
     let finish!: (data: unknown) => void
@@ -33,7 +42,7 @@ describe('Personal dashboard range', () => {
     charts.vm.$emit('update:granularity', 'hour')
     await flushPromises()
     const dates = { start_date: '2026-10-01', end_date: '2026-10-07' }
-    expect(api.getDashboardSnapshotV2).toHaveBeenLastCalledWith({ ...dates, granularity: 'hour', include_group_stats: true })
+    expect(api.getDashboardSnapshotV2).toHaveBeenLastCalledWith({ ...dates, granularity: 'hour', include_group_stats: true, allow_partial: true })
     expect(api.query).toHaveBeenLastCalledWith({ ...dates, page: 1, page_size: 5 })
     finish({ trend: [{ requests: 99 }], models: [] })
     await flushPromises()
@@ -54,6 +63,20 @@ describe('Personal dashboard range', () => {
     expect(view.get('[role="alert"]').text()).toContain(i18n.global.t('usage.statsUnavailable'))
     view.unmount()
     log.mockRestore()
+  })
+
+  it('replaces the previous trend with section errors while retaining groups', async () => {
+    api.getDashboardSnapshotV2.mockResolvedValueOnce({ trend: [{ requests: 9 }], models: [], groups: [] })
+      .mockResolvedValueOnce({ groups: [{ group_name: 'Team' }], section_errors: { trend: 'usage_stats_incomplete', models: 'failed' } })
+    const view = mount(DashboardView, { global: { plugins: [i18n], stubs: { RouterLink: true } } })
+    await flushPromises()
+    const charts = view.getComponent({ name: 'UserDashboardCharts' })
+    charts.vm.$emit('update:startDate', '2026-10-01')
+    await flushPromises()
+    expect(charts.props('sectionErrors')).toEqual({ trend: 'usage_stats_incomplete', models: 'failed' })
+    expect(charts.props('trend')).toEqual([])
+    expect(charts.props('groups')).toEqual([{ group_name: 'Team' }])
+    view.unmount()
   })
 
   it('reports an unavailable snapshot separately from a successful empty range', async () => {

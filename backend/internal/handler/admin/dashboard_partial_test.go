@@ -18,7 +18,7 @@ type partialDashboardRepo struct {
 	dashboardUsageRepoCapture
 	availabilityErr error
 	statsErr        error
-	verifiedTotals  *usagestats.DashboardVerifiedTotals
+	verified        *usagestats.DashboardVerifiedTotals
 }
 
 func (r *partialDashboardRepo) CheckUsageStatsAvailable(context.Context, time.Time, time.Time) error {
@@ -28,7 +28,7 @@ func (r *partialDashboardRepo) CheckUsageStatsAvailable(context.Context, time.Ti
 func (r *partialDashboardRepo) GetDashboardStats(context.Context) (*usagestats.DashboardStats, error) {
 	return &usagestats.DashboardStats{
 		TotalUsers: 8, TotalActualCost: 999, TodayActualCost: 5,
-		VerifiedTotals:    r.verifiedTotals,
+		VerifiedTotals:    r.verified,
 		UsageAvailability: &usagestats.DashboardUsageAvailability{Today: true, Hourly: true, Performance: true},
 	}, r.statsErr
 }
@@ -75,25 +75,31 @@ func TestDashboardPartialHTTPPreservesCardsAndUptime(t *testing.T) {
 	}
 }
 
-func TestDashboardSnapshotRefreshesRevokedAcceptance(t *testing.T) {
+func TestDashboardRefreshRechecksPublishedDays(t *testing.T) {
 	resetDashboardReadCachesForTest()
 	t.Cleanup(resetDashboardReadCachesForTest)
-	repo := &partialDashboardRepo{verifiedTotals: &usagestats.DashboardVerifiedTotals{AcceptedDate: "2026-08-14"}}
+	repo := &partialDashboardRepo{verified: &usagestats.DashboardVerifiedTotals{
+		StartDate: "2026-08-11", EndDate: "2026-08-12", TotalRequests: 5,
+	}}
 	handler := NewDashboardHandler(service.NewDashboardService(repo, nil, nil, nil), nil)
 	router := gin.New()
 	router.GET("/snapshot", handler.GetSnapshotV2)
-	const path = "/snapshot?start_date=2026-08-15&end_date=2026-08-15"
-	rec := httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest("GET", path, nil))
-	require.Equal(t, 200, rec.Code)
-	require.Contains(t, rec.Body.String(), `"accepted_date":"2026-08-14"`)
-	repo.verifiedTotals = nil
-	next := httptest.NewRequest("GET", path, nil)
-	next.Header.Set("If-None-Match", rec.Header().Get("ETag"))
-	rec = httptest.NewRecorder()
-	router.ServeHTTP(rec, next)
-	require.Equal(t, 200, rec.Code)
-	require.NotContains(t, rec.Body.String(), "accepted_date")
+	const path = "/snapshot?start_date=2026-08-11&end_date=2026-08-12&include_trend=false&include_model_stats=false"
+	first := httptest.NewRecorder()
+	router.ServeHTTP(first, httptest.NewRequest("GET", path, nil))
+	require.Equal(t, 200, first.Code)
+	require.Contains(t, first.Body.String(), `"verified_totals"`)
+	require.NotEmpty(t, first.Header().Get("ETag"))
+
+	// A late write invalidated the report since the previous request.
+	repo.verified = nil
+	refresh := httptest.NewRequest("GET", path, nil)
+	refresh.Header.Set("If-None-Match", first.Header().Get("ETag"))
+	second := httptest.NewRecorder()
+	router.ServeHTTP(second, refresh)
+	require.Equal(t, 200, second.Code)
+	require.NotContains(t, second.Body.String(), `"verified_totals"`)
+	require.Contains(t, second.Body.String(), `"total_requests":null`)
 }
 
 func TestDashboardPartialDoesNotHideDatabaseErrors(t *testing.T) {

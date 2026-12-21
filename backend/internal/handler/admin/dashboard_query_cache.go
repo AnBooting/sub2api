@@ -19,6 +19,7 @@ var (
 )
 
 type dashboardTrendCacheKey struct {
+	Timezone              string `json:"timezone"`
 	StartTime             string `json:"start_time"`
 	EndTime               string `json:"end_time"`
 	Granularity           string `json:"granularity"`
@@ -50,6 +51,7 @@ type dashboardModelGroupCacheKey struct {
 }
 
 type dashboardEntityTrendCacheKey struct {
+	Timezone    string `json:"timezone"`
 	StartTime   string `json:"start_time"`
 	EndTime     string `json:"end_time"`
 	Granularity string `json:"granularity"`
@@ -81,12 +83,8 @@ func snapshotPayloadAs[T any](payload any) (T, error) {
 	return typed, nil
 }
 
-// Independent exact-window requests use the same completeness guard and
-// repeatable-read scope as snapshot-v2. Calendar reads retain their caches.
+// Check the requested interval and read the chart in the same snapshot.
 func readDashboardChart[T any](ctx context.Context, svc *service.DashboardService, start, end time.Time, read func(*service.DashboardService) (T, error)) (result T, err error) {
-	if _, exact := usagestats.ExactDashboardZone(ctx); !exact {
-		return read(svc)
-	}
 	err = svc.WithUsageStatsSnapshot(ctx, func(snapshot *service.DashboardService) error {
 		if err := snapshot.CheckUsageStatsAvailable(ctx, start, end); err != nil {
 			return err
@@ -104,7 +102,7 @@ func getDashboardChartCached[T any](ctx context.Context, svc *service.DashboardS
 		return result, false, err
 	}
 	entry, hit, err := cache.GetOrLoad(mustMarshalDashboardCacheKey(key), func() (any, error) {
-		return read(svc)
+		return readDashboardChart(ctx, svc, start, end, read)
 	})
 	if err != nil {
 		var zero T
@@ -127,6 +125,7 @@ func (h *DashboardHandler) getUsageTrendCached(
 	upstreamModelMismatch *bool,
 ) ([]usagestats.TrendDataPoint, bool, error) {
 	key := dashboardTrendCacheKey{
+		Timezone:              startTime.Location().String(),
 		StartTime:             startTime.UTC().Format(time.RFC3339Nano),
 		EndTime:               endTime.UTC().Format(time.RFC3339Nano),
 		Granularity:           granularity,
@@ -218,6 +217,7 @@ func (h *DashboardHandler) getGroupStatsCached(
 
 func (h *DashboardHandler) getAPIKeyUsageTrendCached(ctx context.Context, startTime, endTime time.Time, granularity string, limit int) ([]usagestats.APIKeyUsageTrendPoint, bool, error) {
 	key := dashboardEntityTrendCacheKey{
+		Timezone:    startTime.Location().String(),
 		StartTime:   startTime.UTC().Format(time.RFC3339Nano),
 		EndTime:     endTime.UTC().Format(time.RFC3339Nano),
 		Granularity: granularity,
@@ -230,6 +230,7 @@ func (h *DashboardHandler) getAPIKeyUsageTrendCached(ctx context.Context, startT
 
 func (h *DashboardHandler) getUserUsageTrendCached(ctx context.Context, startTime, endTime time.Time, granularity string, limit int, metric string) ([]usagestats.UserUsageTrendPoint, bool, error) {
 	key := dashboardEntityTrendCacheKey{
+		Timezone:    startTime.Location().String(),
 		StartTime:   startTime.UTC().Format(time.RFC3339Nano),
 		EndTime:     endTime.UTC().Format(time.RFC3339Nano),
 		Granularity: granularity,

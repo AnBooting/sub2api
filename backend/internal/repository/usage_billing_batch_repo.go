@@ -89,6 +89,17 @@ func (r *usageBillingRepository) ApplyBatch(ctx context.Context, cmds []*service
 	if err := applyUsageBillingBatchAccountQuotas(ctx, tx, cmds, applied, outcomes); err != nil {
 		return nil, err
 	}
+	var logs []*service.UsageBillingCommand
+	for i, cmd := range cmds {
+		if applied[i] && cmd.UsageLog != nil {
+			logs = append(logs, cmd)
+		}
+	}
+	if len(logs) > 0 {
+		if err := insertUsageBillingLogs(ctx, tx, logs); err != nil {
+			return nil, err
+		}
+	}
 
 	if err := tx.Commit(); err != nil {
 		return nil, err
@@ -227,6 +238,7 @@ func claimUsageBillingBatch(ctx context.Context, tx *sql.Tx, cmds []*service.Usa
 		}
 	}
 	var releaseIDs []int64
+	var logKeys []usageBillingRequestKey
 	for i, cmd := range cmds {
 		key := usageBillingRequestKey{requestID: cmd.RequestID, apiKeyID: cmd.APIKeyID}
 		id, ok := claimedIDs[key]
@@ -239,6 +251,26 @@ func claimUsageBillingBatch(ctx context.Context, tx *sql.Tx, cmds []*service.Usa
 			continue
 		}
 		applied[i] = true
+		if cmd.UsageLog != nil {
+			logKeys = append(logKeys, key)
+		}
+	}
+	if len(logKeys) > 0 {
+		existing, err := queryUsageBillingLogKeys(ctx, tx, logKeys)
+		if err != nil {
+			return nil, err
+		}
+		for i, cmd := range cmds {
+			if !applied[i] || cmd.UsageLog == nil {
+				continue
+			}
+			key := usageBillingRequestKey{cmd.RequestID, cmd.APIKeyID}
+			if existing[key] {
+				applied[i] = false
+				outcomes[i].Err = service.ErrUsageBillingRequestConflict
+				releaseIDs = append(releaseIDs, claimedIDs[key])
+			}
+		}
 	}
 	if len(releaseIDs) > 0 {
 		if _, err := tx.ExecContext(ctx, `DELETE FROM usage_billing_dedup WHERE id = ANY($1::bigint[])`, pq.Array(releaseIDs)); err != nil {
@@ -246,6 +278,36 @@ func claimUsageBillingBatch(ctx context.Context, tx *sql.Tx, cmds []*service.Usa
 		}
 	}
 	return applied, nil
+}
+
+func queryUsageBillingLogKeys(ctx context.Context, tx *sql.Tx, keys []usageBillingRequestKey) (map[usageBillingRequestKey]bool, error) {
+	requestIDs := make([]string, len(keys))
+	apiKeyIDs := make([]int64, len(keys))
+	for i, key := range keys {
+		requestIDs[i] = key.requestID
+		apiKeyIDs[i] = key.apiKeyID
+	}
+	rows, err := tx.QueryContext(ctx, `
+		SELECT l.request_id, l.api_key_id
+		FROM usage_logs l
+		JOIN unnest($1::text[], $2::bigint[]) AS t(request_id, api_key_id)
+			ON l.request_id = t.request_id AND l.api_key_id = t.api_key_id
+	`, pq.Array(requestIDs), pq.Array(apiKeyIDs))
+	if err != nil {
+		return nil, err
+	}
+	found := make(map[usageBillingRequestKey]bool, len(keys))
+	for rows.Next() {
+		var key usageBillingRequestKey
+		if err := rows.Scan(&key.requestID, &key.apiKeyID); err != nil {
+			return nil, errors.Join(err, rows.Close())
+		}
+		found[key] = true
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return found, nil
 }
 
 // usageBillingDuplicateOutcome 按已登记的指纹判定重复命令：指纹相同为已结算（Applied=false），不同为指纹冲突。

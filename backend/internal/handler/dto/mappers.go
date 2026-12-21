@@ -219,7 +219,7 @@ func deepSeekPricingStateDTOFromService(ctx context.Context, g *service.Group) *
 	if g == nil {
 		return nil
 	}
-	return DeepSeekPricingStateDTOFromService(g.DeepSeekPricingStateAtContext(ctx, time.Now()))
+	return DeepSeekPricingStateDTOFromService(g.DeepSeekPricingStateAtContext(ctx, service.DeepSeekDisplayAt(ctx)))
 }
 
 func groupFromServiceBase(ctx context.Context, g *service.Group) Group {

@@ -770,6 +770,25 @@ describe('user KeysView column settings', () => {
       expect(usage).not.toContain('$')
     })
 
+    it('keeps a small daily charge visible when 30-day history is unavailable', async () => {
+      getDashboardApiKeysUsage.mockResolvedValue({
+        stats: { 1: { api_key_id: 1, today_actual_cost: 0.000001, total_actual_cost: null } },
+      })
+      const usage = (await mountView()).get('[data-test="usage"]')
+      expect(usage.text()).toContain('0.00000100 Credit')
+      expect(usage.get('[title="usage.statsUnavailable"]').text()).toBe('—')
+      expect(usage.text()).not.toContain('0.0000 Credit')
+    })
+
+    it('marks both unavailable costs without reporting a zero', async () => {
+      getDashboardApiKeysUsage.mockResolvedValue({
+        stats: { 1: { api_key_id: 1, today_actual_cost: null, total_actual_cost: null } },
+      })
+      const usage = (await mountView()).get('[data-test="usage"]')
+      expect(usage.findAll('[title="usage.statsUnavailable"]')).toHaveLength(2)
+      expect(usage.text()).not.toContain('Credit')
+    })
+
     it('stops showing usage placeholders when the usage request fails', async () => {
       const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
       getDashboardApiKeysUsage.mockRejectedValue(new Error('timeout'))

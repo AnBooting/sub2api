@@ -1,7 +1,10 @@
 // Package usagestats provides types for usage statistics and reporting.
 package usagestats
 
-import "time"
+import (
+	"encoding/json"
+	"time"
+)
 
 const (
 	ModelSourceRequested = "requested"
@@ -224,8 +227,18 @@ type APIKeyDailyUsagePoint struct {
 	ActualCost       float64 `json:"actual_cost"` // 实际扣除
 }
 
+type UserUsageAvailability struct {
+	Total         bool `json:"total"`
+	Today         bool `json:"today"`
+	Performance   bool `json:"performance"`
+	WalletCost24h bool `json:"wallet_cost_24h"`
+	WalletCost7d  bool `json:"wallet_cost_7d"`
+	WalletCost30d bool `json:"wallet_cost_30d"`
+}
+
 // UserDashboardStats 用户仪表盘统计
 type UserDashboardStats struct {
+	UsageAvailability *UserUsageAvailability `json:"usage_availability,omitempty"`
 	// API Key 统计
 	TotalAPIKeys  int64 `json:"total_api_keys"`
 	ActiveAPIKeys int64 `json:"active_api_keys"`
@@ -265,6 +278,53 @@ type UserDashboardStats struct {
 	ByPlatform []PlatformDashboardStats `json:"by_platform,omitempty"`
 }
 
+// MarshalJSON keeps the personal dashboard's unavailable values distinct
+// from a verified zero, including each platform's totals and today's spend.
+func (s UserDashboardStats) MarshalJSON() ([]byte, error) {
+	type plain UserDashboardStats
+	data, err := json.Marshal(plain(s))
+	a := s.UsageAvailability
+	if err != nil || a == nil {
+		return data, err
+	}
+	var fields map[string]json.RawMessage
+	if err := json.Unmarshal(data, &fields); err != nil {
+		return nil, err
+	}
+	clear := func(available bool, names ...string) {
+		if !available {
+			for _, name := range names {
+				fields[name] = nil
+			}
+		}
+	}
+	clear(a.Total, "total_requests", "total_input_tokens", "total_output_tokens", "total_cache_creation_tokens", "total_cache_read_tokens", "total_tokens", "total_cost", "total_actual_cost", "average_duration_ms")
+	clear(a.Today, "today_requests", "today_input_tokens", "today_output_tokens", "today_cache_creation_tokens", "today_cache_read_tokens", "today_tokens", "today_cost", "today_actual_cost")
+	clear(a.Performance, "rpm", "tpm")
+	clear(a.WalletCost24h, "wallet_cost_24h")
+	clear(a.WalletCost7d, "wallet_cost_7d")
+	clear(a.WalletCost30d, "wallet_cost_30d")
+	if len(s.ByPlatform) > 0 && (!a.Total || !a.Today) {
+		var platforms []map[string]json.RawMessage
+		if err := json.Unmarshal(fields["by_platform"], &platforms); err != nil {
+			return nil, err
+		}
+		for _, item := range platforms {
+			if !a.Total {
+				item["total_requests"], item["total_tokens"], item["total_actual_cost"] = nil, nil, nil
+			}
+			if !a.Today {
+				item["today_requests"], item["today_tokens"], item["today_actual_cost"] = nil, nil, nil
+			}
+		}
+		fields["by_platform"], err = json.Marshal(platforms)
+		if err != nil {
+			return nil, err
+		}
+	}
+	return json.Marshal(fields)
+}
+
 // PlatformDashboardStats 单个平台的用量明细。
 type PlatformDashboardStats struct {
 	Platform        string  `json:"platform"`
@@ -296,6 +356,8 @@ type UsageLogFilters struct {
 	EndTime               *time.Time
 	// ExactTotal requests exact COUNT(*) for pagination. Default false for fast large-table paging.
 	ExactTotal bool
+	// RequireComplete checks raw history for the supplied [StartTime, EndTime) summary.
+	RequireComplete bool
 }
 
 // UsageStats represents usage statistics

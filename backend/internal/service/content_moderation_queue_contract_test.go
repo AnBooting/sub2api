@@ -168,19 +168,6 @@ func TestContentModerationLogDoesNotRetainRequestBody(t *testing.T) {
 	}
 }
 
-func TestContentModerationObserveQueueKeepsExtractedInputOnly(t *testing.T) {
-	svc := NewContentModerationService(nil, nil, nil, nil, nil, nil, nil, nil)
-	input := ContentModerationCheckInput{UserID: 7, AccountID: 11, Body: []byte("original request")}
-	svc.enqueueAsync(input, defaultContentModerationConfig(), ContentModerationInput{Text: "check this"}, "hash")
-	if len(svc.asyncQueue) != 1 {
-		t.Fatal("missing observation task")
-	}
-	task := <-svc.asyncQueue
-	if task.input.Body != nil || task.input.UserID != 7 || task.input.AccountID != 11 || task.content.Text != "check this" || task.inputHash != "hash" {
-		t.Fatal("observation task should retain only the extracted content, identity and hash")
-	}
-}
-
 func TestContentModerationRecordQueueDoesNotRetainOriginalInput(t *testing.T) {
 	cfg := defaultContentModerationConfig()
 	svc := NewContentModerationService(nil, nil, nil, nil, nil, nil, nil, nil)

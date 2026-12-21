@@ -8,7 +8,6 @@ const messages: Record<string, string> = {
   'dates.today': 'Today',
   'dates.yesterday': 'Yesterday',
   'dates.last24Hours': 'Last 24 Hours',
-  'dates.yesterdayAndToday': 'Yesterday and Today',
   'dates.last7Days': 'Last 7 Days',
   'dates.last14Days': 'Last 14 Days',
   'dates.last30Days': 'Last 30 Days',
@@ -38,37 +37,41 @@ describe('DateRangePicker', () => {
   afterEach(() => vi.useRealTimers())
 
   it.each([
-    { appliedPreset: null, start: '2026-12-13' },
-    { appliedPreset: undefined, start: '2026-12-14' }
-  ])('previews the seven-day start with appliedPreset=$appliedPreset', async ({ appliedPreset, start }) => {
-    const now = new Date(2026, 11, 20, 12)
+    { appliedPreset: null, startDate: '2026-12-13' },
+    { appliedPreset: undefined, startDate: '2026-12-14' }
+  ])('previews and applies seven days with appliedPreset=$appliedPreset', async ({ appliedPreset, startDate }) => {
     vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(now)
+    vi.setSystemTime(new Date(2026, 11, 20, 12))
+    const endDate = '2026-12-20'
     const wrapper = mount(DateRangePicker, {
-      props: { startDate: formatLocalDate(now), endDate: formatLocalDate(now), appliedPreset },
+      props: { startDate: endDate, endDate, appliedPreset },
       global: { stubs: { Icon: true } }
     })
     await wrapper.get('.date-picker-trigger').trigger('click')
     await wrapper.findAll('.date-picker-preset').find(button => button.text() === 'Last 7 Days')!.trigger('click')
-    expect(wrapper.get<HTMLInputElement>('input[type=date]').element.value).toBe(start)
+    expect(wrapper.get<HTMLInputElement>('input[type=date]').element.value).toBe(startDate)
+    await wrapper.get('.date-picker-apply').trigger('click')
+    expect(wrapper.emitted('change')?.[0]).toEqual([{ startDate, endDate, preset: '7days' }])
     wrapper.unmount()
   })
 
-  it('labels whole calendar days honestly when opening a usage link', async () => {
-    vi.useFakeTimers({ toFake: ['Date'] })
-    vi.setSystemTime(new Date(2026, 11, 20, 12))
+  it('uses last 24 hours as the default recognized preset', () => {
+    const now = new Date()
+    const yesterday = new Date(now.getTime() - 24 * 60 * 60 * 1000)
+
     const wrapper = mount(DateRangePicker, {
-      props: { startDate: '2026-12-19', endDate: '2026-12-20' },
-      global: { stubs: { Icon: true } }
+      props: {
+        startDate: formatLocalDate(yesterday),
+        endDate: formatLocalDate(now)
+      },
+      global: {
+        stubs: {
+          Icon: true
+        }
+      }
     })
-    expect(wrapper.get('.date-picker-trigger').text()).toBe('Yesterday and Today')
-    await wrapper.get('.date-picker-trigger').trigger('click')
-    expect(wrapper.text()).not.toContain('Last 24 Hours')
-    await wrapper.get('.date-picker-apply').trigger('click')
-    expect(wrapper.emitted('change')?.[0]).toEqual([{
-      startDate: '2026-12-19', endDate: '2026-12-20', preset: 'yesterdayAndToday'
-    }])
-    wrapper.unmount()
+
+    expect(wrapper.text()).toContain('Last 24 Hours')
   })
 
   it('emits range updates with last24Hours preset when applied', async () => {
@@ -78,8 +81,7 @@ describe('DateRangePicker', () => {
     const wrapper = mount(DateRangePicker, {
       props: {
         startDate: today,
-        endDate: today,
-        appliedPreset: null
+        endDate: today
       },
       global: {
         stubs: {

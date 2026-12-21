@@ -5,7 +5,7 @@
     <div class="flex flex-wrap items-center justify-between gap-3 border-b border-gray-100 px-4 py-3 dark:border-dark-700/50 sm:px-6">
       <p class="text-xs text-ink-faint">{{ t('admin.usage.tokenRanking.subtitle') }}</p>
       <div class="flex items-center gap-3">
-        <span v-if="!loading && items.length > 0" class="text-xs text-ink-faint">
+        <span v-if="!loading && items && items.length > 0" class="text-xs text-ink-faint">
           {{ t('admin.usage.tokenRanking.userCount', { count: items.length }) }}
         </span>
         <div class="w-28">
@@ -39,6 +39,11 @@
           <tr v-if="loading">
             <td :colspan="sortableColumns.length + 2" class="py-12 text-center">
               <LoadingSpinner />
+            </td>
+          </tr>
+          <tr v-else-if="items === null">
+            <td :colspan="sortableColumns.length + 2" class="py-12 text-center text-sm text-ink-soft" role="status">
+              {{ t('usage.statsUnavailable') }}
             </td>
           </tr>
           <tr v-else-if="items.length === 0">
@@ -81,6 +86,7 @@
 
 <script setup lang="ts">
 import { ref, watch } from 'vue'
+import { isUsageStatsIncomplete } from '@/utils/usageStatsAvailability'
 import { useI18n } from 'vue-i18n'
 import { getUserBreakdown, type UserBreakdownParams } from '@/api/admin/dashboard'
 import { formatCompactNumber, formatCostFixed } from '@/utils/format'
@@ -89,8 +95,8 @@ import Select from '@/components/common/Select.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 
 const props = defineProps<{
-  startDate: string
-  endDate: string
+  startDate?: string
+  endDate?: string
   filters: Record<string, unknown>
   model?: string
 }>()
@@ -123,7 +129,7 @@ const RANK_BADGE_CLASSES = [
   'bg-warning-100 text-warning-700 dark:bg-warning-500/20 dark:text-warning-400',
 ]
 
-const items = ref<UserBreakdownItem[]>([])
+const items = ref<UserBreakdownItem[] | null>(null)
 const loading = ref(false)
 const sortBy = ref<SortKey>('total_tokens')
 const limit = ref(50)
@@ -152,10 +158,11 @@ const load = async () => {
     if (props.model) params.model = props.model
     const res = await getUserBreakdown(params)
     if (seq !== reqSeq) return
-    items.value = res.users || []
-  } catch {
+    items.value = res.users
+  } catch (error) {
     if (seq !== reqSeq) return
-    items.value = []
+    if (!isUsageStatsIncomplete(error)) console.error('Failed to load user ranking:', error)
+    items.value = null
   } finally {
     if (seq === reqSeq) loading.value = false
   }

@@ -56,15 +56,40 @@ type lockedHTTPLedger struct {
 	service.UsageBillingRepository // Unused batch methods intentionally remain nil; text tests must not silently succeed on them.
 	mu                             sync.Mutex
 	balance                        float64
+	logs                           service.UsageLogRepository
 	commands                       []*service.UsageBillingCommand
 	seen                           map[string]bool
 }
 
-func (l *lockedHTTPLedger) Apply(_ context.Context, cmd *service.UsageBillingCommand) (*service.UsageBillingApplyResult, error) {
+func newLockedHTTPLedger(logs service.UsageLogRepository) *lockedHTTPLedger {
+	return &lockedHTTPLedger{balance: 100, logs: logs, seen: map[string]bool{}}
+}
+
+func createHandlerBillingLog(ctx context.Context, logs service.UsageLogRepository, cmd *service.UsageBillingCommand) error {
+	if cmd.UsageLog == nil {
+		return nil
+	}
+	row := *cmd.UsageLog
+	row.RequestID, row.APIKeyID = cmd.RequestID, cmd.APIKeyID
+	row.ActualCost = cmd.BalanceCost + cmd.SubscriptionCost
+	inserted, err := logs.Create(ctx, &row)
+	if err != nil {
+		return err
+	}
+	if !inserted {
+		return service.ErrUsageBillingRequestConflict
+	}
+	return nil
+}
+
+func (l *lockedHTTPLedger) Apply(ctx context.Context, cmd *service.UsageBillingCommand) (*service.UsageBillingApplyResult, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.seen[cmd.RequestID] {
 		return &service.UsageBillingApplyResult{Applied: false}, nil
+	}
+	if err := createHandlerBillingLog(ctx, l.logs, cmd); err != nil {
+		return nil, err
 	}
 	l.seen[cmd.RequestID] = true
 	copy := *cmd
@@ -205,8 +230,8 @@ func newLockedHTTPFixture(t *testing.T, zero bool) *lockedHTTPFixture {
 	funds := &lockedHTTPFunds{balance: 100}
 	cache := service.NewBillingCacheService(funds, nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(cache.Stop)
-	ledger := &lockedHTTPLedger{balance: 100, seen: map[string]bool{}}
 	logs := &lockedHTTPLogs{}
+	ledger := newLockedHTTPLedger(logs)
 	rates := &lockedHTTPRate{rate: 1.2}
 	up := &lockedHTTPUpstream{}
 	channelRepo := &openAIWSUsageHandlerChannelRepoStub{groupPlatforms: map[int64]string{71: service.PlatformOpenAI}}

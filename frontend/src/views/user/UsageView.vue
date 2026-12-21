@@ -3,6 +3,7 @@
     <div class="space-y-6">
       <UsageStatsCards v-if="usageStats" :stats="usageStats" :show-account-cost="false" :strike-standard-cost="true" />
 
+      <UsageStatsIncompleteNotice v-else-if="statsIncomplete" />
       <p v-else class="card p-4 text-sm text-gray-500" role="status">
         {{ endpointStatsLoading ? t('common.loading') : t('usage.statsUnavailable') }}
       </p>
@@ -28,7 +29,8 @@
         </div>
 
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <UsageStatsIncompleteNotice v-if="modelStatsIncomplete" />
+          <UsageStatsIncompleteNotice v-if="modelError === 'usage_stats_incomplete'" />
+          <p v-else-if="modelError" role="alert" class="card p-5 text-sm">{{ t('dashboard.chartFailed') }}</p>
           <ModelDistributionChart
             v-else
             v-model:metric="modelDistributionMetric"
@@ -41,9 +43,8 @@
             :start-date="startDate"
             :end-date="endDate"
           />
-          <!-- 分组分布与趋势同源（snapshot-v2），统计未就绪时同样整块降级，
-               否则会画出一张「所有分组都是 0」的空图。 -->
-          <UsageStatsIncompleteNotice v-if="trendIncomplete" />
+          <UsageStatsIncompleteNotice v-if="chartErrors.groups === 'usage_stats_incomplete'" />
+          <p v-else-if="chartErrors.groups" role="alert" class="card p-5 text-sm">{{ t('dashboard.chartFailed') }}</p>
           <GroupDistributionChart
             v-else
             v-model:metric="groupDistributionMetric"
@@ -58,7 +59,8 @@
         </div>
 
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
-          <p v-if="!endpointStatsLoading && !usageStats" class="card p-4 text-sm text-ink-soft" role="status">{{ t('usage.statsUnavailable') }}</p>
+          <UsageStatsIncompleteNotice v-if="statsIncomplete" />
+          <p v-else-if="!endpointStatsLoading && !usageStats" class="card p-4 text-sm text-ink-soft" role="status">{{ t('usage.statsUnavailable') }}</p>
           <EndpointDistributionChart
             v-else
             v-model:source="endpointDistributionSource"
@@ -75,7 +77,8 @@
             :start-date="startDate"
             :end-date="endDate"
           />
-          <UsageStatsIncompleteNotice v-if="trendIncomplete" />
+          <UsageStatsIncompleteNotice v-if="chartErrors.trend === 'usage_stats_incomplete'" />
+          <p v-else-if="chartErrors.trend" role="alert" class="card p-5 text-sm">{{ t('dashboard.chartFailed') }}</p>
           <TokenUsageTrend exclude-probes v-else :trend-data="trendData" :loading="chartsLoading" />
         </div>
       </div>
@@ -252,6 +255,7 @@ import GroupDistributionChart from '@/components/charts/GroupDistributionChart.v
 import EndpointDistributionChart from '@/components/charts/EndpointDistributionChart.vue'
 import TokenUsageTrend from '@/components/charts/TokenUsageTrend.vue'
 import UsageStatsIncompleteNotice from '@/components/common/UsageStatsIncompleteNotice.vue'
+import type { UsageSectionErrors } from '@/api/usage'
 import { isUsageStatsIncomplete } from '@/utils/usageStatsAvailability'
 import Icon from '@/components/icons/Icon.vue'
 import UserErrorRequestsTable from '@/components/user/UserErrorRequestsTable.vue'
@@ -294,8 +298,9 @@ const chartsLoading = ref(false)
 const modelStatsLoading = ref(false)
 // N-02：统计未就绪（503 + usage_stats_incomplete）时，对应图表整块换成提示，
 // 既不画空线也不显示 0（否则用户会以为「今天没用量」）。
-const modelStatsIncomplete = ref(false)
-const trendIncomplete = ref(false)
+const modelError = ref<UsageSectionErrors['models']>()
+const chartErrors = ref<UsageSectionErrors>({})
+const statsIncomplete = ref(false)
 const endpointStatsLoading = ref(false)
 const exporting = ref(false)
 const errorRows = ref<UserErrorRequest[]>([])
@@ -493,6 +498,7 @@ const loadLogs = async () => {
 const loadStats = async () => {
   const seq = ++statsReqSeq
   usageStats.value = null
+  statsIncomplete.value = false
   endpointStatsLoading.value = true
   try {
     const stats = await usageAPI.getStats(normalizedFilters.value)
@@ -503,7 +509,8 @@ const loadStats = async () => {
     endpointPathStats.value = []
   } catch (error) {
     if (seq !== statsReqSeq) return
-    console.error('Failed to load usage stats:', error)
+    statsIncomplete.value = isUsageStatsIncomplete(error)
+    if (!statsIncomplete.value) console.error('Failed to load usage stats:', error)
     inboundEndpointStats.value = []
     upstreamEndpointStats.value = []
     endpointPathStats.value = []
@@ -515,26 +522,20 @@ const loadStats = async () => {
 const loadModelStats = async () => {
   const seq = ++modelStatsReqSeq
   modelStatsLoading.value = true
+  modelError.value = undefined
+  requestedModelStats.value = []
   try {
     const response = await usageAPI.getDashboardModels({
       ...normalizedFilters.value,
       model_source: 'requested',
     })
     if (seq !== modelStatsReqSeq) return
-    modelStatsIncomplete.value = false
     requestedModelStats.value = response.models || []
     refreshModelOptions(response.models || [])
   } catch (error) {
     if (seq !== modelStatsReqSeq) return
-    if (isUsageStatsIncomplete(error)) {
-      // 业务态：不写 console.error，避免污染 console error 基线。
-      modelStatsIncomplete.value = true
-      requestedModelStats.value = []
-      return
-    }
-    console.error('Failed to load model stats:', error)
-    modelStatsIncomplete.value = false
-    requestedModelStats.value = []
+    modelError.value = isUsageStatsIncomplete(error) ? 'usage_stats_incomplete' : 'failed'
+    if (modelError.value === 'failed') console.error('Failed to load model stats:', error)
   } finally {
     if (seq === modelStatsReqSeq) modelStatsLoading.value = false
   }
@@ -543,30 +544,27 @@ const loadModelStats = async () => {
 const loadChartData = async () => {
   const seq = ++chartReqSeq
   chartsLoading.value = true
+  chartErrors.value = {}
+  trendData.value = []
+  groupStats.value = []
   try {
     const snapshot = await usageAPI.getDashboardSnapshotV2({
       ...normalizedFilters.value,
       granularity: granularity.value,
+      allow_partial: true,
       include_trend: true,
       include_model_stats: false,
       include_group_stats: true,
     })
     if (seq !== chartReqSeq) return
-    trendIncomplete.value = false
+    chartErrors.value = snapshot.section_errors ?? {}
     trendData.value = snapshot.trend || []
     groupStats.value = snapshot.groups || []
   } catch (error) {
     if (seq !== chartReqSeq) return
-    if (isUsageStatsIncomplete(error)) {
-      trendIncomplete.value = true
-      trendData.value = []
-      groupStats.value = []
-      return
-    }
-    console.error('Failed to load chart data:', error)
-    trendIncomplete.value = false
-    trendData.value = []
-    groupStats.value = []
+    const reason = isUsageStatsIncomplete(error) ? 'usage_stats_incomplete' : 'failed'
+    chartErrors.value = { trend: reason, groups: reason }
+    if (reason === 'failed') console.error('Failed to load chart data:', error)
   } finally {
     if (seq === chartReqSeq) chartsLoading.value = false
   }

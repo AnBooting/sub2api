@@ -14,6 +14,7 @@
               <DateRangePicker
                 v-model:start-date="startDate"
                 v-model:end-date="endDate"
+                :applied-preset="appliedPreset"
                 @change="onDateRangeChange"
               />
             </div>
@@ -27,6 +28,7 @@
         </div>
         <div class="grid grid-cols-1 gap-6 lg:grid-cols-2">
           <ModelDistributionChart
+            :key="`models-${rangeKey}`"
             v-model:source="modelDistributionSource"
             v-model:metric="modelDistributionMetric"
             :model-stats="requestedModelStats"
@@ -35,8 +37,8 @@
             :loading="modelStatsLoading"
             :show-source-toggle="true"
             :show-metric-toggle="true"
-            :start-date="startDate"
-            :end-date="endDate"
+            :start-date="filters.start_date"
+            :end-date="filters.end_date"
             :filters="breakdownFilters"
           >
             <template v-if="modelStatsError" #unavailable>
@@ -48,12 +50,13 @@
           <p v-else-if="chartsFailed && !chartsLoading" class="card p-4 text-sm text-ink-soft" role="status">{{ t('usage.statsUnavailable') }}</p>
           <GroupDistributionChart
             v-else
+            :key="`groups-${rangeKey}`"
             v-model:metric="groupDistributionMetric"
             :group-stats="groupStats"
             :loading="chartsLoading"
             :show-metric-toggle="true"
-            :start-date="startDate"
-            :end-date="endDate"
+            :start-date="filters.start_date"
+            :end-date="filters.end_date"
             :filters="breakdownFilters"
           />
         </div>
@@ -61,6 +64,7 @@
           <p v-if="!endpointStatsLoading && !usageStats" class="card p-4 text-sm text-ink-soft" role="status">{{ t('usage.statsUnavailable') }}</p>
           <EndpointDistributionChart
             v-else
+            :key="rangeKey"
             v-model:source="endpointDistributionSource"
             v-model:metric="endpointDistributionMetric"
             :endpoint-stats="inboundEndpointStats"
@@ -70,8 +74,8 @@
             :show-source-toggle="true"
             :show-metric-toggle="true"
             :title="t('usage.endpointDistribution')"
-            :start-date="startDate"
-            :end-date="endDate"
+            :start-date="filters.start_date"
+            :end-date="filters.end_date"
             :filters="breakdownFilters"
           />
           <UsageStatsIncompleteNotice v-if="trendUnavailable && !chartsLoading" />
@@ -170,8 +174,8 @@
         <div v-if="rankingMounted" v-show="activeTab === 'ranking'" class="overflow-hidden rounded-b-2xl">
           <UserTokenRanking
             ref="rankingRef"
-            :start-date="startDate"
-            :end-date="endDate"
+            :start-date="filters.start_date"
+            :end-date="filters.end_date"
             :filters="breakdownFilters"
             :model="filters.model"
             @select-user="handleRankingSelectUser"
@@ -265,7 +269,7 @@ const showBalanceHistoryModal = ref(false)
 const balanceHistoryUser = ref<AdminUser | null>(null)
 
 const breakdownFilters = computed(() => {
-  const f: Record<string, any> = {}
+  const f: Record<string, any> = { ...queryRange.value }
   if (filters.value.user_id) f.user_id = filters.value.user_id
   if (filters.value.api_key_id) f.api_key_id = filters.value.api_key_id
   if (filters.value.account_id) f.account_id = filters.value.account_id
@@ -324,6 +328,13 @@ const getGranularityForRange = (start: string, end: string): 'day' | 'hour' => {
 const defaultRange = getLast24HoursRangeDates()
 const startDate = ref(defaultRange.start); const endDate = ref(defaultRange.end)
 const filters = ref<AdminUsageQueryParams>({ user_id: undefined, model: undefined, group_id: undefined, request_type: undefined, native_compaction_v2: null, billing_type: null, start_date: startDate.value, end_date: endDate.value })
+const appliedPreset = ref<string | null>(null)
+const queryRange = computed(() => {
+  const { start_time, end_time, start_date, end_date } = filters.value
+  return start_time || end_time ? { start_time, end_time } : { start_date, end_date }
+})
+// Expanded rows belong to their original interval, even when both intervals touch the same dates.
+const rangeKey = computed(() => JSON.stringify(queryRange.value))
 const pagination = reactive({ page: 1, page_size: getPersistedPageSize(), total: 0 })
 const sortState = reactive({
   sort_by: 'created_at',
@@ -346,6 +357,22 @@ const applyRouteQueryFilters = () => {
   const queryStartDate = getSingleQueryValue(route.query.start_date)
   const queryEndDate = getSingleQueryValue(route.query.end_date)
   const queryUserId = getNumericQueryValue(route.query.user_id)
+  const startTime = getSingleQueryValue(route.query.start_time)
+  const endTime = getSingleQueryValue(route.query.end_time)
+  if (startTime || endTime) {
+    if (startTime) startDate.value = formatLD(new Date(startTime))
+    if (endTime) endDate.value = formatLD(new Date(endTime))
+    if (startTime && endTime) {
+      const hours = (Date.parse(endTime) - Date.parse(startTime)) / (60 * 60 * 1000)
+      appliedPreset.value = hours === 24 ? 'last24Hours' : hours === 168 ? '7days' : null
+      granularity.value = hours <= 24 ? 'hour' : 'day'
+    }
+    filters.value = {
+      ...filters.value, user_id: queryUserId, start_time: startTime, end_time: endTime,
+      start_date: undefined, end_date: undefined
+    }
+    return
+  }
 
   if (queryStartDate) {
     startDate.value = queryStartDate
@@ -386,12 +413,25 @@ const loadRouteUserFilterLabel = async () => {
 const onDateRangeChange = (range: { startDate: string; endDate: string; preset: string | null }) => {
   startDate.value = range.startDate
   endDate.value = range.endDate
-  filters.value = {
-    ...filters.value,
-    start_date: range.startDate,
-    end_date: range.endDate
+  appliedPreset.value = range.preset
+  if (range.preset === 'last24Hours' || range.preset === '7days') {
+    const hours = range.preset === '7days' ? 168 : 24
+    const end = new Date()
+    const start = new Date(end.getTime() - hours * 60 * 60 * 1000)
+    startDate.value = formatLD(start)
+    endDate.value = formatLD(end)
+    filters.value = {
+      ...filters.value, start_time: start.toISOString(), end_time: end.toISOString(),
+      start_date: undefined, end_date: undefined
+    }
+    granularity.value = hours === 24 ? 'hour' : 'day'
+  } else {
+    filters.value = {
+      ...filters.value, start_date: range.startDate, end_date: range.endDate,
+      start_time: undefined, end_time: undefined
+    }
+    granularity.value = getGranularityForRange(range.startDate, range.endDate)
   }
-  granularity.value = getGranularityForRange(range.startDate, range.endDate)
   applyFilters()
 }
 
@@ -471,8 +511,7 @@ const loadModelStats = async (source: ModelDistributionSource, force = false) =>
     const requestType = filters.value.request_type
     const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
     const baseParams = {
-      start_date: filters.value.start_date || startDate.value,
-      end_date: filters.value.end_date || endDate.value,
+      ...queryRange.value,
       user_id: filters.value.user_id,
       model: filters.value.model,
       api_key_id: filters.value.api_key_id,
@@ -522,8 +561,7 @@ const loadChartData = async () => {
     const requestType = filters.value.request_type
     const legacyStream = requestType ? requestTypeToLegacyStream(requestType) : filters.value.stream
     const snapshot = await adminAPI.dashboard.getSnapshotV2({
-      start_date: filters.value.start_date || startDate.value,
-      end_date: filters.value.end_date || endDate.value,
+      ...queryRange.value,
       granularity: granularity.value,
       user_id: filters.value.user_id,
       model: filters.value.model,
@@ -583,6 +621,7 @@ const refreshData = () => {
   if (rankingMounted.value) rankingRef.value?.reload()
 }
 const resetFilters = () => {
+  appliedPreset.value = null
   const range = getLast24HoursRangeDates()
   startDate.value = range.start
   endDate.value = range.end
@@ -670,7 +709,7 @@ const exportToExcel = async () => {
     if(!c.signal.aborted) {
       const wb = XLSX.utils.book_new()
       XLSX.utils.book_append_sheet(wb, ws, 'Usage')
-      saveAs(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `usage_${filters.value.start_date}_to_${filters.value.end_date}.xlsx`)
+      saveAs(new Blob([XLSX.write(wb, { bookType: 'xlsx', type: 'array' })], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' }), `usage_${startDate.value}_to_${endDate.value}.xlsx`)
       appStore.showSuccess(t('usage.exportSuccess'))
     }
   } catch (error) { console.error('Failed to export:', error); appStore.showError('Export Failed') }
@@ -874,8 +913,8 @@ const loadAdminErrors = async () => {
       page: errPage.value,
       page_size: errPageSize.value,
       view: 'all',
-      start_time: toRFC3339(filters.value.start_date),
-      end_time: toRFC3339(filters.value.end_date, true),
+      start_time: filters.value.start_time ?? toRFC3339(filters.value.start_date),
+      end_time: filters.value.end_time ?? toRFC3339(filters.value.end_date, true),
       user_id: filters.value.user_id ?? undefined,
       api_key_id: filters.value.api_key_id ?? undefined,
       account_id: filters.value.account_id ?? undefined,

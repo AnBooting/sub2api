@@ -183,6 +183,13 @@ func captureRequestPricingSnapshot(ctx context.Context, billing *BillingService)
 	return WithRequestPricingSnapshot(ctx, &RequestPricingSnapshot{deepseekPeak: pricing.deepSeekPeakPolicyLocked(), deepseekCalendar: pricing.deepseekCalendar()})
 }
 
+func requestDeepSeekPeakPolicy(ctx context.Context, pricing *PricingService) DeepSeekPeakPolicy {
+	if snapshot := RequestPricingSnapshotFromContext(ctx); snapshot != nil {
+		return snapshot.deepseekPeak
+	}
+	return pricing.deepSeekPeakPolicy()
+}
+
 func requestDeepseekCalendar(ctx context.Context, pricing *PricingService, at time.Time) *deepseekHolidayCalendar {
 	if snapshot := RequestPricingSnapshotFromContext(ctx); snapshot != nil {
 		return effectiveDeepseekCalendar(snapshot.deepseekCalendar, at.In(time.FixedZone("Asia/Shanghai", 8*3600)).Year())

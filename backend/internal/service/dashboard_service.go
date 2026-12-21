@@ -323,8 +323,7 @@ func (s *DashboardService) saveDashboardStatsCache(ctx context.Context, stats *u
 	if s.cache == nil || stats == nil {
 		return
 	}
-	// Partial totals are revisable. A background refresh must also retire
-	// the previously complete entry instead of serving it until expiry.
+	// A repair can withdraw a previously complete report before its TTL expires.
 	if stats.UsageAvailability != nil && !stats.UsageAvailability.Total {
 		s.evictDashboardStatsCache(nil)
 		return

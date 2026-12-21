@@ -999,7 +999,13 @@ func (h *GroupHandler) GetUsageSummary(c *gin.Context) {
 	}
 	todayStart := service.GroupUsageTodayStart(time.Now())
 
-	results, err := h.dashboardService.GetGroupUsageSummary(c.Request.Context(), todayStart)
+	var results any
+	var err error
+	if c.Query("sections") == "true" {
+		results, err = h.dashboardService.GetGroupUsageSections(c.Request.Context(), todayStart)
+	} else {
+		results, err = h.dashboardService.GetGroupUsageSummary(c.Request.Context(), todayStart)
+	}
 	if err != nil {
 		// N-02：与 /admin/dashboard/trend 同一根因与同一口径。
 		if respondUsageStatsIncomplete(c, err) {

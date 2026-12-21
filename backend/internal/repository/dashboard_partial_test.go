@@ -16,7 +16,7 @@ func TestDashboardPartialKeepsSafeTodayAndHidesUnknownTotals(t *testing.T) {
 	setGroupUsageRollupTestTimezone(t)
 	db, mock := newSQLMock(t)
 	repo := newUsageLogRepositoryWithSQL(nil, db)
-	day := time.Date(2026, 10, 29, 0, 0, 0, 0, time.UTC)
+	day := time.Date(2026, 10, 28, 16, 0, 0, 0, time.UTC) // Midnight on October 29 in Shanghai.
 	mock.ExpectBegin()
 	for _, available := range []bool{false, true, true, true} {
 		mock.ExpectQuery(`(?s)SELECT.*usage_stats_repair_control.*usage_stats_repair_days`).

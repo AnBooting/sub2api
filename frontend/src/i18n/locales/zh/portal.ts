@@ -71,6 +71,7 @@ export default {
   dashText: '查看余额、过去消耗与预计可用时间',
   monitorText: '查看可用性、缓存命中率和速度',
   theme: '全站主题',
+  classic: '经典 Sub2API',
   blue: '蓝色光带',
   sunset: '山湖日落',
   signal: '信号花园',

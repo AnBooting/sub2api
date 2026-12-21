@@ -1,7 +1,7 @@
 <template>
-  <AppLayout portal>
-    <div class="gateway-dashboard space-y-4">
-      <header>
+  <AppLayout :portal="!isClassic">
+    <div :class="isClassic ? 'space-y-6' : 'gateway-dashboard space-y-4'">
+      <header v-if="!isClassic">
         <h1>{{ t('portal.platformOverview') }}</h1>
         <p class="mt-1 text-sm text-ink-soft">{{ t('portal.platformSummary') }}</p>
       </header>
@@ -13,16 +13,59 @@
       <template v-else-if="stats">
         <div v-if="hasPartialUsage" role="status" data-testid="usage-partial-notice"
           class="border-l-2 border-l-warning-500 border-y border-r border-rule bg-warning-50 px-4 py-3 text-sm text-warning-900 dark:bg-warning-900/20 dark:text-warning-200">
-          <p v-if="!acceptedDate">{{ t('admin.dashboard.partialUsage') }}</p>
-          <p v-if="verifiedTotals">
-            {{ acceptedDate ? t('admin.dashboard.intervalCoverage') : t('admin.dashboard.verifiedCoverage') }}
-            {{ verifiedTotals.start_date }} → {{ verifiedTotals.end_date }} ({{ verifiedTotals.timezone }})
-          </p>
-          <p v-if="acceptedDate">{{ t('admin.dashboard.acceptedDay', { date: acceptedDate }) }}</p>
+          {{ t('admin.dashboard.partialUsage') }}
         </div>
 
+        <section v-if="verifiedTotals" data-testid="verified-totals" :class="isClassic ? 'card p-4' : 'panel p-4'">
+          <h2 class="flex flex-wrap items-baseline gap-x-2 text-sm font-semibold text-ink">
+            {{ acceptedDate ? t('admin.dashboard.intervalCoverage') : t('admin.dashboard.verifiedCoverage') }}
+            <span class="font-normal text-ink-soft">
+              {{ verifiedTotals.start_date }} → {{ verifiedTotals.end_date }} ({{ verifiedTotals.timezone }})
+            </span>
+          </h2>
+          <p v-if="acceptedDate" class="mt-1 text-sm text-warning-700 dark:text-warning-300">
+            {{ t('admin.dashboard.acceptedDay', { date: acceptedDate }) }}
+          </p>
+          <dl class="mt-3 grid grid-cols-2 items-end gap-4 break-words text-sm tabular-nums text-ink sm:grid-cols-3 xl:grid-cols-6">
+            <div>
+              <dt class="stat-label">{{ t('admin.dashboard.requests') }}</dt>
+              <dd>{{ formatNumber(verifiedTotals.total_requests) }}</dd>
+            </div>
+            <div>
+              <dt class="stat-label">{{ t('admin.dashboard.tokens') }}</dt>
+              <dd>{{ formatNumber(verifiedTotals.total_tokens) }}</dd>
+            </div>
+            <div>
+              <dt class="stat-label">{{ t(acceptedDate ? 'admin.dashboard.intervalAvgResponse' : 'admin.dashboard.verifiedAvgResponse') }}</dt>
+              <dd>{{ formatDuration(verifiedTotals.average_duration_ms) }}</dd>
+            </div>
+            <div>
+              <dt class="stat-label">{{ t('admin.dashboard.actual') }}</dt>
+              <dd>{{ formatUsageCost(verifiedTotals.total_actual_cost) }}</dd>
+            </div>
+            <div>
+              <dt class="stat-label">{{ t('admin.dashboard.accountCost') }}</dt>
+              <dd>{{ formatUsageCost(verifiedTotals.total_account_cost, true) }}</dd>
+            </div>
+            <div>
+              <dt class="stat-label">{{ t('admin.dashboard.standard') }}</dt>
+              <dd>{{ formatUsageCost(verifiedTotals.total_cost) }}</dd>
+            </div>
+          </dl>
+        </section>
+
+        <ClassicDashboardStats
+          v-if="isClassic"
+          :stats="stats"
+          :usage-available="usageAvailable"
+          :format-tokens="formatTokens"
+          :format-number="formatNumber"
+          :format-usage-cost="formatUsageCost"
+          :format-duration="formatDuration"
+        />
+
         <!-- 读数册：核心计数 -->
-        <section class="panel">
+        <section v-else class="panel">
           <div class="panel-header flex-wrap gap-2">
             <h2 class="text-sm font-semibold text-ink">{{ t('admin.dashboard.apiKeys') }} · {{ t('admin.dashboard.accounts') }}</h2>
             <span class="font-read text-[0.6875rem] text-ink-faint">{{ t('common.total') }}</span>
@@ -46,7 +89,7 @@
             <div class="border-b border-rule p-4 sm:border-b-0">
               <p class="stat-label">{{ t('admin.dashboard.todayRequests') }}</p>
               <p class="stat-value mt-1">{{ formatNumber(usageAvailable('today') ? stats.today_requests : null) }}</p>
-              <p class="stat-trend">{{ t(acceptedDate ? 'admin.dashboard.intervalTotal' : verifiedTotals ? 'admin.dashboard.verifiedTotal' : 'common.total') }} {{ formatNumber(totals?.total_requests) }}</p>
+              <p class="stat-trend">{{ t('common.total') }} {{ formatNumber(usageAvailable('total') ? stats.total_requests : null) }}</p>
             </div>
             <div class="p-4">
               <p class="stat-label">{{ t('admin.dashboard.users') }}</p>
@@ -57,7 +100,7 @@
         </section>
 
         <!-- 读数册：用量与性能 -->
-        <section class="panel">
+        <section v-if="!isClassic" class="panel">
           <div class="panel-header flex-wrap gap-2">
             <h2 class="text-sm font-semibold text-ink">{{ t('admin.dashboard.todayTokens') }} · {{ t('admin.dashboard.performance') }}</h2>
           </div>
@@ -81,19 +124,19 @@
               <p v-else class="stat-trend text-warning-700 dark:text-warning-300">{{ t('admin.dashboard.unavailable') }}</p>
             </div>
             <div class="border-b border-rule p-4 lg:border-b-0">
-              <p class="stat-label">{{ t(acceptedDate ? 'admin.dashboard.intervalTokens' : verifiedTotals ? 'admin.dashboard.verifiedTokens' : 'admin.dashboard.totalTokens') }}</p>
-              <p data-testid="total-tokens" class="stat-value mt-1">{{ formatTokens(totals?.total_tokens) }}</p>
-              <p v-if="totals" class="stat-trend">
+              <p class="stat-label">{{ t('admin.dashboard.totalTokens') }}</p>
+              <p data-testid="total-tokens" class="stat-value mt-1">{{ formatTokens(usageAvailable('total') ? stats.total_tokens : null) }}</p>
+              <p v-if="usageAvailable('total')" class="stat-trend">
                 <span class="text-success-600 dark:text-success-400" :title="t('admin.dashboard.actual')">
-                  {{ formatUsageCost(totals.total_actual_cost) }}
+                  {{ formatUsageCost(stats.total_actual_cost) }}
                 </span>
                 <span class="text-ink-faint">/</span>
                 <span class="text-warning-600 dark:text-warning-400" :title="t('admin.dashboard.accountCost')">
-                  {{ formatUsageCost(totals.total_account_cost, true) }}
+                  {{ formatUsageCost(stats.total_account_cost, true) }}
                 </span>
                 <span class="text-ink-faint">/</span>
                 <span class="text-ink-faint" :title="t('admin.dashboard.standard')">
-                  {{ formatUsageCost(totals.total_cost) }}
+                  {{ formatUsageCost(stats.total_cost) }}
                 </span>
               </p>
               <p v-else class="stat-trend text-warning-700 dark:text-warning-300">{{ t('admin.dashboard.unavailable') }}</p>
@@ -107,8 +150,8 @@
               <p class="stat-trend">{{ formatTokens(usageAvailable('performance') ? stats.tpm : null) }} TPM</p>
             </div>
             <div class="p-4">
-              <p class="stat-label">{{ t(acceptedDate ? 'admin.dashboard.intervalAvgResponse' : verifiedTotals ? 'admin.dashboard.verifiedAvgResponse' : 'admin.dashboard.avgResponse') }}</p>
-              <p class="stat-value mt-1">{{ formatDuration(totals?.average_duration_ms) }}</p>
+              <p class="stat-label">{{ t('admin.dashboard.avgResponse') }}</p>
+              <p class="stat-value mt-1">{{ formatDuration(usageAvailable('total') ? stats.average_duration_ms : null) }}</p>
               <p class="stat-trend">
                 {{ (usageAvailable('today') ? stats.active_users : null) ?? t('admin.dashboard.unavailable') }} {{ t('admin.dashboard.activeUsers') }}
               </p>
@@ -117,21 +160,24 @@
         </section>
 
         <!-- 图表 -->
-        <section class="panel">
-          <div class="panel-header flex-wrap gap-2">
-            <h2 class="text-sm font-semibold text-ink">{{ t('admin.dashboard.timeRange') }}</h2>
-            <div class="flex min-w-0 flex-wrap items-center gap-2">
-              <span v-if="chartRange.start_time && chartRange.end_time" data-testid="rolling-window"
-                class="font-read text-xs text-ink-soft">
-                {{ formatInstant(chartRange.start_time) }} → {{ formatInstant(chartRange.end_time) }}
-              </span>
-              <DateRangePicker
-                v-model:start-date="startDate"
-                v-model:end-date="endDate"
-                :applied-preset="appliedPreset"
-                @change="onDateRangeChange"
-              />
-              <div class="flex gap-2">
+        <section :class="isClassic ? 'space-y-6' : 'panel'">
+          <div :class="isClassic ? 'card p-4' : 'panel-header flex-wrap gap-2'">
+            <h2 v-if="!isClassic" class="text-sm font-semibold text-ink">{{ t('admin.dashboard.timeRange') }}</h2>
+            <div class="flex min-w-0 flex-wrap items-center" :class="isClassic ? 'gap-4' : 'gap-2'">
+              <div class="flex flex-wrap items-center gap-2">
+                <span v-if="isClassic" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.timeRange') }}</span>
+                <DateRangePicker
+                  v-model:start-date="startDate"
+                  v-model:end-date="endDate"
+                  :applied-preset="appliedPreset"
+                  @change="onDateRangeChange"
+                />
+              </div>
+              <button @click="loadDashboardStats" :disabled="chartsLoading" class="btn btn-secondary" :class="{ 'order-last': !isClassic }">
+                {{ t('common.refresh') }}
+              </button>
+              <div class="flex items-center gap-2" :class="{ 'ml-auto': isClassic }">
+                <span v-if="isClassic" class="text-sm font-medium text-gray-700 dark:text-gray-300">{{ t('admin.dashboard.granularity') }}</span>
                 <Select
                   v-model="granularity"
                   class="w-28"
@@ -139,9 +185,6 @@
                   :options="granularityOptions"
                   @change="loadChartData"
                 />
-                <button @click="loadDashboardStats" :disabled="chartsLoading" class="btn btn-secondary">
-                  {{ t('common.refresh') }}
-                </button>
               </div>
             </div>
           </div>
@@ -149,7 +192,8 @@
           <p v-if="snapshotFailed && !chartsLoading" role="alert" class="px-4 py-3 text-sm text-ink-soft">
             {{ t('admin.dashboard.failedToLoad') }}
           </p>
-          <div v-else class="grid grid-cols-1 gap-4 border-t border-rule p-4 sm:p-5 xl:grid-cols-2">
+          <div v-else class="grid grid-cols-1"
+            :class="isClassic ? 'gap-6 lg:grid-cols-2' : 'gap-4 border-t border-rule p-4 sm:p-5 xl:grid-cols-2'">
             <UsageStatsIncompleteNotice v-if="modelsUnavailable && !chartsLoading" />
             <ModelDistributionChart
               v-else
@@ -172,21 +216,23 @@
         </section>
 
         <!-- 用户用量趋势 -->
-        <section class="panel">
-          <div class="panel-header flex-wrap gap-2">
+        <section :class="isClassic ? 'card p-4' : 'panel'">
+          <div :class="isClassic ? 'mb-4 flex flex-wrap items-center justify-between gap-3' : 'panel-header flex-wrap gap-2'">
             <h2 class="text-sm font-semibold text-ink">
-              {{ t('admin.dashboard.recentUsage') }}<span class="ml-1 font-read text-[11px] text-ink-faint">Top 12</span>
+              {{ t('admin.dashboard.recentUsage') }}<span v-if="isClassic"> (Top 12)</span>
+              <span v-else class="ml-1 font-read text-[11px] text-ink-faint">Top 12</span>
             </h2>
             <div class="flex gap-1" role="group" :aria-label="t('admin.dashboard.recentUsage')">
               <button v-for="metric in (['tokens', 'actual_cost'] as const)" :key="metric" type="button"
-                class="btn btn-sm"
-                :class="userTrendMetric === metric ? 'btn-secondary text-ink' : 'btn-ghost'"
+                :class="isClassic
+                  ? ['rounded px-2 py-1 text-xs', userTrendMetric === metric ? 'bg-tax-blue-600 text-on-signal' : 'text-gray-600 dark:text-gray-300']
+                  : ['btn btn-sm', userTrendMetric === metric ? 'btn-secondary text-ink' : 'btn-ghost']"
                 :aria-pressed="userTrendMetric === metric" @click="setUserTrendMetric(metric)">
                 {{ t(metric === 'tokens' ? 'admin.dashboard.tokens' : 'admin.dashboard.actualSpending') }}
               </button>
             </div>
           </div>
-          <div class="h-64 border-t border-rule p-4">
+          <div class="h-64" :class="{ 'border-t border-rule p-4': !isClassic }">
             <div v-if="chartsLoading || userTrendLoading" class="flex h-full items-center justify-center">
               <LoadingSpinner size="md" />
             </div>
@@ -214,7 +260,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted } from 'vue'
-import { formatCustomerCredit } from '@/utils/billingCredits'
+import { formatCustomerCredit, formatDistributionCost } from '@/utils/billingCredits'
 import { useI18n } from 'vue-i18n'
 import { useRouter } from 'vue-router'
 import { useAppStore } from '@/stores/app'
@@ -230,6 +276,8 @@ import type {
   UserSpendingRankingItem
 } from '@/types'
 import AppLayout from '@/components/layout/AppLayout.vue'
+import { isClassic } from '@/composables/useInterface'
+import ClassicDashboardStats from './ClassicDashboardStats.vue'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import DateRangePicker from '@/components/common/DateRangePicker.vue'
 import Select from '@/components/common/Select.vue'
@@ -278,8 +326,6 @@ const hasPartialUsage = computed(() => trendUnavailable.value || modelsUnavailab
 const usageAvailable = (section: 'total' | 'today' | 'performance') => stats.value?.usage_availability?.[section] !== false
 const verifiedTotals = computed(() => usageAvailable('total') ? undefined : stats.value?.verified_totals)
 const acceptedDate = computed(() => verifiedTotals.value?.accepted_date)
-const totals = computed(() => usageAvailable('total') ? stats.value : verifiedTotals.value)
-// Calendar rankings rely on snapshot coverage.
 const rankingAvailable = computed(() => !snapshotFailed.value && !trendUnavailable.value && !modelsUnavailable.value)
 const userTrendLoading = ref(false)
 const rankingLoading = ref(false)
@@ -302,11 +348,6 @@ const rankingLimit = 12
 // Helper function to format date in local timezone
 const formatLocalDate = (date: Date): string => {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`
-}
-
-const formatInstant = (instant: string) => {
-  const date = new Date(instant)
-  return `${formatLocalDate(date)} ${date.toTimeString().split(' (')[0]}`
 }
 
 const granularity = ref<'day' | 'hour'>('hour')
@@ -353,7 +394,7 @@ const lineOptions = computed(() => ({
       },
       callbacks: {
         label: (context: any) => {
-          return `${context.dataset.label}: ${formatUserTrendValue(Number(context.raw))}`
+          return `${context.dataset.label}: ${formatUserTrendValue(context.raw)}`
         }
       }
     }
@@ -416,8 +457,7 @@ const userTrendChartData = computed(() => {
     userGroups.get(key)!.data.set(point.date, userTrendMetric.value === 'tokens' ? point.tokens : point.actual_cost)
   })
 
-  // The server orders buckets by instant. Repeated local hours do not sort lexically.
-  const sortedDates = Array.from(allDates)
+  const sortedDates = Array.from(allDates).sort()
   // 序列色只有 palette 一个来源；超过 6 条时按顺序循环，保证第 1 条永远是信号色
   const colors = palette.value.series
 
@@ -425,7 +465,7 @@ const userTrendChartData = computed(() => {
     const color = colors[idx % colors.length]
     return {
       label: group.name,
-      data: sortedDates.map((date) => group.data.get(date) || 0),
+      data: sortedDates.map((date) => group.data.get(date) ?? null),
       borderColor: color,
       backgroundColor: withAlpha(color, 0.12),
       borderWidth: 1.5,
@@ -441,8 +481,8 @@ const userTrendChartData = computed(() => {
 })
 
 // Format helpers
-const formatUserTrendValue = (value: number): string =>
-  userTrendMetric.value === 'tokens' ? formatTokens(value) : `$${formatCost(value, true)}`
+const formatUserTrendValue = (value: number | null): string =>
+  userTrendMetric.value === 'tokens' ? formatTokens(value) : formatCustomerCredit(value)
 
 const formatTokens = (value: number | null | undefined): string => {
   if (value == null) return t('admin.dashboard.unavailable')
@@ -456,35 +496,17 @@ const formatTokens = (value: number | null | undefined): string => {
   return value.toLocaleString()
 }
 
-const toFiniteNumber = (value: unknown): number => {
-  const numberValue = Number(value)
-  return Number.isFinite(numberValue) ? numberValue : 0
-}
-
 const formatNumber = (value: number | null | undefined): string => {
   if (value == null) return t('admin.dashboard.unavailable')
   return value.toLocaleString()
 }
 
-// Credit helpers parse numeric strings; abbreviated amounts are for USD labels only.
-const formatCost = (value: number, compactUSD = false): string => {
-  const safeValue = toFiniteNumber(value)
-  if (compactUSD && safeValue >= 1000) {
-    return (safeValue / 1000).toFixed(2) + 'K'
-  } else if (safeValue >= 1) {
-    return safeValue.toFixed(2)
-  } else if (safeValue >= 0.01) {
-    return safeValue.toFixed(3)
-  }
-  return safeValue.toFixed(4)
-}
-
 const formatUsageCost = (value: number | null | undefined, usd = false): string => {
   if (value == null) return t('admin.dashboard.unavailable')
-  return usd ? `$${formatCost(value, true)}` : formatCustomerCredit(formatCost(value))
+  return formatDistributionCost(value, usd)
 }
 
-const formatDuration = (ms: number | null | undefined): string => {
+const formatDuration = (ms: number | null): string => {
   if (ms == null) return t('admin.dashboard.unavailable')
   if (ms >= 1000) {
     return `${(ms / 1000).toFixed(2)}s`
@@ -497,8 +519,7 @@ const goToUserUsage = (item: UserSpendingRankingItem) => {
     path: '/admin/usage',
     query: {
       user_id: String(item.user_id),
-      start_date: startDate.value,
-      end_date: endDate.value
+      ...chartRange.value
     }
   })
 }
@@ -533,7 +554,7 @@ const loadDashboardSnapshot = async (includeStats: boolean) => {
     const end = new Date()
     const start = new Date(end.getTime() - hours * 60 * 60 * 1000)
     startDate.value = formatLocalDate(start)
-    endDate.value = formatLocalDate(new Date(end.getTime() - 1))
+    endDate.value = formatLocalDate(end)
     chartRange.value = { start_time: start.toISOString(), end_time: end.toISOString() }
   } else {
     chartRange.value = { start_date: startDate.value, end_date: endDate.value }
@@ -634,9 +655,9 @@ const loadUserSpendingRanking = async () => {
     })
     if (currentSeq !== rankingLoadSeq) return
     rankingItems.value = response.ranking || []
-    rankingTotalActualCost.value = response.total_actual_cost || 0
-    rankingTotalRequests.value = response.total_requests || 0
-    rankingTotalTokens.value = response.total_tokens || 0
+    rankingTotalActualCost.value = response.total_actual_cost
+    rankingTotalRequests.value = response.total_requests
+    rankingTotalTokens.value = response.total_tokens
   } catch (error) {
     if (currentSeq !== rankingLoadSeq) return
     console.error('Error loading user spending ranking:', error)

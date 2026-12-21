@@ -23,6 +23,7 @@ export default {
     rangeCost: '时段实付',
     rangeRequests: '时段请求',
     rangeTokens: '时段 Token',
+    chartFailed: '此图表加载失败，请重试。',
     rangeFailed: '该时段的统计暂不可用，请重试。',
     quotaFailed: '暂时无法获取平台配额。',
     quotaLeft: '剩余',

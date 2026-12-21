@@ -316,8 +316,39 @@ func (s *UsageService) GetUserUsageTrendByUserID(ctx context.Context, userID int
 	return trend, nil
 }
 
+// Each user-facing section checks the exact raw range in the same snapshot
+// as its query. A failed section cannot abort another section's transaction.
+func readUserUsageStats[T any](ctx context.Context, s *UsageService, filters usagestats.UsageLogFilters, start, end time.Time, read func(*UsageService) (T, error)) (T, error) {
+	var result T
+	repo, ok := s.usageRepo.(interface {
+		WithUserUsageStatsSnapshot(context.Context, int64, int64, time.Time, time.Time, func(UsageLogRepository) error) error
+	})
+	if !ok {
+		return result, ErrUsageStatsIncomplete
+	}
+	err := repo.WithUserUsageStatsSnapshot(ctx, filters.UserID, filters.APIKeyID, start, end, func(snapshot UsageLogRepository) error {
+		var err error
+		result, err = read(&UsageService{usageRepo: snapshot})
+		return err
+	})
+	return result, err
+}
+
+// GetUserStatsWithFilters reads the personal summary and endpoint breakdown.
+func (s *UsageService) GetUserStatsWithFilters(ctx context.Context, filters usagestats.UsageLogFilters) (*usagestats.UsageStats, error) {
+	return readUserUsageStats(ctx, s, filters, *filters.StartTime, *filters.EndTime, func(snapshot *UsageService) (*usagestats.UsageStats, error) {
+		return snapshot.GetStatsWithFilters(ctx, filters)
+	})
+}
+
 // GetUsageTrendWithFilters returns trend data using the shared usage filter shape.
 func (s *UsageService) GetUsageTrendWithFilters(ctx context.Context, startTime, endTime time.Time, granularity string, filters usagestats.UsageLogFilters) ([]usagestats.TrendDataPoint, error) {
+	return readUserUsageStats(ctx, s, filters, startTime, endTime, func(snapshot *UsageService) ([]usagestats.TrendDataPoint, error) {
+		return snapshot.getUsageTrendWithFilters(ctx, startTime, endTime, granularity, filters)
+	})
+}
+
+func (s *UsageService) getUsageTrendWithFilters(ctx context.Context, startTime, endTime time.Time, granularity string, filters usagestats.UsageLogFilters) ([]usagestats.TrendDataPoint, error) {
 	type usageTrendWithFiltersRepo interface {
 		GetUsageTrendWithUsageFilters(ctx context.Context, startTime, endTime time.Time, granularity string, filters usagestats.UsageLogFilters) ([]usagestats.TrendDataPoint, error)
 	}
@@ -346,6 +377,12 @@ func (s *UsageService) GetUserModelStats(ctx context.Context, userID int64, star
 
 // GetModelStatsWithFiltersBySource returns model stats using the shared usage filter shape.
 func (s *UsageService) GetModelStatsWithFiltersBySource(ctx context.Context, startTime, endTime time.Time, filters usagestats.UsageLogFilters, modelSource string) ([]usagestats.ModelStat, error) {
+	return readUserUsageStats(ctx, s, filters, startTime, endTime, func(snapshot *UsageService) ([]usagestats.ModelStat, error) {
+		return snapshot.getModelStatsWithFiltersBySource(ctx, startTime, endTime, filters, modelSource)
+	})
+}
+
+func (s *UsageService) getModelStatsWithFiltersBySource(ctx context.Context, startTime, endTime time.Time, filters usagestats.UsageLogFilters, modelSource string) ([]usagestats.ModelStat, error) {
 	normalizedSource := usagestats.NormalizeModelSource(modelSource)
 	type modelStatsWithUsageFiltersRepo interface {
 		GetModelStatsWithUsageFiltersBySource(ctx context.Context, startTime, endTime time.Time, filters usagestats.UsageLogFilters, source string) ([]usagestats.ModelStat, error)
@@ -376,6 +413,12 @@ func (s *UsageService) GetModelStatsWithFiltersBySource(ctx context.Context, sta
 
 // GetGroupStatsWithFilters returns group stats using the shared usage filter shape.
 func (s *UsageService) GetGroupStatsWithFilters(ctx context.Context, startTime, endTime time.Time, filters usagestats.UsageLogFilters) ([]usagestats.GroupStat, error) {
+	return readUserUsageStats(ctx, s, filters, startTime, endTime, func(snapshot *UsageService) ([]usagestats.GroupStat, error) {
+		return snapshot.getGroupStatsWithFilters(ctx, startTime, endTime, filters)
+	})
+}
+
+func (s *UsageService) getGroupStatsWithFilters(ctx context.Context, startTime, endTime time.Time, filters usagestats.UsageLogFilters) ([]usagestats.GroupStat, error) {
 	type groupStatsWithUsageFiltersRepo interface {
 		GetGroupStatsWithUsageFilters(ctx context.Context, startTime, endTime time.Time, filters usagestats.UsageLogFilters) ([]usagestats.GroupStat, error)
 	}
@@ -404,7 +447,7 @@ func (s *UsageService) GetAPIKeyModelStats(ctx context.Context, apiKeyID int64, 
 
 // GetAPIKeyDailyUsage returns daily usage stats for a user's API key.
 func (s *UsageService) GetAPIKeyDailyUsage(ctx context.Context, userID, apiKeyID int64, startTime, endTime time.Time) ([]usagestats.APIKeyDailyUsagePoint, error) {
-	trend, err := s.usageRepo.GetUsageTrendWithFilters(ctx, startTime, endTime, "day", userID, apiKeyID, 0, 0, "", nil, nil, nil)
+	trend, err := s.GetUsageTrendWithFilters(ctx, startTime, endTime, "day", usagestats.UsageLogFilters{UserID: userID, APIKeyID: apiKeyID})
 	if err != nil {
 		return nil, fmt.Errorf("get api key daily usage: %w", err)
 	}
@@ -426,13 +469,21 @@ func (s *UsageService) GetAPIKeyDailyUsage(ctx context.Context, userID, apiKeyID
 	return points, nil
 }
 
-// GetBatchAPIKeyUsageStats returns today/total actual_cost for given api keys.
-func (s *UsageService) GetBatchAPIKeyUsageStats(ctx context.Context, apiKeyIDs []int64, startTime, endTime time.Time) (map[int64]*usagestats.BatchAPIKeyUsageStats, error) {
-	stats, err := s.usageRepo.GetBatchAPIKeyUsageStats(ctx, apiKeyIDs, startTime, endTime)
-	if err != nil {
-		return nil, fmt.Errorf("get batch api key usage stats: %w", err)
+// UserAPIKeyUsageStats keeps incomplete windows distinct from confirmed zero usage.
+type UserAPIKeyUsageStats struct {
+	APIKeyID        int64    `json:"api_key_id"`
+	TodayActualCost *float64 `json:"today_actual_cost"`
+	TotalActualCost *float64 `json:"total_actual_cost"`
+}
+
+func (s *UsageService) GetUserAPIKeyUsageStats(ctx context.Context, userID int64, apiKeyIDs []int64) (map[int64]*UserAPIKeyUsageStats, error) {
+	repo, ok := s.usageRepo.(interface {
+		GetUserAPIKeyUsageStats(context.Context, int64, []int64) (map[int64]*UserAPIKeyUsageStats, error)
+	})
+	if !ok {
+		return nil, ErrUsageStatsIncomplete
 	}
-	return stats, nil
+	return repo.GetUserAPIKeyUsageStats(ctx, userID, apiKeyIDs)
 }
 
 // ListWithFilters lists usage logs with admin filters.

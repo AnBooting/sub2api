@@ -74,6 +74,7 @@ export default {
   dashText: 'View credit, spending and estimated runtime',
   monitorText: 'Check uptime, cache hits and speed',
   theme: 'Site theme',
+  classic: 'Classic Sub2API',
   blue: 'Blue ribbon',
   sunset: 'Alpine sunset',
   signal: 'Signal garden',

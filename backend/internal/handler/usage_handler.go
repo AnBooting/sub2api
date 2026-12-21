@@ -1,6 +1,8 @@
 package handler
 
 import (
+	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
@@ -451,8 +453,11 @@ func (h *UsageHandler) Stats(c *gin.Context) {
 		return
 	}
 
-	stats, err := h.usageService.GetStatsWithFilters(c.Request.Context(), parsed.Filters)
+	stats, err := h.usageService.GetUserStatsWithFilters(c.Request.Context(), parsed.Filters)
 	if err != nil {
+		if respondUsageStatsIncomplete(c, err) {
+			return
+		}
 		response.ErrorFrom(c, err)
 		return
 	}
@@ -529,7 +534,7 @@ func (h *UsageHandler) DashboardTrend(c *gin.Context) {
 	response.Success(c, gin.H{
 		"trend":       trend,
 		"start_date":  parsed.StartTime.Format("2006-01-02"),
-		"end_date":    parsed.EndTime.Add(-24 * time.Hour).Format("2006-01-02"),
+		"end_date":    parsed.EndTime.Add(-time.Nanosecond).Format("2006-01-02"),
 		"granularity": granularity,
 	})
 }
@@ -561,7 +566,7 @@ func (h *UsageHandler) DashboardModels(c *gin.Context) {
 	response.Success(c, gin.H{
 		"models":     userModelStatsFromUsageStats(stats),
 		"start_date": parsed.StartTime.Format("2006-01-02"),
-		"end_date":   parsed.EndTime.Add(-24 * time.Hour).Format("2006-01-02"),
+		"end_date":   parsed.EndTime.Add(-time.Nanosecond).Format("2006-01-02"),
 	})
 }
 
@@ -593,49 +598,68 @@ func (h *UsageHandler) DashboardSnapshotV2(c *gin.Context) {
 	resp := gin.H{
 		"generated_at": time.Now().UTC().Format(time.RFC3339),
 		"start_date":   parsed.StartTime.Format("2006-01-02"),
-		"end_date":     parsed.EndTime.Add(-24 * time.Hour).Format("2006-01-02"),
+		"end_date":     parsed.EndTime.Add(-time.Nanosecond).Format("2006-01-02"),
 		"granularity":  granularity,
 	}
 
-	// N-02：本节任一图区块的统计未就绪时，整包按同一契约（503 + usage_stats_incomplete）
-	// 返回——这是**有意为之**：用户端没有 dashboard_snapshot_v2 那层区块级降级能力
-	// （unavailable_sections），若改成"跳过失败区块、其余照发"，trend/models 缺失会
-	// 被前端读成"当天没有用量"，比明确报错更具误导性。
-	// 因此这里如实描述为：**整体失败**，不与其他区块部分共存。
+	// Only clients that render section errors can safely accept a partial snapshot.
+	allowPartial, ok := parseBoolQueryWithDefault(c, "allow_partial", false)
+	if !ok {
+		return
+	}
+	sectionErrors := map[string]string{}
+	recordError := func(section string, err error) bool {
+		if !allowPartial {
+			if !respondUsageStatsIncomplete(c, err) {
+				response.ErrorFrom(c, err)
+			}
+			return false
+		}
+		if errors.Is(err, service.ErrUsageStatsIncomplete) {
+			sectionErrors[section] = service.UsageStatsIncompleteReason
+		} else {
+			sectionErrors[section] = "failed"
+			slog.ErrorContext(c.Request.Context(), "usage snapshot section failed", "section", section, "error", err)
+		}
+		return true
+	}
 	if includeTrend {
 		trend, err := h.usageService.GetUsageTrendWithFilters(c.Request.Context(), parsed.StartTime, parsed.EndTime, granularity, parsed.Filters)
 		if err != nil {
-			if respondUsageStatsIncomplete(c, err) {
+			if !recordError("trend", err) {
 				return
 			}
-			response.ErrorFrom(c, err)
-			return
+		} else {
+			if allowPartial && trend == nil {
+				trend = []usagestats.TrendDataPoint{}
+			}
+			resp["trend"] = trend
 		}
-		resp["trend"] = trend
 	}
 	if includeModels {
 		models, err := h.usageService.GetModelStatsWithFiltersBySource(c.Request.Context(), parsed.StartTime, parsed.EndTime, parsed.Filters, usagestats.ModelSourceRequested)
 		if err != nil {
-			if respondUsageStatsIncomplete(c, err) {
+			if !recordError("models", err) {
 				return
 			}
-			response.ErrorFrom(c, err)
-			return
+		} else {
+			resp["models"] = userModelStatsFromUsageStats(models)
 		}
-		resp["models"] = userModelStatsFromUsageStats(models)
 	}
 	if includeGroups {
 		groups, err := h.usageService.GetGroupStatsWithFilters(c.Request.Context(), parsed.StartTime, parsed.EndTime, parsed.Filters)
 		if err != nil {
-			if respondUsageStatsIncomplete(c, err) {
+			if !recordError("groups", err) {
 				return
 			}
-			response.ErrorFrom(c, err)
-			return
+		} else {
+			resp["groups"] = userGroupStatsFromUsageStats(groups)
 		}
-		resp["groups"] = userGroupStatsFromUsageStats(groups)
 	}
 
+	if len(sectionErrors) > 0 {
+		resp["section_errors"] = sectionErrors
+	}
 	response.Success(c, resp)
 }
 
@@ -727,7 +751,7 @@ func (h *UsageHandler) DashboardAPIKeysUsage(c *gin.Context) {
 		return
 	}
 
-	stats, err := h.usageService.GetBatchAPIKeyUsageStats(c.Request.Context(), validAPIKeyIDs, time.Time{}, time.Time{})
+	stats, err := h.usageService.GetUserAPIKeyUsageStats(c.Request.Context(), subject.UserID, validAPIKeyIDs)
 	if err != nil {
 		response.ErrorFrom(c, err)
 		return
@@ -776,6 +800,9 @@ func (h *UsageHandler) GetMyAPIKeyDailyUsage(c *gin.Context) {
 	startTime, endTime := apiKeyDailyUsageRange(days, userTZ)
 	items, err := h.usageService.GetAPIKeyDailyUsage(c.Request.Context(), subject.UserID, apiKeyID, startTime, endTime)
 	if err != nil {
+		if respondUsageStatsIncomplete(c, err) {
+			return
+		}
 		response.ErrorFrom(c, err)
 		return
 	}

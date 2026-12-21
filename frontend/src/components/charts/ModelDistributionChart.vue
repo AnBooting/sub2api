@@ -153,22 +153,22 @@
                   {{ formatTokens(model.total_tokens) }}
                 </td>
                 <td :data-label="t('admin.dashboard.actual')" class="py-1.5 text-right text-success-600 dark:text-success-400">
-                  {{ formatCustomerCredit(formatCost(model.actual_cost)) }}
+                  {{ formatDistributionCost(model.actual_cost) }}
                 </td>
                 <td v-if="showAccountCost" :data-label="t('admin.dashboard.accountCost')" class="py-1.5 text-right text-warning-500 dark:text-warning-400">
-                  ${{ formatCost(model.account_cost, true) }}
+                  {{ model.account_cost == null ? t('admin.dashboard.unavailable') : formatDistributionCost(model.account_cost, true) }}
                 </td>
                 <td :data-label="t('admin.dashboard.standard')" class="py-1.5 text-right text-ink-soft dark:text-ink-faint">
-                  {{ formatCustomerCredit(formatCost(model.cost)) }}
+                  {{ formatDistributionCost(model.cost) }}
                 </td>
               </tr>
               <tr v-if="expandedKey === `model-${model.model}`">
                 <td :colspan="distributionColspan" class="p-0">
-                  <p v-if="breakdownError" :role="breakdownError === 'incomplete' ? 'status' : 'alert'"
-                    class="py-2 text-center text-xs text-ink-soft">
-                    {{ breakdownError === 'incomplete' ? t('admin.dashboard.chartsUnavailable') : t('admin.dashboard.failedToLoad') }}
+                  <p v-if="breakdownError" role="status" class="p-3 text-center text-xs text-ink-soft">
+                    {{ t(breakdownError === 'incomplete' ? 'admin.dashboard.chartsUnavailable' : 'admin.dashboard.failedToLoad') }}
                   </p>
-                  <UserBreakdownSubTable v-else
+                  <UserBreakdownSubTable
+                    v-else
                     :items="breakdownItems"
                     :loading="breakdownLoading"
                     :show-account-cost="showAccountCost"
@@ -202,9 +202,6 @@
       </div>
       <div class="max-h-48 w-full min-w-0 flex-1 overflow-auto">
         <table class="model-table w-full text-xs">
-          <caption v-if="filters?.start_time" class="pb-2 text-left text-ink-soft">
-            {{ t('admin.dashboard.rankingWholeDays') }}
-          </caption>
           <thead>
             <tr class="text-gray-500 dark:text-ink-soft">
               <th class="pb-2 text-left">{{ t('admin.dashboard.spendingRankingUser') }}</th>
@@ -245,7 +242,7 @@
                 {{ formatTokens(item.tokens) }}
               </td>
               <td :data-label="t('admin.dashboard.spendingRankingSpend')" class="py-1.5 text-right text-success-600 dark:text-success-400">
-                {{ formatCustomerCredit(formatCost(item.actual_cost)) }}
+                {{ formatDistributionCost(item.actual_cost) }}
               </td>
             </tr>
           </tbody>
@@ -262,9 +259,8 @@
 </template>
 
 <script setup lang="ts">
-import { formatCustomerCredit } from '@/utils/billingCredits'
-import { computed, ref, watch } from 'vue'
-import { isUsageStatsIncomplete } from '@/utils/usageStatsAvailability'
+import { formatDistributionCost } from '@/utils/billingCredits'
+import { computed, ref } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
 import { Doughnut } from 'vue-chartjs'
@@ -273,6 +269,7 @@ import UserBreakdownSubTable from './UserBreakdownSubTable.vue'
 import { useChartTheme } from '@/features/chart-theme/useChartTheme'
 import type { ModelStat, UserSpendingRankingItem, UserBreakdownItem } from '@/types'
 import { getUserBreakdown } from '@/api/admin/dashboard'
+import { isUsageStatsIncomplete } from '@/utils/usageStatsAvailability'
 
 ChartJS.register(ArcElement, Tooltip, Legend)
 
@@ -325,23 +322,16 @@ const expandedKey = ref<string | null>(null)
 const breakdownItems = ref<UserBreakdownItem[]>([])
 const breakdownLoading = ref(false)
 const breakdownError = ref<'incomplete' | 'failed' | null>(null)
-let breakdownSeq = 0
-
-watch(() => [props.startDate, props.endDate, props.filters, props.source], () => {
-  breakdownSeq++
-  expandedKey.value = null
-})
 
 const toggleBreakdown = async (type: string, id: string) => {
-  const seq = ++breakdownSeq
   const key = `${type}-${id}`
   if (expandedKey.value === key) {
     expandedKey.value = null
     return
   }
   expandedKey.value = key
-  breakdownError.value = null
   breakdownLoading.value = true
+  breakdownError.value = null
   breakdownItems.value = []
   try {
     const res = await getUserBreakdown({
@@ -351,11 +341,13 @@ const toggleBreakdown = async (type: string, id: string) => {
       model: id,
       model_source: props.source,
     })
-    if (seq === breakdownSeq) breakdownItems.value = res.users
+    if (expandedKey.value === key) breakdownItems.value = res.users
   } catch (error) {
-    if (seq === breakdownSeq) breakdownError.value = isUsageStatsIncomplete(error) ? 'incomplete' : 'failed'
+    if (expandedKey.value === key) {
+      breakdownError.value = isUsageStatsIncomplete(error) ? 'incomplete' : 'failed'
+    }
   } finally {
-    if (seq === breakdownSeq) breakdownLoading.value = false
+    if (expandedKey.value === key) breakdownLoading.value = false
   }
 }
 
@@ -473,7 +465,7 @@ const doughnutOptions = computed(() => ({
           const total = context.dataset.data.reduce((a: number, b: number) => a + b, 0)
           const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : '0.0'
           const formattedValue = props.metric === 'actual_cost'
-            ? formatCustomerCredit(formatCost(value))
+            ? formatDistributionCost(value)
             : formatTokens(value)
           return `${context.label}: ${formattedValue} (${percentage}%)`
         }
@@ -495,7 +487,7 @@ const rankingDoughnutOptions = computed(() => ({
           const value = context.raw as number
           const total = context.dataset.data.reduce((a: number, b: number) => a + b, 0)
           const percentage = total > 0 ? ((value / total) * 100).toFixed(1) : '0.0'
-          return `${context.label}: ${formatCustomerCredit(formatCost(value))} (${percentage}%)`
+          return `${context.label}: ${formatDistributionCost(value)} (${percentage}%)`
         }
       }
     }
@@ -531,19 +523,6 @@ const getRankingRowLabel = (item: RankingDisplayItem): string => {
 const toFiniteNumber = (value: unknown): number => {
   const numberValue = Number(value)
   return Number.isFinite(numberValue) ? numberValue : 0
-}
-
-// Credit helpers parse numeric strings; abbreviated amounts are for USD labels only.
-const formatCost = (value: number | null | undefined, compactUSD = false): string => {
-  const safeValue = toFiniteNumber(value)
-  if (compactUSD && safeValue >= 1000) {
-    return (safeValue / 1000).toFixed(2) + 'K'
-  } else if (safeValue >= 1) {
-    return safeValue.toFixed(2)
-  } else if (safeValue >= 0.01) {
-    return safeValue.toFixed(3)
-  }
-  return safeValue.toFixed(4)
 }
 </script>
 

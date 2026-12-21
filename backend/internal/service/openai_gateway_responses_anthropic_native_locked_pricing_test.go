@@ -20,6 +20,7 @@ import (
 type nativeLockedBillingRepo struct {
 	UsageBillingRepository
 	mu       sync.Mutex
+	logs     *nativeLockedLogs
 	commands []*UsageBillingCommand
 	balance  float64
 }
@@ -28,6 +29,7 @@ func (r *nativeLockedBillingRepo) Apply(_ context.Context, cmd *UsageBillingComm
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	cmd.Normalize()
+	r.logs.rows = append(r.logs.rows, cmd.UsageLog)
 	r.commands = append(r.commands, cmd)
 	r.balance -= cmd.BalanceCost
 	return &UsageBillingApplyResult{Applied: true, NewBalance: nativeLockedFloat64Ptr(r.balance)}, nil
@@ -256,8 +258,8 @@ func newNativeAnthropicLockedFixture(t *testing.T, nativeCNY bool) (*OpenAIGatew
 		},
 	}
 	key := &APIKey{ID: 91, UserID: 92, GroupID: nativeLockedInt64Ptr(71), Group: group, User: &User{ID: 92, Status: StatusActive}}
-	ledger := &nativeLockedBillingRepo{balance: 100}
 	logs := &nativeLockedLogs{}
+	ledger := &nativeLockedBillingRepo{balance: 100, logs: logs}
 	cfg := &config.Config{RunMode: config.RunModeStandard, Security: config.SecurityConfig{URLAllowlist: config.URLAllowlistConfig{Enabled: false, AllowInsecureHTTP: true}}}
 	deps := inflightEstimateDeps{
 		billing:  pricing,

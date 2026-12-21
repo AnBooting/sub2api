@@ -67,6 +67,39 @@ describe('UserTokenRanking', () => {
     expect(wrapper.emitted('select-user')![0]).toEqual([1, 'u1@test.com'])
   })
 
+  it('preserves an exact window supplied by a dashboard ranking link', async () => {
+    const filters = { start_time: '2026-12-19T12:56:54.334Z', end_time: '2026-12-20T12:56:54.334Z' }
+    const wrapper = mountRanking({ filters, startDate: undefined, endDate: undefined })
+    await flushPromises()
+    const [params] = getUserBreakdown.mock.calls[0]
+    expect(params).toMatchObject(filters)
+    expect(params.start_date).toBeUndefined()
+    expect(params.end_date).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('distinguishes unavailable rankings from an empty range and clears the previous rows', async () => {
+    const wrapper = mountRanking()
+    await flushPromises()
+    expect(wrapper.text()).toContain('u1@test.com')
+
+    getUserBreakdown.mockRejectedValueOnce({ status: 503, reason: 'usage_stats_incomplete' })
+      .mockResolvedValueOnce({ users: null })
+      .mockResolvedValueOnce({ users: [] })
+    for (const endDate of ['2026-07-09', '2026-07-10']) {
+      await wrapper.setProps({ endDate })
+      await flushPromises()
+      expect(wrapper.text()).toContain('usage.statsUnavailable')
+      expect(wrapper.text()).not.toContain('admin.dashboard.noDataAvailable')
+      expect(wrapper.text()).not.toContain('u1@test.com')
+    }
+    await wrapper.setProps({ endDate: '2026-07-11' })
+    await flushPromises()
+    expect(wrapper.text()).toContain('admin.dashboard.noDataAvailable')
+    expect(wrapper.text()).not.toContain('usage.statsUnavailable')
+    wrapper.unmount()
+  })
+
   it('reloads when shared filters change', async () => {
     const wrapper = mountRanking()
     await flushPromises()

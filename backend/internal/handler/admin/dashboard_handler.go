@@ -42,7 +42,7 @@ func parseDashboardTimeRange(c *gin.Context) (time.Time, time.Time, bool) {
 		_, hasEndDate := c.GetQuery("end_date")
 		start, startErr := time.Parse(time.RFC3339Nano, startRaw)
 		end, endErr := time.Parse(time.RFC3339Nano, endRaw)
-		if hasStartDate || hasEndDate || startErr != nil || endErr != nil || !end.After(start) || end.Sub(start) > 7*24*time.Hour {
+		if hasStartDate || hasEndDate || startErr != nil || endErr != nil || !end.After(start) || end.Sub(start) > 168*time.Hour {
 			response.BadRequest(c, "Use start_time and end_time alone as an increasing RFC3339 range of at most 168 hours")
 			return time.Time{}, time.Time{}, false
 		}
@@ -195,7 +195,7 @@ func (h *DashboardHandler) GetRealtimeMetrics(c *gin.Context) {
 
 // GetUsageTrend handles getting usage trend data
 // GET /api/v1/admin/dashboard/trend
-// Query params: start_date, end_date (YYYY-MM-DD), granularity (day/hour), user_id, api_key_id, model, account_id, group_id, request_type, stream, billing_type
+// Query params: start_date/end_date or start_time/end_time, granularity (day/hour), user_id, api_key_id, model, account_id, group_id, request_type, stream, billing_type
 func (h *DashboardHandler) GetUsageTrend(c *gin.Context) {
 	startTime, endTime, ok := parseDashboardTimeRange(c)
 	if !ok {
@@ -290,7 +290,7 @@ func (h *DashboardHandler) GetUsageTrend(c *gin.Context) {
 
 // GetModelStats handles getting model usage statistics
 // GET /api/v1/admin/dashboard/models
-// Query params: start_date, end_date (YYYY-MM-DD), user_id, api_key_id, account_id, group_id, request_type, stream, billing_type
+// Query params: start_date/end_date or start_time/end_time, user_id, api_key_id, account_id, group_id, request_type, stream, billing_type
 func (h *DashboardHandler) GetModelStats(c *gin.Context) {
 	startTime, endTime, ok := parseDashboardTimeRange(c)
 	if !ok {
@@ -385,7 +385,7 @@ func (h *DashboardHandler) GetModelStats(c *gin.Context) {
 
 // GetGroupStats handles getting group usage statistics
 // GET /api/v1/admin/dashboard/groups
-// Query params: start_date, end_date (YYYY-MM-DD), user_id, api_key_id, account_id, group_id, request_type, stream, billing_type
+// Query params: start_date/end_date or start_time/end_time, user_id, api_key_id, account_id, group_id, request_type, stream, billing_type
 func (h *DashboardHandler) GetGroupStats(c *gin.Context) {
 	startTime, endTime, ok := parseDashboardTimeRange(c)
 	if !ok {
@@ -471,7 +471,7 @@ func (h *DashboardHandler) GetGroupStats(c *gin.Context) {
 
 // GetAPIKeyUsageTrend handles getting API key usage trend data
 // GET /api/v1/admin/dashboard/api-keys-trend
-// Query params: start_date, end_date (YYYY-MM-DD), granularity (day/hour), limit (default 5)
+// Query params: start_date/end_date or start_time/end_time, granularity (day/hour), limit (default 5)
 func (h *DashboardHandler) GetAPIKeyUsageTrend(c *gin.Context) {
 	startTime, endTime, ok := parseDashboardTimeRange(c)
 	if !ok {
@@ -502,7 +502,7 @@ func (h *DashboardHandler) GetAPIKeyUsageTrend(c *gin.Context) {
 
 // GetUserUsageTrend handles getting user usage trend data
 // GET /api/v1/admin/dashboard/users-trend
-// Query params: start_date, end_date (YYYY-MM-DD), granularity (day/hour), limit (default 12)
+// Query params: start_date/end_date or start_time/end_time, granularity (day/hour), limit (default 12)
 func (h *DashboardHandler) GetUserUsageTrend(c *gin.Context) {
 	startTime, endTime, ok := parseDashboardTimeRange(c)
 	if !ok {
@@ -623,7 +623,7 @@ func (h *DashboardHandler) GetBatchUsersUsage(c *gin.Context) {
 
 	stats, err := h.dashboardService.GetBatchUserUsageStats(c.Request.Context(), userIDs, time.Time{}, time.Time{})
 	if err != nil {
-		// 同上：批量统计不经 completeness 守卫，err 不会是 ErrUsageStatsIncomplete。
+		// 批量统计不经 completeness 守卫，err 不会是 ErrUsageStatsIncomplete。
 		response.Error(c, 500, "Failed to get user usage stats")
 		return
 	}
@@ -668,7 +668,7 @@ func (h *DashboardHandler) GetBatchAPIKeysUsage(c *gin.Context) {
 
 	stats, err := h.dashboardService.GetBatchAPIKeyUsageStats(c.Request.Context(), apiKeyIDs, time.Time{}, time.Time{})
 	if err != nil {
-		// 同上：批量统计不经 completeness 守卫，err 不会是 ErrUsageStatsIncomplete。
+		// 批量统计不经 completeness 守卫，err 不会是 ErrUsageStatsIncomplete。
 		response.Error(c, 500, "Failed to get API key usage stats")
 		return
 	}
@@ -681,7 +681,7 @@ func (h *DashboardHandler) GetBatchAPIKeysUsage(c *gin.Context) {
 
 // GetUserBreakdown handles getting per-user usage breakdown within a dimension.
 // GET /api/v1/admin/dashboard/user-breakdown
-// Query params: start_date, end_date, group_id, model, endpoint, endpoint_type, limit
+// Query params: start_date/end_date or start_time/end_time, group_id, model, endpoint, endpoint_type, limit
 func (h *DashboardHandler) GetUserBreakdown(c *gin.Context) {
 	startTime, endTime, ok := parseDashboardTimeRange(c)
 	if !ok {

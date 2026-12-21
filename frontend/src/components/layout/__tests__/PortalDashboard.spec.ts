@@ -139,3 +139,21 @@ describe('Portal dashboards', () => {
     expect(w.text()).toContain('37')
   })
 })
+
+it('keeps group details reachable without presenting unknown trend totals as zero', async () => {
+  api.getDashboardSnapshotV2.mockResolvedValueOnce({
+    section_errors: { trend: 'usage_stats_incomplete', models: 'failed' },
+    groups: [{ group_id: 1, group_name: 'Team', requests: 9, total_tokens: 30, actual_cost: 1, cost: 2 }],
+  })
+  const opts = options()
+  opts.global.stubs.UserDashboardCharts = false
+  const view = mount(UserDashboard, opts)
+  await flushPromises()
+  const charts = view.getComponent({ name: 'UserDashboardCharts' })
+  expect(charts.findAll('button strong').map(item => item.text())).toEqual(['—', '—', '—'])
+  expect(charts.find('[data-testid="usage-stats-incomplete"]').exists()).toBe(true)
+  expect(charts.get('[role="alert"]').text()).toBe(zh.dashboard.chartFailed)
+  await charts.findAll('button').find(item => item.text() === zh.dashboard.group)!.trigger('click')
+  expect(charts.get('table').text()).toContain('Team')
+  expect(charts.find('[role="alert"]').exists()).toBe(false)
+})

@@ -343,6 +343,6 @@ func TestLockedSharedUsageBillingRepoFailureSurfaces(t *testing.T) {
 	ctx := f.lockedContext(t, "claude-sonnet-4")
 	err := f.svc.RecordUsage(ctx, f.input(sharedLockedResult("claude-sonnet-4")))
 	require.Error(t, err)
-	require.NotNil(t, f.logs.lastLog)
-	require.Zero(t, f.logs.lastLog.ActualCost, "failed billing must zero the usage log cost")
+	require.Nil(t, f.logs.lastLog, "failed billing must leave the retry key free")
+	require.Positive(t, f.ledger.lastCmd.UsageLog.ActualCost)
 }

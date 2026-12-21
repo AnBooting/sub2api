@@ -39,7 +39,7 @@ func TestGatewayUsageKeepsModelAfterGinContextReuse(t *testing.T) {
 			}
 			snapshot := service.NewSchedulerSnapshotService(&fakeSchedulerCache{accounts: []*service.Account{account}}, nil, nil, nil, nil)
 			usageRepo := &openAIWSUsageHandlerUsageLogRepoStub{created: make(chan *service.UsageLog, 1)}
-			billingRepo := &compatStreamUsageBillingRepo{}
+			billingRepo := &compatStreamUsageBillingRepo{logs: usageRepo}
 			billingCache := service.NewBillingCacheService(newHandlerInflightCache(100), nil, nil, nil, nil, nil, cfg, nil)
 			t.Cleanup(billingCache.Stop)
 			upstream := &compatStreamUsageUpstream{response: &http.Response{

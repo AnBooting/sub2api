@@ -45,6 +45,7 @@ const messages: Record<string, string> = {
   'admin.groups.columns.usage': 'Usage',
   'admin.groups.columns.status': 'Status',
   'admin.groups.columns.actions': 'Actions',
+  'admin.dashboard.unavailable': 'Unavailable',
   'admin.groups.usageToday': 'Today',
   'admin.groups.usageYesterday': 'Yesterday',
   'admin.groups.usageTotal': 'Total',
@@ -162,6 +163,9 @@ const DataTableStub = {
       <div data-test="rows">{{ data.map((row) => row.name).join(',') }}</div>
       <div v-if="data.length" data-test="usage-cell">
         <slot name="cell-usage" :row="data[0]" />
+      </div>
+      <div v-if="data.length" data-test="billing-cell">
+        <slot name="cell-billing_type" :row="data[0]" />
       </div>
     </div>
   `,
@@ -409,12 +413,57 @@ describe('admin GroupsView column settings', () => {
     await openColumnSettings(wrapper)
     await clickColumnToggle(wrapper, 'Usage')
     expect(getUsageSummary).toHaveBeenCalledTimes(1)
-    expect(getUsageSummary).toHaveBeenCalledWith()
+    expect(getUsageSummary).toHaveBeenCalledWith({ sections: true })
     expect(getCapacitySummary).not.toHaveBeenCalled()
 
     await clickColumnToggle(wrapper, 'Capacity')
     expect(getUsageSummary).toHaveBeenCalledTimes(1)
     expect(getCapacitySummary).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows known zero and unavailable sections separately in usage and subscription limits', async () => {
+    listGroups.mockResolvedValue({
+      items: [createGroup({ subscription_type: 'subscription', daily_limit_usd: 10 })],
+      total: 1, page: 1, page_size: 20, pages: 1,
+    })
+    getUsageSummary.mockResolvedValue([
+      { group_id: 1, today_cost: 0, yesterday_cost: null, total_cost: null },
+    ])
+    const wrapper = await mountView()
+    const usage = wrapper.get('[data-test="usage-cell"]').text()
+    expect(usage).toContain('Today0.00 Credit')
+    expect(usage).toContain('YesterdayUnavailable')
+    expect(usage).toContain('TotalUnavailable')
+    const billing = wrapper.get('[data-test="billing-cell"]').text()
+    expect(billing).toContain('0.00 Credit / 10.00 Credit')
+    expect(billing).toContain('Total Unavailable')
+  })
+
+  it('keeps a verified small yesterday amount when today is unavailable', async () => {
+    getUsageSummary.mockResolvedValue([
+      { group_id: 1, today_cost: null, yesterday_cost: 0.0001, total_cost: null },
+    ])
+    const wrapper = await mountView()
+    expect(wrapper.get('[data-test="usage-cell"]').text())
+      .toBe('TodayUnavailableYesterday0.000100 CreditTotalUnavailable')
+  })
+
+  it('preserves the incomplete state when no section can be verified', async () => {
+    getUsageSummary.mockRejectedValue({ reason: 'usage_stats_incomplete' })
+    const wrapper = await mountView()
+    expect(wrapper.get('[data-testid="group-usage-incomplete"]').text()).toBe('usageStatsIncomplete.short')
+  })
+
+  it('does not manufacture zeros for a missing summary row', async () => {
+    listGroups.mockResolvedValue({
+      items: [createGroup({ subscription_type: 'subscription', daily_limit_usd: 8 })],
+      total: 1, page: 1, page_size: 20, pages: 1,
+    })
+    const wrapper = await mountView()
+    expect(wrapper.get('[data-test="usage-cell"]').text()).toBe('TodayUnavailableYesterdayUnavailableTotalUnavailable')
+    const billing = wrapper.get('[data-test="billing-cell"]').text()
+    expect(billing).not.toContain('0.00 Credit')
+    expect(billing.match(/Unavailable/g)).toHaveLength(2)
   })
 
   it('renders yesterday usage between today and total', async () => {
@@ -425,9 +474,9 @@ describe('admin GroupsView column settings', () => {
     const wrapper = await mountView()
     const text = wrapper.get('[data-test="usage-cell"]').text()
 
-    expect(text).toContain('Today$1.25')
-    expect(text).toContain('Yesterday$2.50')
-    expect(text).toContain('Total$9.75')
+    expect(text).toContain('Today1.25 Credit')
+    expect(text).toContain('Yesterday2.50 Credit')
+    expect(text).toContain('Total9.75 Credit')
     expect(text.indexOf('Today')).toBeLessThan(text.indexOf('Yesterday'))
     expect(text.indexOf('Yesterday')).toBeLessThan(text.indexOf('Total'))
   })
