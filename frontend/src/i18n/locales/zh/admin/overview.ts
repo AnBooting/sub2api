@@ -68,6 +68,7 @@ export default {
       spendingRankingTokens: 'Token',
       spendingRankingSpend: '消费',
       spendingRankingOther: '其他',
+      rankingExactWindow: '点击用户，查看同一时间段的用量明细',
       spendingRankingUsage: '用量',
       spendShort: '消费',
       requestsShort: '请求',

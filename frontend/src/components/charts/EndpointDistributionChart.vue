@@ -92,7 +92,7 @@
               <tr
                 class="border-t border-gray-100 transition-colors dark:border-dark-700"
                 :class="enableBreakdown ? 'cursor-pointer hover:bg-gray-50 dark:hover:bg-dark-700/40' : ''"
-                @click="enableBreakdown && toggleBreakdown(item.endpoint)"
+                @click="enableBreakdown && toggleBreakdown(item.endpoint, { endpoint: item.endpoint, endpoint_type: source })"
               >
                 <td class="max-w-[180px] truncate py-1.5 font-medium" :class="enableBreakdown ? 'text-primary-600 hover:text-primary-800 dark:text-primary-400 dark:hover:text-primary-300' : 'text-gray-900 dark:text-on-signal'" :title="item.endpoint">
                   <span class="inline-flex items-center gap-1">
@@ -120,6 +120,7 @@
               <tr v-if="expandedKey === item.endpoint">
                 <td :colspan="showAccountCost ? 6 : 5" class="p-0">
                   <UserBreakdownSubTable
+                    :error="breakdownError"
                     :items="breakdownItems"
                     :loading="breakdownLoading"
                     :show-account-cost="showAccountCost"
@@ -139,15 +140,15 @@
 
 <script setup lang="ts">
 import { formatDistributionCost } from '@/utils/billingCredits'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
 import { Doughnut } from 'vue-chartjs'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import UserBreakdownSubTable from './UserBreakdownSubTable.vue'
 import { useChartTheme } from '@/features/chart-theme/useChartTheme'
-import type { EndpointStat, UserBreakdownItem } from '@/types'
-import { getUserBreakdown } from '@/api/admin/dashboard'
+import type { EndpointStat } from '@/types'
+import { useUserBreakdown } from './useUserBreakdown'
 
 ChartJS.register(ArcElement, Tooltip, Legend)
 
@@ -192,33 +193,7 @@ const emit = defineEmits<{
   'update:source': [value: EndpointSource]
 }>()
 
-const expandedKey = ref<string | null>(null)
-const breakdownItems = ref<UserBreakdownItem[]>([])
-const breakdownLoading = ref(false)
-
-const toggleBreakdown = async (endpoint: string) => {
-  if (expandedKey.value === endpoint) {
-    expandedKey.value = null
-    return
-  }
-  expandedKey.value = endpoint
-  breakdownLoading.value = true
-  breakdownItems.value = []
-  try {
-    const res = await getUserBreakdown({
-      ...props.filters,
-      start_date: props.startDate,
-      end_date: props.endDate,
-      endpoint,
-      endpoint_type: props.source,
-    })
-    breakdownItems.value = res.users || []
-  } catch {
-    breakdownItems.value = []
-  } finally {
-    breakdownLoading.value = false
-  }
-}
+const { expandedKey, breakdownItems, breakdownLoading, breakdownError, toggleBreakdown } = useUserBreakdown(props)
 
 // 序列色只来自 chartPalette（唯一来源），主题切换时自动重取
 const { palette } = useChartTheme()
