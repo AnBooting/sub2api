@@ -164,7 +164,11 @@
               </tr>
               <tr v-if="expandedKey === `model-${model.model}`">
                 <td :colspan="distributionColspan" class="p-0">
-                  <UserBreakdownSubTable
+                  <p v-if="breakdownError" :role="breakdownError === 'incomplete' ? 'status' : 'alert'"
+                    class="py-2 text-center text-xs text-ink-soft">
+                    {{ breakdownError === 'incomplete' ? t('admin.dashboard.chartsUnavailable') : t('admin.dashboard.failedToLoad') }}
+                  </p>
+                  <UserBreakdownSubTable v-else
                     :items="breakdownItems"
                     :loading="breakdownLoading"
                     :show-account-cost="showAccountCost"
@@ -198,6 +202,9 @@
       </div>
       <div class="max-h-48 w-full min-w-0 flex-1 overflow-auto">
         <table class="model-table w-full text-xs">
+          <caption v-if="filters?.start_time" class="pb-2 text-left text-ink-soft">
+            {{ t('admin.dashboard.rankingWholeDays') }}
+          </caption>
           <thead>
             <tr class="text-gray-500 dark:text-ink-soft">
               <th class="pb-2 text-left">{{ t('admin.dashboard.spendingRankingUser') }}</th>
@@ -256,7 +263,8 @@
 
 <script setup lang="ts">
 import { formatCustomerCredit } from '@/utils/billingCredits'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
+import { isUsageStatsIncomplete } from '@/utils/usageStatsAvailability'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
 import { Doughnut } from 'vue-chartjs'
@@ -316,29 +324,38 @@ const props = withDefaults(defineProps<{
 const expandedKey = ref<string | null>(null)
 const breakdownItems = ref<UserBreakdownItem[]>([])
 const breakdownLoading = ref(false)
+const breakdownError = ref<'incomplete' | 'failed' | null>(null)
+let breakdownSeq = 0
+
+watch(() => [props.startDate, props.endDate, props.filters, props.source], () => {
+  breakdownSeq++
+  expandedKey.value = null
+})
 
 const toggleBreakdown = async (type: string, id: string) => {
+  const seq = ++breakdownSeq
   const key = `${type}-${id}`
   if (expandedKey.value === key) {
     expandedKey.value = null
     return
   }
   expandedKey.value = key
+  breakdownError.value = null
   breakdownLoading.value = true
   breakdownItems.value = []
   try {
     const res = await getUserBreakdown({
       ...props.filters,
-      start_date: props.startDate,
-      end_date: props.endDate,
+      ...(props.startDate && { start_date: props.startDate }),
+      ...(props.endDate && { end_date: props.endDate }),
       model: id,
       model_source: props.source,
     })
-    breakdownItems.value = res.users || []
-  } catch {
-    breakdownItems.value = []
+    if (seq === breakdownSeq) breakdownItems.value = res.users
+  } catch (error) {
+    if (seq === breakdownSeq) breakdownError.value = isUsageStatsIncomplete(error) ? 'incomplete' : 'failed'
   } finally {
-    breakdownLoading.value = false
+    if (seq === breakdownSeq) breakdownLoading.value = false
   }
 }
 

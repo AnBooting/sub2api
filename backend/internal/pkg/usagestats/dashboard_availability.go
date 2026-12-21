@@ -2,6 +2,21 @@ package usagestats
 
 import "encoding/json"
 
+// DashboardVerifiedTotals covers a contiguous set of published, closed days.
+// Both dates are inclusive in Timezone. It never replaces the all-time fields.
+type DashboardVerifiedTotals struct {
+	StartDate         string  `json:"start_date"`
+	EndDate           string  `json:"end_date"`
+	Timezone          string  `json:"timezone"`
+	AcceptedDate      string  `json:"accepted_date,omitempty"` // Boundary day explicitly based on surviving logs.
+	TotalRequests     int64   `json:"total_requests"`
+	TotalTokens       int64   `json:"total_tokens"`
+	TotalCost         float64 `json:"total_cost"`
+	TotalActualCost   float64 `json:"total_actual_cost"`
+	TotalAccountCost  float64 `json:"total_account_cost"`
+	AverageDurationMs float64 `json:"average_duration_ms"`
+}
+
 // Each flag describes completeness, independently of aggregation freshness.
 // Unavailable usage values serialize as null, never a plausible zero or stale sum.
 type DashboardUsageAvailability struct {
