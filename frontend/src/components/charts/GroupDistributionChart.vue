@@ -54,7 +54,7 @@
               <tr
                 class="border-t border-gray-100 transition-colors dark:border-dark-700"
                 :class="enableBreakdown && group.group_id > 0 ? 'cursor-pointer hover:bg-gray-50 dark:hover:bg-dark-700/40' : ''"
-                @click="enableBreakdown && group.group_id > 0 && toggleBreakdown('group', group.group_id)"
+                @click="enableBreakdown && group.group_id > 0 && toggleBreakdown(`group-${group.group_id}`, { group_id: group.group_id })"
               >
                 <td
                   class="max-w-[100px] truncate py-1.5 font-medium"
@@ -87,6 +87,7 @@
               <tr v-if="expandedKey === `group-${group.group_id}`">
                 <td :colspan="distributionColspan" class="p-0">
                   <UserBreakdownSubTable
+                    :error="breakdownError"
                     :items="breakdownItems"
                     :loading="breakdownLoading"
                     :show-account-cost="showAccountCost"
@@ -109,15 +110,15 @@
 
 <script setup lang="ts">
 import { formatDistributionCost } from '@/utils/billingCredits'
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { Chart as ChartJS, ArcElement, Tooltip, Legend } from 'chart.js'
 import { Doughnut } from 'vue-chartjs'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import { useChartTheme } from '@/features/chart-theme/useChartTheme'
 import UserBreakdownSubTable from './UserBreakdownSubTable.vue'
-import type { GroupStat, UserBreakdownItem } from '@/types'
-import { getUserBreakdown } from '@/api/admin/dashboard'
+import type { GroupStat } from '@/types'
+import { useUserBreakdown } from './useUserBreakdown'
 
 ChartJS.register(ArcElement, Tooltip, Legend)
 
@@ -147,35 +148,9 @@ const emit = defineEmits<{
   'update:metric': [value: DistributionMetric]
 }>()
 
-const expandedKey = ref<string | null>(null)
-const breakdownItems = ref<UserBreakdownItem[]>([])
-const breakdownLoading = ref(false)
+const { expandedKey, breakdownItems, breakdownLoading, breakdownError, toggleBreakdown } = useUserBreakdown(props)
 const showAccountCost = computed(() => props.showAccountCost)
 const distributionColspan = computed(() => showAccountCost.value ? 6 : 5)
-
-const toggleBreakdown = async (type: string, id: number | string) => {
-  const key = `${type}-${id}`
-  if (expandedKey.value === key) {
-    expandedKey.value = null
-    return
-  }
-  expandedKey.value = key
-  breakdownLoading.value = true
-  breakdownItems.value = []
-  try {
-    const res = await getUserBreakdown({
-      ...props.filters,
-      start_date: props.startDate,
-      end_date: props.endDate,
-      group_id: Number(id),
-    })
-    breakdownItems.value = res.users || []
-  } catch {
-    breakdownItems.value = []
-  } finally {
-    breakdownLoading.value = false
-  }
-}
 
 // 序列色只来自 chartPalette（唯一来源），主题切换时自动重取
 const { palette } = useChartTheme()

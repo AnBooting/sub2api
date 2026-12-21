@@ -128,7 +128,7 @@
               <tr
                 class="border-t border-gray-100 transition-colors dark:border-dark-700"
                 :class="enableBreakdown ? 'cursor-pointer hover:bg-gray-50 dark:hover:bg-dark-700/40' : ''"
-                @click="enableBreakdown && toggleBreakdown('model', model.model)"
+                @click="enableBreakdown && toggleBreakdown(`model-${model.model}`, { model: model.model, model_source: source })"
               >
                 <td
                   class="max-w-[100px] truncate py-1.5 font-medium"
@@ -164,11 +164,8 @@
               </tr>
               <tr v-if="expandedKey === `model-${model.model}`">
                 <td :colspan="distributionColspan" class="p-0">
-                  <p v-if="breakdownError" role="status" class="p-3 text-center text-xs text-ink-soft">
-                    {{ t(breakdownError === 'incomplete' ? 'admin.dashboard.chartsUnavailable' : 'admin.dashboard.failedToLoad') }}
-                  </p>
                   <UserBreakdownSubTable
-                    v-else
+                    :error="breakdownError"
                     :items="breakdownItems"
                     :loading="breakdownLoading"
                     :show-account-cost="showAccountCost"
@@ -202,6 +199,9 @@
       </div>
       <div class="max-h-48 w-full min-w-0 flex-1 overflow-auto">
         <table class="model-table w-full text-xs">
+          <caption v-if="filters?.start_time && filters?.end_time" class="pb-2 text-left text-ink-soft">
+            {{ t('admin.dashboard.rankingExactWindow') }}
+          </caption>
           <thead>
             <tr class="text-gray-500 dark:text-ink-soft">
               <th class="pb-2 text-left">{{ t('admin.dashboard.spendingRankingUser') }}</th>
@@ -267,9 +267,8 @@ import { Doughnut } from 'vue-chartjs'
 import LoadingSpinner from '@/components/common/LoadingSpinner.vue'
 import UserBreakdownSubTable from './UserBreakdownSubTable.vue'
 import { useChartTheme } from '@/features/chart-theme/useChartTheme'
-import type { ModelStat, UserSpendingRankingItem, UserBreakdownItem } from '@/types'
-import { getUserBreakdown } from '@/api/admin/dashboard'
-import { isUsageStatsIncomplete } from '@/utils/usageStatsAvailability'
+import type { ModelStat, UserSpendingRankingItem } from '@/types'
+import { useUserBreakdown } from './useUserBreakdown'
 
 ChartJS.register(ArcElement, Tooltip, Legend)
 
@@ -318,38 +317,7 @@ const props = withDefaults(defineProps<{
   rankingError: false
 })
 
-const expandedKey = ref<string | null>(null)
-const breakdownItems = ref<UserBreakdownItem[]>([])
-const breakdownLoading = ref(false)
-const breakdownError = ref<'incomplete' | 'failed' | null>(null)
-
-const toggleBreakdown = async (type: string, id: string) => {
-  const key = `${type}-${id}`
-  if (expandedKey.value === key) {
-    expandedKey.value = null
-    return
-  }
-  expandedKey.value = key
-  breakdownLoading.value = true
-  breakdownError.value = null
-  breakdownItems.value = []
-  try {
-    const res = await getUserBreakdown({
-      ...props.filters,
-      ...(props.startDate && { start_date: props.startDate }),
-      ...(props.endDate && { end_date: props.endDate }),
-      model: id,
-      model_source: props.source,
-    })
-    if (expandedKey.value === key) breakdownItems.value = res.users
-  } catch (error) {
-    if (expandedKey.value === key) {
-      breakdownError.value = isUsageStatsIncomplete(error) ? 'incomplete' : 'failed'
-    }
-  } finally {
-    if (expandedKey.value === key) breakdownLoading.value = false
-  }
-}
+const { expandedKey, breakdownItems, breakdownLoading, breakdownError, toggleBreakdown } = useUserBreakdown(props)
 
 const emit = defineEmits<{
   'update:metric': [value: DistributionMetric]

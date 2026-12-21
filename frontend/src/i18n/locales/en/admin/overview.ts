@@ -68,6 +68,7 @@ export default {
       spendingRankingTokens: 'Tokens',
       spendingRankingSpend: 'Spend',
       spendingRankingOther: 'Others',
+      rankingExactWindow: 'Select a user to view usage for this exact time range.',
       spendingRankingUsage: 'Usage',
       spendShort: 'Spend',
       requestsShort: 'Req',
