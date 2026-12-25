@@ -1443,6 +1443,72 @@ func defaultCodexSynthInstructions(model string) string {
 	return "You are a helpful coding assistant."
 }
 
+// codexInstructionsWhenInputCarriesDefault 决定 input 已带默认提示词时顶层 instructions 的发法：
+// "" 发空字符串，nil 不发该字段，其他字符串按原值发送。
+// Chat/Messages 桥接在没有 system 时也向同一上游发空字符串，这里沿用同一形态。
+var codexInstructionsWhenInputCarriesDefault any = ""
+
+// resolveDefaultCodexInstructions 返回 instructions 为空时应写入的值，nil 表示不发该字段。
+// inputCarries 判断 input 是否已完整带有给定的默认提示词。
+func resolveDefaultCodexInstructions(model string, inputCarries func(prompt string) bool) any {
+	prompt := defaultCodexSynthInstructions(model)
+	if inputCarries(prompt) {
+		return codexInstructionsWhenInputCarriesDefault
+	}
+	return prompt
+}
+
+// codexRawInputCarriesPrompt 判断 input 里是否有 developer/system 消息完整包含 prompt。
+// JSON 编码不会短于原文，比 prompt 短的 input 或条目直接跳过，不解析内容。
+func codexRawInputCarriesPrompt(input gjson.Result, prompt string) bool {
+	if len(input.Raw) < len(prompt) || !input.IsArray() {
+		return false
+	}
+	found := false
+	input.ForEach(func(_, item gjson.Result) bool {
+		if len(item.Raw) >= len(prompt) && isCodexPromptRole(item.Get("role").String()) {
+			found = codexContentCarriesPrompt(item.Get("content").Value(), prompt)
+		}
+		return !found
+	})
+	return found
+}
+
+// codexInputCarriesPrompt 是 codexRawInputCarriesPrompt 对已解码 input 的版本。
+func codexInputCarriesPrompt(input any, prompt string) bool {
+	items, _ := input.([]any)
+	for _, item := range items {
+		message, _ := item.(map[string]any)
+		role, _ := message["role"].(string)
+		if isCodexPromptRole(role) && codexContentCarriesPrompt(message["content"], prompt) {
+			return true
+		}
+	}
+	return false
+}
+
+func isCodexPromptRole(role string) bool {
+	return role == "developer" || role == "system"
+}
+
+// codexContentCarriesPrompt 要求单段文本完整包含 prompt，不跨段拼接。
+func codexContentCarriesPrompt(content any, prompt string) bool {
+	if text, ok := content.(string); ok {
+		return strings.Contains(text, prompt)
+	}
+	parts, _ := content.([]any)
+	for _, part := range parts {
+		m, _ := part.(map[string]any)
+		switch m["type"] {
+		case "text", "input_text", "output_text":
+			if text, _ := m["text"].(string); strings.Contains(text, prompt) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // ensureCodexReasoningInclude 在请求带 reasoning 时补齐 include:["reasoning.encrypted_content"]。
 //
 // 真实 Codex 在 reasoning 存在时总会请求加密推理内容（ChatGPT/store=false 场景下用于上下文回放）。
@@ -1512,13 +1578,21 @@ func applyCodexClientMetadata(reqBody map[string]any, account *Account) bool {
 	}
 }
 
-// applyInstructions 处理 instructions 字段：仅在 instructions 为空时填充默认值。
+// applyInstructions 处理 instructions 字段：仅在 instructions 为空时填充默认值，
+// input 已带同一份默认提示词时不重复填充。
 func applyInstructions(reqBody map[string]any, isCodexCLI bool) bool {
 	if !isInstructionsEmpty(reqBody) {
 		return false
 	}
 	model, _ := reqBody["model"].(string)
-	reqBody["instructions"] = defaultCodexSynthInstructions(model)
+	instructions := resolveDefaultCodexInstructions(model, func(prompt string) bool {
+		return codexInputCarriesPrompt(reqBody["input"], prompt)
+	})
+	if instructions == nil {
+		delete(reqBody, "instructions")
+		return true
+	}
+	reqBody["instructions"] = instructions
 	return true
 }
 
