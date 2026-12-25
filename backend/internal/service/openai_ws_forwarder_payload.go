@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strings"
 	"unsafe"
 
@@ -757,62 +758,137 @@ func sanitizeOpenAIWSHistoricalReplayToolCalls(
 	return sanitized
 }
 
-// dropOpenAIWSUnanchoredToolOutputs removes tool outputs of a follow-up turn
-// that match no tool call or item_reference in the turn itself or in history.
-// It mirrors sanitizeOpenAIResponsesOrphanToolOutputs without decoding item
-// bodies, and leaves payloads with a previous_response_id untouched because
-// upstream resolves their calls.
-func dropOpenAIWSUnanchoredToolOutputs(account *Account, payload []byte, history []json.RawMessage) ([]byte, int, error) {
+// openAIWSIssuedToolCalls remembers which tool calls upstream issued on one
+// client connection. Only IDs are kept, so a real tool output can still be told
+// apart from a stray after the replay history was reset or lost.
+type openAIWSIssuedToolCalls struct {
+	ids map[string]struct{}
+	// unseenParent is set while the chain continues a response that this
+	// connection never saw, whose calls are therefore unknown.
+	unseenParent bool
+}
+
+func (c *openAIWSIssuedToolCalls) reset() { *c = openAIWSIssuedToolCalls{} }
+
+func (c *openAIWSIssuedToolCalls) startTurn(previousResponseID, lastResponseID string) {
+	c.unseenParent = previousResponseID != "" && (c.unseenParent || previousResponseID != lastResponseID)
+}
+
+func (c *openAIWSIssuedToolCalls) observe(item gjson.Result) {
+	if !isCodexToolCallContextItemType(item.Get("type").String()) {
+		return
+	}
+	id := openAIWSToolCallAnchor(item)
+	if id == "" {
+		return
+	}
+	if c.ids == nil {
+		c.ids = make(map[string]struct{})
+	}
+	c.ids[strings.Clone(id)] = struct{}{}
+}
+
+// openAIWSToolCallAnchor returns the ID a tool output uses to refer to item, or
+// "" when item is neither a tool call nor an item_reference.
+func openAIWSToolCallAnchor(item gjson.Result) string {
+	itemType := strings.TrimSpace(item.Get("type").String())
+	if isCodexToolCallContextItemType(itemType) {
+		if callID := strings.TrimSpace(item.Get("call_id").String()); callID != "" {
+			return callID
+		}
+	} else if itemType != "item_reference" {
+		return ""
+	}
+	return strings.TrimSpace(item.Get("id").String())
+}
+
+func openAIWSToolCallAnchors(items []json.RawMessage) map[string]struct{} {
+	anchors := make(map[string]struct{})
+	for _, item := range items {
+		if id := openAIWSToolCallAnchor(gjson.Parse(openAIWSPayloadStringView(item))); id != "" {
+			anchors[id] = struct{}{}
+		}
+	}
+	return anchors
+}
+
+type openAIWSToolOutputResolution struct {
+	payload []byte
+	dropped int
+	// needsAnchor reports outputs whose call is not part of the turn itself.
+	// inHistory reports that the replay history holds every one of those calls.
+	needsAnchor bool
+	inHistory   bool
+}
+
+// resolveToolOutputs decides what happens to the tool outputs of an OAuth
+// follow-up turn that carries no previous_response_id. Strays, which match no
+// call in the turn, in history or issued on this connection, are dropped as
+// sanitizeOpenAIResponsesOrphanToolOutputs does. Real outputs are kept, and the
+// caller must anchor them or refuse the turn. A turn made of strays only is
+// refused, because nothing would be left to send.
+func (c *openAIWSIssuedToolCalls) resolveToolOutputs(account *Account, payload []byte, history []json.RawMessage) (openAIWSToolOutputResolution, error) {
+	resolution := openAIWSToolOutputResolution{payload: payload}
 	if account == nil || !account.IsOpenAIOAuthLike() ||
 		openAIWSPayloadStringFromRaw(payload, "previous_response_id") != "" ||
 		!gjson.Get(openAIWSPayloadStringView(payload), "input").IsArray() ||
 		!openAIWSRawPayloadHasToolCallOutput(payload) {
-		return payload, 0, nil
+		return resolution, nil
 	}
 	items, _, err := openAIWSExtractNormalizedInputSequence(payload)
 	if err != nil {
-		return payload, 0, err
+		return resolution, fmt.Errorf("resolve websocket tool outputs: %w", err)
 	}
-	anchors := make(map[string]struct{})
-	for _, sequence := range [][]json.RawMessage{history, items} {
-		for _, item := range sequence {
-			fields := gjson.GetMany(openAIWSPayloadStringView(item), "type", "call_id", "id")
-			itemType := strings.TrimSpace(fields[0].String())
-			anchor := ""
-			switch {
-			case itemType == "item_reference":
-				anchor = strings.TrimSpace(fields[2].String())
-			case isCodexToolCallContextItemType(itemType):
-				if anchor = strings.TrimSpace(fields[1].String()); anchor == "" {
-					anchor = strings.TrimSpace(fields[2].String())
-				}
-			}
-			if anchor != "" {
-				anchors[anchor] = struct{}{}
-			}
-		}
-	}
+	ownAnchors, historyAnchors := openAIWSToolCallAnchors(items), openAIWSToolCallAnchors(history)
+	// Without the parent's calls an unknown output may be real. Only a turn that
+	// brings its own tool calls is taken as a full replay with a stray.
+	keepUnknown := c.unseenParent && !slices.ContainsFunc(items, func(item json.RawMessage) bool {
+		return isCodexToolCallContextItemType(gjson.Get(openAIWSPayloadStringView(item), "type").String())
+	})
+	resolution.inHistory = true
 	kept := make([]json.RawMessage, 0, len(items))
 	for _, item := range items {
 		fields := gjson.GetMany(openAIWSPayloadStringView(item), "type", "call_id", "name")
 		callID := strings.TrimSpace(fields[1].String())
 		if isCodexToolCallOutputItemType(fields[0].String()) &&
 			!isStandaloneNamedFunctionCallOutput(fields[0].String(), callID, fields[2].String()) {
-			if _, anchored := anchors[callID]; callID == "" || !anchored {
+			if callID == "" {
 				continue
+			}
+			if _, own := ownAnchors[callID]; !own {
+				_, inHistory := historyAnchors[callID]
+				_, issued := c.ids[callID]
+				if !inHistory && !issued && !keepUnknown {
+					continue
+				}
+				resolution.needsAnchor = true
+				resolution.inHistory = resolution.inHistory && inHistory
 			}
 		}
 		kept = append(kept, item)
 	}
-	dropped := len(items) - len(kept)
-	if dropped == 0 {
-		return payload, 0, nil
+	resolution.inHistory = resolution.inHistory && resolution.needsAnchor
+	resolution.dropped = len(items) - len(kept)
+	if resolution.dropped == 0 {
+		return resolution, nil
 	}
-	updated, err := setOpenAIWSPayloadInputSequence(payload, kept, true)
-	if err != nil {
-		return payload, 0, err
+	if len(kept) == 0 {
+		return resolution, newOpenAIWSUnmatchedToolOutputCloseError()
 	}
-	return updated, dropped, nil
+	if resolution.payload, err = setOpenAIWSPayloadInputSequence(payload, kept, true); err != nil {
+		return resolution, fmt.Errorf("drop stray websocket tool outputs: %w", err)
+	}
+	return resolution, nil
+}
+
+// retainOpenAIWSPendingToolCalls returns the replay sequence to remember after
+// sending sent, which was merged from history and current. Calls without an
+// output are left out of sent, but a later turn may still answer them.
+func retainOpenAIWSPendingToolCalls(history, current, sent []json.RawMessage) []json.RawMessage {
+	if len(sent) <= len(current) {
+		return sent // current replaced the history instead of extending it.
+	}
+	return combineOpenAIWSReplayItems(history, current)
 }
 
 func openAIWSRawPayloadHasToolCallOutput(payload []byte) bool {

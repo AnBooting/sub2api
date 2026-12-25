@@ -1930,7 +1930,7 @@ type openAIResponsesCompatibilityOptions struct {
 	Compact bool
 	// DeferOrphanCleanup keeps unmatched tool outputs. Follow-up WebSocket turns
 	// may still gain their tool call from previous_response_id or replay history,
-	// so the caller must run dropOpenAIWSUnanchoredToolOutputs afterwards.
+	// so the caller must run resolveToolOutputs afterwards.
 	DeferOrphanCleanup bool
 }
 
