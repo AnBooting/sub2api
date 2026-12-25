@@ -383,9 +383,10 @@ type InflightEstimateRequest struct {
 	// 适配器"口径解析：passthrough ingress 只替换认证、不套用账号 model_mapping，
 	// 而 ctx_pool ingress 会套。HTTP 单请求恒为 false（沿用 HTTP 转发口径）。
 	RequireWSIngressModel bool
-	// ConvertsProtocol 为 true 表示入口（Chat Completions、Messages）要先转换协议再转发：
-	// openai_passthrough 的原样转发对它不生效，账号→上游模型须按转换链解析。
-	ConvertsProtocol bool
+	// InboundProtocol 是入口协议（APIProtocol*）。Chat Completions 与 Messages 要先转换协议
+	// 再转发：openai_passthrough 的原样转发对它们不生效，账号→上游模型须按转换链解析；
+	// Messages 经 composite 分组委派 OpenAI 网关时还会去掉推理强度后缀并套用分组调度映射。
+	InboundProtocol string
 	// Units 按次/按张数量（<=0 视为 1）。
 	Units int
 	// SearchCalls 叠加的搜索次数（按分组 search_price_per_1k 计）。
@@ -396,6 +397,10 @@ type InflightEstimateRequest struct {
 	// 音频：模式（tts/stt/realtime）与计量单位（百万字符/小时/分钟）。
 	AudioMode  string
 	AudioUnits float64
+}
+
+func (r InflightEstimateRequest) convertsProtocol() bool {
+	return r.InboundProtocol == APIProtocolChatCompletions || r.InboundProtocol == APIProtocolAnthropic
 }
 
 // inflightEstimateDeps 两种网关 service 共用的估算依赖。
@@ -795,7 +800,12 @@ func (s *GatewayService) inflightEstimateDeps(req InflightEstimateRequest) infli
 		// 共享网关（/v1/messages 及后续 Chat Completions / Gemini 入口）的账号→上游模型
 		// 链必须与 GatewayService.Forward 同源，否则实际成功的请求会在落账时模型核对失败。
 		d.accountMappingSnapshot = s.withClaudeFallbackSnapshot(requestAccountMappingsFromSnapshot(list, platformFor, func(ctx context.Context, account *Account, model string) string {
-			if req.ConvertsProtocol && account.IsOpenAI() {
+			if req.InboundProtocol == APIProtocolAnthropic {
+				if upstreamModel, ok := s.resolveDelegatedMessagesUpstreamModel(ctx, account, model); ok {
+					return upstreamModel
+				}
+			}
+			if req.convertsProtocol() && account.IsOpenAI() {
 				return resolveOpenAIConvertedUpstreamModel(account, model)
 			}
 			return resolveGatewayRequestAccountUpstreamModel(ctx, account, model)
@@ -966,7 +976,7 @@ func (s *OpenAIGatewayService) inflightEstimateDeps(req InflightEstimateRequest)
 			if requireWSIngressModel {
 				return resolveOpenAIAccountWSIngressUpstreamModel(account, model, wsIngressDefaultMode)
 			}
-			if req.ConvertsProtocol && account.IsOpenAI() {
+			if req.convertsProtocol() && account.IsOpenAI() {
 				return resolveOpenAIConvertedUpstreamModel(account, model)
 			}
 			if !requireCompact {

@@ -123,6 +123,21 @@ func frozenGatewayRequestAccountModel(ctx context.Context, accountID int64) (str
 	return model, true, err
 }
 
+// frozenChannelMappedModel 返回默认计费来源（渠道映射后的模型）下冻结的计费模型；没有冻结
+// bundle 或采用其他来源时为空。跨组降级会把请求体改成调度分组的模型名，剥离 bundle 后不能再从
+// 请求体推断计费分组的模型。
+func frozenChannelMappedModel(ctx context.Context) string {
+	facts, ok := gatewayRequestBillingAccountFromContext(ctx)
+	if !ok {
+		return ""
+	}
+	mapping, err := GatewayRequestBillingFromContext(ctx).MappingFor(facts.groupID)
+	if err != nil || (mapping.BillingModelSource != "" && mapping.BillingModelSource != BillingModelSourceChannelMapped) {
+		return ""
+	}
+	return mapping.MappedModel
+}
+
 // TransferGatewayRequestPricingContext preserves immutable values on a worker
 // context without inheriting the client's cancellation or discarding the worker
 // deadline. Parent is normally context.WithoutCancel(requestContext).
