@@ -278,6 +278,64 @@ func TestOpenAIPassthroughAPIKeyPreservesCustomToolOutputContentParts(t *testing
 	require.Equal(t, "file_123", output.Get("1.file_id").String())
 }
 
+func TestOpenAIPassthroughAPIKeyPreservesToolOutputAudio(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const audioURL = "data:audio/wav;base64,UklGRiQAAABXQVZF"
+	tests := map[string]string{
+		"audio only":                  `[{"type":"input_audio","audio_url":"` + audioURL + `"}]`,
+		"interleaved image and audio": `[{"type":"input_text","text":"t=0"},{"type":"input_image","image_url":"data:image/png;base64,iVBORw0KGgo="},{"type":"input_audio","audio_url":"` + audioURL + `"},{"type":"input_text","text":"t=1"}]`,
+	}
+	for name, output := range tests {
+		t.Run(name, func(t *testing.T) {
+			// Two consecutive outputs model the full-history replay Codex sends with store=false.
+			body := []byte(`{"model":"gpt-5.4","stream":false,"store":false,"tools":[{"type":"custom","name":"exec"}],"input":[` +
+				`{"type":"custom_tool_call","call_id":"call_1","name":"exec","input":"a"},{"type":"custom_tool_call_output","call_id":"call_1","output":` + output + `},` +
+				`{"type":"custom_tool_call","call_id":"call_2","name":"exec","input":"b"},{"type":"custom_tool_call_output","call_id":"call_2","output":` + output + `}]}`)
+			c, _ := gin.CreateTestContext(httptest.NewRecorder())
+			c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body))
+			upstream := &httpUpstreamRecorder{resp: &http.Response{
+				StatusCode: http.StatusOK,
+				Header:     http.Header{"Content-Type": []string{"application/json"}},
+				Body:       io.NopCloser(strings.NewReader(`{"id":"resp_tools","status":"completed","output":[],"usage":{}}`)),
+			}}
+			account := &Account{ID: 6241, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "test-key"}}
+
+			_, err := openAIClientToolsTestService(upstream).forwardOpenAIPassthrough(context.Background(), c, account, body, body, "gpt-5.4", false, nil, false, time.Now())
+
+			require.NoError(t, err)
+			for index, callID := range map[string]string{"1": "call_1", "3": "call_2"} {
+				item := gjson.GetBytes(upstream.lastBody, "input."+index)
+				require.Equal(t, "function_call_output", item.Get("type").String())
+				require.Equal(t, callID, item.Get("call_id").String())
+				require.True(t, item.Get("output").IsArray(), "audio must not be serialized into prompt text")
+				require.JSONEq(t, output, item.Get("output").Raw)
+			}
+		})
+	}
+}
+
+// DeepSeek accepts only string tool outputs and has no audio input, so the
+// OpenAI audio passthrough must not change what it receives.
+func TestDeepSeekResponsesKeepsToolOutputAudioStringified(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	body := []byte(`{"model":"gpt-5.4","stream":false,"tools":[{"type":"custom","name":"exec"}],"input":[{"type":"custom_tool_call","call_id":"call_1","name":"exec","input":"a"},{"type":"custom_tool_call_output","call_id":"call_1","output":[{"type":"input_audio","audio_url":"data:audio/wav;base64,UklGRg=="}]}]}`)
+	c, _ := gin.CreateTestContext(httptest.NewRecorder())
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", bytes.NewReader(body))
+	upstream := &httpUpstreamRecorder{resp: &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"application/json"}},
+		Body:       io.NopCloser(strings.NewReader(`{"id":"resp_ds","status":"completed","output":[],"usage":{"input_tokens":1,"output_tokens":1}}`)),
+	}}
+	account := &Account{ID: 5664, Platform: PlatformDeepseek, Type: AccountTypeAPIKey, Credentials: map[string]any{
+		"api_key": "test-key", "api_protocol": APIProtocolResponses, "base_url": "https://relay.example",
+	}}
+
+	_, err := openAIClientToolsTestService(upstream).Forward(context.Background(), c, account, body)
+
+	require.NoError(t, err)
+	require.Equal(t, gjson.String, gjson.GetBytes(upstream.lastBody, "input.1.output").Type)
+}
+
 func TestOpenAIPassthroughAPIKeyRestoresClientToolsStreaming(t *testing.T) {
 	gin.SetMode(gin.TestMode)
 	body := openAIClientToolsRequest(true)
