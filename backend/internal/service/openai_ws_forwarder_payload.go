@@ -963,7 +963,7 @@ func (c *openAIWSToolCallChain) resolveToolOutputs(account *Account, payload []b
 				continue
 			case resolution.needsAnchor && has(c.state.answered, callID):
 				continue
-			case has(ownCalls, callID) && !(resolution.needsAnchor && has(c.state.pending, callID)):
+			case has(ownCalls, callID) && (!resolution.needsAnchor || !has(c.state.pending, callID)):
 			case owed(callID):
 				resolution.inHistory = resolution.inHistory && has(historyCalls, callID)
 			case !has(references, callID):
