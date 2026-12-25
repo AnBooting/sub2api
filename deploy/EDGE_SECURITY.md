@@ -11,6 +11,8 @@ response. Healthy generations can remain open while an upstream is thinking.
 - `server.read_header_timeout: 10` bounds slow-header attacks. It does not
   limit request processing or response streaming.
 - `server.max_request_body_size: 268435456` is the absolute 256 MiB safety net.
+  The only exception is `POST /v1/files` (and `/files`), which streams to OpenAI without
+  buffering and has its own fixed bound of 513 MiB; see "OpenAI Files relay" below.
 - `gateway.max_body_size: 268435456` remains available to multimodal, Gemini,
   image, video, and batch-image endpoints.
 - `gateway.text_max_body_size: 33554432` limits the known pure-text
@@ -218,6 +220,20 @@ server {
 
     location ~ ^/(v1/)?(embeddings|alpha/search)$ {
         client_max_body_size 32m;
+        limit_req zone=sub2api_api burst=60 nodelay;
+        proxy_pass http://127.0.0.1:8080;
+    }
+
+    location ~ ^/(v1/)?files$ {
+        client_max_body_size 513m;
+        proxy_request_buffering off;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 1800s;
+        proxy_send_timeout 1800s;
         limit_req zone=sub2api_api burst=60 nodelay;
         proxy_pass http://127.0.0.1:8080;
     }
@@ -434,3 +450,43 @@ cannot absorb volumetric attacks, TLS floods, bandwidth saturation, or a large
 distributed source set. Those require upstream network capacity, CDN/WAF
 filtering, provider firewall rules, and origin isolation. Avoid high-cardinality
 metrics or per-request database security logs during rejection storms.
+
+## OpenAI Files relay
+
+`gateway.openai_files_enabled` relays OpenAI's Files API. Its limits are adjustable at
+runtime through `GET`/`PUT /api/v1/admin/settings/openai-files`; `config.yaml` supplies the
+defaults and hard maximums in code always apply.
+
+- **Pausing.** Set `uploads_enabled` to `false`. New uploads get a 503 while existing files
+  can still be listed, read, deleted and referenced. Do not switch `enabled` off for this:
+  that also hides existing files from their owners and stops every ownership check, so a
+  request naming another user's file id is forwarded to OpenAI like any unknown id.
+- **Slow clients.** At least 64 KiB must arrive in every `upload_stall_timeout_seconds`
+  spent waiting for the client, even when `gateway.request_body_read_timeout_seconds` is 0.
+  `upload_timeout_seconds` bounds the whole transfer. Uploads do not use inference
+  concurrency slots. Downloads hold the account's slot only until OpenAI starts answering,
+  and the user's slot until the transfer ends.
+  There is no separate limit on parallel downloads: for users whose concurrency is 0
+  (unlimited), only the upstream connection pool bounds them.
+- **Quotas** count files that are neither deleted nor expired. Files on accounts that are
+  disabled, deleted or no longer point to `api.openai.com` are not counted, and count again
+  if the account becomes usable.
+- **Deleted accounts.** Deleting a file whose account no longer exists only marks the local
+  record; the response contains `"upstream_deleted": false` and the id is logged as
+  `openai_files.upstream_copy_orphaned`. The copy at OpenAI has to be removed with that
+  account's own key. Delete files before removing an account.
+- **Replaced keys.** If an account's key is replaced with one from another OpenAI project,
+  OpenAI answers 404 for files uploaded with the old key. Deleting such a file succeeds
+  locally, and because the copy may still exist in the old project the file id and account
+  id are logged as `openai_files.upstream_copy_missing`. The same line appears when the
+  copy was already gone, for example after an interrupted delete or an expiry.
+- **Unreadable settings.** If the stored settings cannot be read at startup or parsed,
+  requests carrying a file id get a 503 until they can. To repair an unparsable value, send
+  an update that sets `enabled` to `true` or `false`; updates without it are refused with a
+  400, because falling back to `config.yaml` could silently turn ownership checks off.
+- **Known limitations.** On `/v1/responses`, another user's file id returns 404 while an id
+  this gateway never recorded is forwarded, so the two can be told apart; ids are random
+  and nothing else is disclosed. If the process crashes, an interrupted upload keeps
+  counting against its user's upload, file and byte limits until `upload_timeout_seconds`
+  plus 15 minutes have passed. File ids inside `metadata`, `annotations` and `results` are
+  not checked because OpenAI does not read files from them.

@@ -164,6 +164,9 @@ type SettingService struct {
 	openAIQuotaAutoPauseSettingsSF    singleflight.Group
 	openAIAPIKeyHealthBreakerCache    atomic.Value // *cachedOpenAIAPIKeyHealthBreakerSettings
 
+	// openAIFiles 缓存 Files 中继的运行时设置，见 setting_openai_files.go。
+	openAIFiles openAIFilesSettingsState
+
 	channelMonitorRuntimeListenersMu sync.Mutex
 	channelMonitorRuntimeListeners   []func()
 }

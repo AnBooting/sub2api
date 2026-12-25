@@ -34,7 +34,7 @@ func newOpenAIResponsesChainFixture(t *testing.T, configure ...func(*openAIChain
 	for _, fn := range configure {
 		fn(transport)
 	}
-	f.handler.gatewayService = service.NewOpenAIGatewayService(repo, f.logs, f.ledger, nil, nil, f.rates, nil, cfg, service.NewSchedulerSnapshotService(&groupScopedSchedulerCache{fakeSchedulerCache: &fakeSchedulerCache{accounts: f.accounts}}, nil, nil, nil, cfg), service.NewConcurrencyService(openAIChainSlots(t, f)), billing, nil, cache, transport, &service.DeferredService{}, nil, nil, service.NewModelPricingResolver(channels, billing), channels, nil, nil, nil)
+	f.handler.gatewayService = service.NewOpenAIGatewayService(repo, f.logs, f.ledger, nil, nil, f.rates, transport.cache, cfg, service.NewSchedulerSnapshotService(&groupScopedSchedulerCache{fakeSchedulerCache: &fakeSchedulerCache{accounts: f.accounts}}, nil, nil, nil, cfg), service.NewConcurrencyService(openAIChainSlots(t, f)), billing, nil, cache, transport, &service.DeferredService{}, nil, nil, service.NewModelPricingResolver(channels, billing), channels, nil, nil, nil)
 	f.handler.billingCacheService = cache
 	f.handler.apiKeyService = service.NewAPIKeyService(&responsesChainKeyRepo{key: f.key}, &responsesChainUserRepo{user: f.key.User}, groups, nil, nil, nil, cfg)
 	f.upstream.failFirst = true
@@ -67,6 +67,7 @@ type openAIChainHTTP struct {
 	status      int
 	partial     bool
 	outputError bool
+	cache       service.GatewayCache
 }
 
 func (u *openAIChainHTTP) Do(req *http.Request, proxy string, id int64, n int) (*http.Response, error) {

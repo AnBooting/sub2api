@@ -83,7 +83,7 @@ func (s *OpenAIGatewayService) performOpenAIWSGeneratePrewarm(
 		lease.MarkBroken()
 		return NewRequestAttemptBudgetFailoverError()
 	}
-	if err := lease.WriteJSONWithContextTimeout(ctx, prewarmPayload, s.openAIWSWriteTimeout()); err != nil {
+	if err := s.writeOpenAIWSUpstreamPayload(ctx, account, lease, prewarmPayload); err != nil {
 		lease.MarkBroken()
 		logOpenAIWSModeInfo(
 			"prewarm_write_fail account_id=%d conn_id=%s cause=%s",

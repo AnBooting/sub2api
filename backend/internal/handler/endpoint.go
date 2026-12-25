@@ -31,6 +31,7 @@ const (
 	EndpointVideosExtensions     = "/v1/videos/extensions"
 	EndpointVideos               = "/v1/videos"
 	EndpointSeedanceTasks        = "/api/v3/contents/generations/tasks"
+	EndpointFiles                = "/v1/files"
 	EndpointGeminiModels         = "/v1beta/models"
 	EndpointGeminiCachedContents = "/v1beta/cachedContents"
 )
@@ -117,6 +118,9 @@ func NormalizeInboundEndpoint(path string) string {
 		return EndpointResponsesCompact
 	case strings.Contains(path, EndpointResponses) || isResponsesRootAliasPath(path):
 		return EndpointResponses
+	case isBareOrSubpathOf(path, EndpointFiles) || isBareOrSubpathOf(path, "/files"):
+		// 归一到集合端点，避免 file_id 进入端点统计维度。
+		return EndpointFiles
 	case strings.Contains(path, EndpointGeminiModels):
 		return EndpointGeminiModels
 	case strings.Contains(path, EndpointGeminiCachedContents):

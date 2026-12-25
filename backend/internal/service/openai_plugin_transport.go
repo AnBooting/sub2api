@@ -15,6 +15,9 @@ func (s *OpenAIGatewayService) doOpenAIUpstream(request *http.Request, proxyURL 
 	if err := allowUpstreamSend(request.Context()); err != nil {
 		return nil, err
 	}
+	if refusal, err := s.refuseOpenAIFileUpstreamRequest(request, account); refusal != nil || err != nil {
+		return refusal, err
+	}
 	if s.pluginManager != nil {
 		response, handled, err := s.pluginManager.RoundTripOpenAIOAuth(request.Context(), request, proxyURL, account)
 		if handled {

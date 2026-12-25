@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"log"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -77,6 +78,12 @@ func SetupRouter(
 
 	// Serve embedded frontend with settings injection if available
 	if web.HasEmbeddedFrontend() {
+		// /files 与前端路径同名，是否属于 API 取决于 Files 中继当前是否开启。
+		r.Use(func(c *gin.Context) {
+			if path := c.Request.URL.Path; (path == "/files" || strings.HasPrefix(path, "/files/")) && handlers.OpenAIGateway.OpenAIFilesEnabled(c) {
+				web.MarkAPIRoute(c)
+			}
+		})
 		frontendServer, err := web.NewFrontendServer(settingService) //nolint:staticcheck // SA4023: the !embed stub always errors; embed builds can return nil
 		if err != nil {                                              //nolint:staticcheck // SA4023: see above
 			log.Printf("Warning: Failed to create frontend server with settings injection: %v, using legacy mode", err)

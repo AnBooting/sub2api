@@ -348,7 +348,7 @@ func (s *OpenAIGatewayService) forwardOpenAIWSV2(
 		lease.MarkBroken()
 		return nil, NewRequestAttemptBudgetFailoverError()
 	}
-	if err := lease.WriteJSONWithContextTimeout(ctx, payload, s.openAIWSWriteTimeout()); err != nil {
+	if err := s.writeOpenAIWSUpstreamPayload(ctx, account, lease, payload); err != nil {
 		lease.MarkBroken()
 		logOpenAIWSModeInfo(
 			"write_request_fail account_id=%d conn_id=%s cause=%s payload_bytes=%d",

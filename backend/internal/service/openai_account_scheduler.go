@@ -2176,6 +2176,9 @@ func (s *OpenAIGatewayService) SelectAccountWithSchedulerForCapability(
 	if len(platformOverride) > 0 {
 		platform = platformOverride[0]
 	}
+	if accountID := openAIFilePinFromContext(ctx); accountID > 0 {
+		return s.selectOpenAIFilePinnedAccount(ctx, accountID, groupID, previousResponseID, requestedModel, excludedIDs, requireCompact, platform)
+	}
 	return s.selectAccountWithScheduler(ctx, groupID, previousResponseID, sessionHash, requestedModel, excludedIDs, requiredTransport, requiredCapability, "", requireCompact, platform, previousResponseCanMove, useUpstreamTokenCost)
 }
 

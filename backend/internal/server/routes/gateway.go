@@ -91,6 +91,9 @@ func registerGatewayRoutes(
 	// 合成路由改写之前，白名单的拒绝响应保持不变。
 	rejectConflictingFields := middleware.RejectConflictingRequestFields()
 
+	// /v1/responses 以外的入口不固定账号，引用 Files 中继登记过的文件必须在转发前拒绝。
+	rejectFileReferences := h.OpenAIGateway.RejectOpenAIFileReferences()
+
 	// 单目标与账号池统一走 dispatcher：池候选全属 OpenAI 兼容族进 OpenAI
 	// CountTokens，其余（跨族池 / 非兼容族单目标）落通用网关。
 	countTokensHandler := func(c *gin.Context) {
@@ -234,6 +237,7 @@ func registerGatewayRoutes(
 	gateway.GET("/sub2api/billing", h.Gateway.KeyBillingInfo)
 	gateway.Use(groupModelAllowlist)
 	gateway.Use(rejectConflictingFields)
+	gateway.Use(rejectFileReferences)
 	gateway.Use(compositeTarget)
 	gateway.Use(requireGroupAnthropic)
 	gateway.Use(artexGuard)
@@ -401,12 +405,34 @@ func registerGatewayRoutes(
 	// 根路径别名共用中间件链：白名单准入在 apiKeyAuth 之后、compositeTarget
 	// 之前，避免逐条路由手工维护链导致漏挂。
 	rootRoute := func(method, path string, limit gin.HandlerFunc, handler gin.HandlerFunc) {
-		r.Handle(method, path, limit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), groupModelAllowlist, rejectConflictingFields, compositeTarget, requireGroupAnthropic, artexGuard, handler)
+		r.Handle(method, path, limit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), groupModelAllowlist, rejectConflictingFields, rejectFileReferences, compositeTarget, requireGroupAnthropic, artexGuard, handler)
 	}
 	for _, prefix := range []string{"/api/v3", "/v3", "/v1", ""} {
 		rootRoute(http.MethodPost, prefix+"/contents/generations/tasks", bodyLimit, h.OpenAIGateway.SeedanceTasks)
 		rootRoute(http.MethodGet, prefix+"/contents/generations/tasks/:task_id", bodyLimit, h.OpenAIGateway.SeedanceTasks)
 		rootRoute(http.MethodDelete, prefix+"/contents/generations/tasks/:task_id", bodyLimit, h.OpenAIGateway.SeedanceTasks)
+	}
+	// Files 中继的开关可在运行时改变，因此路由始终注册，由 RequireOpenAIFiles 在最前面判断。
+	// 上传是流式转发：不能挂 bodyLimit、模型白名单、字段歧义检查与合成路由，它们都会把请求体
+	// 整体读入内存。文件请求不带 model，这些检查本来也没有对象；大小上限由转发层执行。
+	for _, prefix := range []string{"/v1", ""} {
+		filesRoute := func(method, path string, handler gin.HandlerFunc) {
+			r.Handle(method, prefix+path, h.OpenAIGateway.RequireOpenAIFiles, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), requireGroupAnthropic, handler)
+		}
+		filesRoute(http.MethodPost, "/files", h.OpenAIGateway.UploadFile)
+		filesRoute(http.MethodGet, "/files", h.OpenAIGateway.ListFiles)
+		filesRoute(http.MethodGet, "/files/:file_id", h.OpenAIGateway.GetFile)
+		filesRoute(http.MethodGet, "/files/:file_id/content", h.OpenAIGateway.GetFileContent)
+		filesRoute(http.MethodDelete, "/files/:file_id", h.OpenAIGateway.DeleteFile)
+		for path, methods := range map[string][]string{
+			"/files/":                  {http.MethodGet, http.MethodPost},
+			"/files/:file_id/":         {http.MethodGet, http.MethodDelete},
+			"/files/:file_id/content/": {http.MethodGet},
+		} {
+			for _, method := range methods {
+				r.Handle(method, prefix+path, h.OpenAIGateway.RequireOpenAIFiles, h.OpenAIGateway.RedirectOpenAIFilesTrailingSlash)
+			}
+		}
 	}
 	rootRoute(http.MethodPost, "/responses", bodyLimit, responsesHandler)
 	rootRoute(http.MethodPost, "/responses/*subpath", bodyLimit, guardResponsesSubpath(responsesHandler))
@@ -418,7 +444,7 @@ func registerGatewayRoutes(
 	rootRoute(http.MethodGet, "/models/:model", bodyLimit, h.Gateway.Models)
 	rootRoute(http.MethodPost, "/messages/count_tokens", bodyLimit, countTokensHandler)
 	codexDirect := r.Group("/backend-api/codex")
-	codexDirect.Use(groupBodyLimit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), groupModelAllowlist, rejectConflictingFields, compositeTarget, requireGroupAnthropic, artexGuard)
+	codexDirect.Use(groupBodyLimit, clientRequestID, opsErrorLogger, endpointNorm, gin.HandlerFunc(apiKeyAuth), groupModelAllowlist, rejectConflictingFields, rejectFileReferences, compositeTarget, requireGroupAnthropic, artexGuard)
 	{
 		codexDirect.POST("/realtime/calls", h.OpenAIGateway.Live)
 		codexDirect.GET("/:call_id", h.OpenAIGateway.LiveSideband)

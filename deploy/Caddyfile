@@ -113,7 +113,14 @@ api.sub2api.com {
 	# =========================================================================
 	# 请求大小限制 (防止大文件攻击)
 	# =========================================================================
-	request_body {
+	# OpenAI Files 上传（/v1/files）流式转发，单文件上限 512 MiB，另留 1 MiB 给表单字段；
+	# 与 server.max_request_body_size 无关。其他请求仍为 256MB。
+	@openai_file_upload path /v1/files /files
+	request_body @openai_file_upload {
+		max_size 513MiB
+	}
+	@other_requests not path /v1/files /files
+	request_body @other_requests {
 		max_size 256MB
 	}
 

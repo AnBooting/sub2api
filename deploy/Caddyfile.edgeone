@@ -145,7 +145,14 @@
 	}
 
 	# 绝对请求体上限；SSE/长生成只受读侧限制，不设响应 WriteTimeout。
-	request_body {
+	# OpenAI Files 上传（/v1/files）流式转发，单文件上限 512 MiB，另留 1 MiB 给表单字段。
+	# CDN 自身的上传上限也需要放行到同样大小。
+	@openai_file_upload path /v1/files /files
+	request_body @openai_file_upload {
+		max_size 513MiB
+	}
+	@other_requests not path /v1/files /files
+	request_body @other_requests {
 		max_size 256MB
 	}
 

@@ -144,6 +144,20 @@ func configureTrustedProxies(r *gin.Engine, cfg config.ServerConfig) {
 	}
 }
 
+// limitRequestBody 对全部请求施加全局上限。文件上传是唯一的例外：它流式转发、不在内存中缓冲，
+// 使用自己的上限；Files 中继关闭时该路径不读取请求体就返回 404。
+func limitRequestBody(next http.Handler, limit int64) http.Handler {
+	global := http.MaxBytesHandler(next, limit)
+	upload := http.MaxBytesHandler(next, service.OpenAIFileUploadMaxBodyBytes)
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPost && (r.URL.Path == "/v1/files" || r.URL.Path == "/files") {
+			upload.ServeHTTP(w, r)
+			return
+		}
+		global.ServeHTTP(w, r)
+	})
+}
+
 // ProvideHTTPServer 提供 HTTP 服务器
 func ProvideHTTPServer(cfg *config.Config, router *gin.Engine) *http.Server {
 	httpHandler := http.Handler(router)
@@ -164,7 +178,7 @@ func ProvideHTTPServer(cfg *config.Config, router *gin.Engine) *http.Server {
 		globalMaxSize = cfg.Gateway.MaxBodySize
 	}
 	if globalMaxSize > 0 {
-		httpHandler = http.MaxBytesHandler(httpHandler, globalMaxSize)
+		httpHandler = limitRequestBody(httpHandler, globalMaxSize)
 		log.Printf("Global max request body size: %d bytes (%.2f MB)", globalMaxSize, float64(globalMaxSize)/(1<<20))
 	}
 

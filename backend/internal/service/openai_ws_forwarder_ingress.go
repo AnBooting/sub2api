@@ -1168,7 +1168,7 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 		if err := allowUpstreamSend(turnSendCtx); err != nil {
 			return nil, NewRequestAttemptBudgetFailoverError()
 		}
-		if err := lease.WriteJSONWithContextTimeout(turnSendCtx, json.RawMessage(upstreamPayload), s.openAIWSWriteTimeout()); err != nil {
+		if err := s.writeOpenAIWSUpstreamPayload(turnSendCtx, account, lease, json.RawMessage(upstreamPayload)); err != nil {
 			return nil, wrapOpenAIWSIngressTurnError(
 				"write_upstream",
 				fmt.Errorf("write upstream websocket request: %w", err),

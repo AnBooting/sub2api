@@ -305,6 +305,9 @@ type OpenAIWSIngressHooks struct {
 	TurnStarted             func(turn int, startedAt time.Time)
 	BeforeTurn              func(turn int) error
 	BeforeRequest           func(turn int, payload []byte, originalModel string) error
+	// BeforeClientEvent 检查 passthrough 模式下除 response.create 以外的客户端事件
+	// （如 response.steer）：它们不经过 BeforeRequest，但同样会原样到达上游。
+	BeforeClientEvent func(payload []byte) error
 	// MapRequestModel resolves the current turn's client model to the model
 	// that must be written into the upstream response.create frame.
 	MapRequestModel func(turn int, originalModel string) (string, error)
