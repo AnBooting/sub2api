@@ -391,6 +391,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 	var partialErr error
 	var firstTokenMs *int
 	clientDisconnected := false
+	inputRejected := false
 	responseID := ""
 	imageCount := 0
 	var imageOutputSizes []string
@@ -515,6 +516,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			usage = result.usage
 			firstTokenMs = result.firstTokenMs
 			clientDisconnected = result.clientDisconnected
+			inputRejected = partialErr != nil && result.inputRejected
 			responseID = strings.TrimSpace(result.responseID)
 			imageCount = result.imageCount
 			imageOutputSizes = result.imageOutputSizes
@@ -585,6 +587,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 		Duration:                      time.Since(startTime),
 		FirstTokenMs:                  firstTokenMs,
 		ClientDisconnect:              clientDisconnected,
+		InputRejected:                 inputRejected,
 	}
 	if imageCount > 0 {
 		forwardResult.ImageCount = imageCount
@@ -1310,6 +1313,7 @@ type openaiStreamingResultPassthrough struct {
 	imageCount         int
 	imageOutputSizes   []string
 	clientDisconnected bool
+	inputRejected      bool
 }
 
 type openaiNonStreamingResultPassthrough struct {
@@ -1986,6 +1990,25 @@ func openAIDeterministicInputErrorCode(payload []byte) string {
 }
 
 func openAIStreamFailedEventShouldFailover(payload []byte, message string) bool {
+	return classifyOpenAIStreamFailedEventFailover(payload, message, true)
+}
+
+func openAIStreamErrorEventShouldFailover(payload []byte, message string) bool {
+	return classifyOpenAIStreamErrorEventFailover(payload, message, true)
+}
+
+// openAIInputErrorSuppressedFailover 判断该失败是否仅因确定性输入错误码才不再换号。
+// 这类请求原先换号后不入账，计费必须沿用；原本就不换号的失败照常计费，因此不能只看错误码。
+func openAIInputErrorSuppressedFailover(eventType string, payload []byte, message string) bool {
+	classify := classifyOpenAIStreamFailedEventFailover
+	if strings.TrimSpace(eventType) == "error" {
+		classify = classifyOpenAIStreamErrorEventFailover
+	}
+	return !classify(payload, message, true) && classify(payload, message, false)
+}
+
+// stopOnInputError 为 false 时忽略 openAIDeterministicInputErrorCodes，得到加入该集合之前的判定。
+func classifyOpenAIStreamFailedEventFailover(payload []byte, message string, stopOnInputError bool) bool {
 	if hit, _, _ := detectOpenAICyberPolicy(payload); hit {
 		return false
 	}
@@ -2008,7 +2031,7 @@ func openAIStreamFailedEventShouldFailover(payload []byte, message string) bool 
 	if isOpenAITransientProcessingError(http.StatusBadRequest, message, payload) {
 		return true
 	}
-	if openAIDeterministicInputErrorCode(payload) != "" {
+	if stopOnInputError && openAIDeterministicInputErrorCode(payload) != "" {
 		return false
 	}
 	code := strings.ToLower(strings.TrimSpace(gjson.GetBytes(payload, "response.error.code").String()))
@@ -2040,7 +2063,7 @@ func openAIStreamFailedEventShouldFailover(payload []byte, message string) bool 
 	return true
 }
 
-func openAIStreamErrorEventShouldFailover(payload []byte, message string) bool {
+func classifyOpenAIStreamErrorEventFailover(payload []byte, message string, stopOnInputError bool) bool {
 	if hit, _, _ := detectOpenAICyberPolicy(payload); hit {
 		return false
 	}
@@ -2059,7 +2082,7 @@ func openAIStreamErrorEventShouldFailover(payload []byte, message string) bool {
 	if isOpenAITransientProcessingError(http.StatusBadRequest, message, payload) {
 		return true
 	}
-	if openAIDeterministicInputErrorCode(payload) != "" {
+	if stopOnInputError && openAIDeterministicInputErrorCode(payload) != "" {
 		return false
 	}
 	combined := strings.ToLower(strings.TrimSpace(message + " " +
@@ -2359,6 +2382,14 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 	failureDelivered := false
 	suppressCurrentEvent := false
 	responseFailedPending := false
+	inputRejected := false
+	// 裸 error 未决期间的后续帧：held 是已完整的事件，heldEvent 是当前事件。completed/done
+	// 推翻 error 时按原序补发，流真正失败时丢弃。
+	var held, heldEvent strings.Builder
+	heldEventHasPayload := false
+	heldOverflow := false
+	// clientEventOpen 表示写给客户端的最后一个事件还没有以空行结束。
+	clientEventOpen := false
 	var bareErrorPayload []byte
 	bareErrorAccountSideEffectsPending := false
 	afterOutputFailureRecorded := false
@@ -2424,9 +2455,37 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 				logger.LegacyPrintf("service.openai_gateway", "[OpenAI passthrough] Client disconnected during streaming, continue draining upstream for usage: account=%d", account.ID)
 				return false
 			}
+			clientEventOpen = pending != ""
 		}
 		pendingLines = pendingLines[:0]
 		return true
+	}
+	holdLine := func(line string) {
+		size := len(line) + 1
+		if !heldOverflow && held.Len()+heldEvent.Len()+size > openAIFirstOutputStageMaxBytes {
+			heldOverflow = true
+			held.Reset()
+			logger.LegacyPrintf("service.openai_gateway", "[OpenAI passthrough] Frames held after a bare error exceed %d bytes, treating the stream as failed: account=%d", openAIFirstOutputStageMaxBytes, account.ID)
+		}
+		if heldEvent.Len()+size > openAIFirstOutputStageMaxBytes {
+			return
+		}
+		_, _ = heldEvent.WriteString(line)
+		_ = heldEvent.WriteByte('\n')
+	}
+	// releaseHeld 把扣留的行交还客户端；首个输出前先并入 pendingLines，仍可换号。
+	releaseHeld := func(buffer *strings.Builder) {
+		lines := strings.TrimSuffix(buffer.String(), "\n")
+		empty := buffer.Len() == 0
+		buffer.Reset()
+		heldEventHasPayload = false
+		if empty || clientDisconnected {
+			return
+		}
+		pendingLines = append(pendingLines, lines)
+		if clientOutputStarted && writePendingLines() {
+			flushPending = true
+		}
 	}
 	ensureResponseFailedTerminal := func() {
 		if !sawBareError || sawResponseFailed || failureDelivered {
@@ -2452,6 +2511,20 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		}
 		clientOutputStarted = true
 		failureDelivered = true
+		clientEventOpen = false
+		flushPending = true
+		flushPendingOutput()
+	}
+	// 上游在行中或事件中断开时，残片先以空行结束，否则会与随后补发的失败终态粘成一个事件。
+	closeTruncatedEvent := func() {
+		if !clientEventOpen || clientDisconnected || ((sawDone || sawTerminalEvent) && !sawFailedEvent) {
+			return
+		}
+		if _, err := fmt.Fprintln(w); err != nil {
+			clientDisconnected = true
+			return
+		}
+		clientEventOpen = false
 		flushPending = true
 		flushPendingOutput()
 	}
@@ -2476,6 +2549,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			imageCount:         imageCounter.Count(),
 			imageOutputSizes:   imageCounter.Sizes(),
 			clientDisconnected: clientDisconnected,
+			inputRejected:      inputRejected,
 		}
 	}
 
@@ -2484,9 +2558,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		if eventType, ok := extractOpenAISSEEventLine(line); ok {
 			pendingSSEEventType = eventType
 			eventType = strings.TrimSpace(eventType)
-			// completed/done 会推翻未决的裸 error，其 event 行不能先被丢掉。
-			suppressCurrentEvent = codexFailureTerminal && (eventType == "error" || (sawBareError && !sawResponseFailed &&
-				eventType != "response.failed" && eventType != "response.completed" && eventType != "response.done"))
+			suppressCurrentEvent = codexFailureTerminal && eventType == "error"
 		}
 		lineStartsClientOutput := false
 		forceFlushFailedEvent := false
@@ -2528,19 +2600,19 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			}
 			eventType := effectiveOpenAISSEEventType(dataBytes, rawEventType)
 			createdAtTracker.Observe(dataBytes, eventType)
-			if codexFailureTerminal && sawBareError && !sawResponseFailed &&
+			if codexFailureTerminal && sawBareError && !sawResponseFailed && !heldOverflow &&
 				(eventType == "response.completed" || eventType == "response.done") {
 				// 与 Forward 路径一致：后到的成功终止事件推翻未决的裸 error，
-				// 其 usage 与终止事件必须照常到达客户端。
+				// 其 usage 与终止事件必须照常到达客户端，扣留的帧先按原序补发。
 				sawBareError = false
 				sawFailedEvent = false
 				suppressCurrentEvent = false
 				bareErrorPayload = nil
 				bareErrorAccountSideEffectsPending = false
 				failedMessage = ""
-			}
-			if codexFailureTerminal && sawBareError && !sawResponseFailed && eventType != "response.failed" {
-				suppressCurrentEvent = true
+				inputRejected = false
+				releaseHeld(&held)
+				releaseHeld(&heldEvent)
 			}
 			if !capacityFailoverSuppressedLogged && account != nil && account.Platform == PlatformOpenAI &&
 				(eventType == "error" || eventType == "response.failed") &&
@@ -2556,6 +2628,11 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 					bareErrorPayload = append(bareErrorPayload[:0], dataBytes...)
 					suppressCurrentEvent = true
 				} else if codexFailureTerminal && eventType == "response.failed" {
+					if sawBareError && !sawResponseFailed {
+						// 失败已定：之前扣留的帧作废，只保留本事件已读到的行。
+						held.Reset()
+						releaseHeld(&heldEvent)
+					}
 					sawResponseFailed = true
 				}
 				responseFailedPending = !codexFailureTerminal || eventType == "response.failed"
@@ -2579,6 +2656,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 					})
 				}
 				outputStarted := openAIStreamClientOutputStarted(c, clientOutputStarted)
+				inputRejected = inputRejected || (!outputStarted && openAIInputErrorSuppressedFailover(eventType, dataBytes, failedMessage))
 				if !outputStarted && !cyberHit {
 					if compactErr := newOpenAICompactFallbackSignal(c, dataBytes, failedMessage); compactErr != nil {
 						return resultWithUsage(), compactErr
@@ -2680,8 +2758,30 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 			if suppressCurrentEvent {
 				suppressCurrentEvent = false
 				responseFailedPending = false
+				heldEvent.Reset()
+				heldEventHasPayload = false
 				continue
 			}
+		}
+		if codexFailureTerminal && sawBareError && !sawResponseFailed && !suppressCurrentEvent && !clientDisconnected {
+			if line != "" {
+				_, isEvent := extractOpenAISSEEventLine(line)
+				_, isData := extractOpenAISSEDataLine(line)
+				heldEventHasPayload = heldEventHasPayload || isEvent || isData
+				holdLine(line)
+				continue
+			}
+			if heldEventHasPayload {
+				holdLine("")
+				if !heldOverflow {
+					_, _ = held.WriteString(heldEvent.String())
+				}
+				heldEvent.Reset()
+				heldEventHasPayload = false
+				continue
+			}
+			// 只有注释的帧（上游心跳）不属于响应内容，照常立即转发。
+			releaseHeld(&heldEvent)
 		}
 
 		if !clientDisconnected && !failureDelivered && !suppressCurrentEvent {
@@ -2704,6 +2804,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 				logger.LegacyPrintf("service.openai_gateway", "[OpenAI passthrough] Client disconnected during streaming, continue draining upstream for usage: account=%d", account.ID)
 			} else {
 				clientOutputStarted = true
+				clientEventOpen = line != ""
 				flushPending = true
 				if line == "" {
 					flushPendingOutput()
@@ -2724,6 +2825,7 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 		}
 	}
 	ensureResponseFailedTerminal()
+	closeTruncatedEvent()
 	if err := documentScanner.Err(); err != nil {
 		if (sawDone || sawTerminalEvent) && !sawFailedEvent {
 			s.clearOpenAIProxyStreamDisconnect(account)

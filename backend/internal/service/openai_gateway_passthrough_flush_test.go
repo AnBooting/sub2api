@@ -280,7 +280,7 @@ func TestOpenAIStreamingPassthroughScannerErrorFlushesWrittenResidual(t *testing
 	}, -1)
 
 	require.ErrorIs(t, err, readErr)
-	wantBody := string(upstream) + "\n"
+	wantBody := string(upstream) + "\n\n" // 残片以空行结束，不与后续终态粘连
 	require.Equal(t, wantBody, recorder.Body.String())
 	require.Equal(t, []int{len(wantBody)}, writer.flushBodyLengths)
 }
@@ -373,4 +373,63 @@ func TestOpenAIStreamingPassthroughBareErrorFollowedByCompletedUsesCompletedTerm
 			})
 		}
 	}
+}
+
+// 裸 error 之后的帧先扣留：completed/done 推翻 error 时按原序补发，客户端看到除 error
+// 帧以外的全部内容；流真正失败时丢弃，客户端所见与此前一致。
+func TestOpenAIStreamingPassthroughHoldsFramesAfterBareError(t *testing.T) {
+	delta := func(text string) string {
+		return "event: response.output_text.delta\n" +
+			`data: {"type":"response.output_text.delta","delta":"` + text + `"}` + "\n\n"
+	}
+	errorFrame := "event: error\n" + `data: {"type":"error","error":{"code":"transient","message":"retrying"}}` + "\n\n"
+	held := "id: 7\n" + delta("LATE") + `data: {"type":"response.output_text.delta","delta":"UNTYPED"}` + "\n\n" +
+		"event: response.output_item.done\n" +
+		`data: {"type":"response.output_item.done","item":{"type":"message","content":[{"type":"output_text","text":"ITEM"}]}}` + "\n\n"
+	failed := "event: response.failed\n" +
+		`data: {"type":"response.failed","response":{"id":"r","status":"failed","error":{"code":"server_error","message":"boom"}}}` + "\n\n"
+
+	for _, prefix := range []struct{ name, body string }{{"before output", ""}, {"after output", delta("hi")}} {
+		for _, terminal := range []string{"response.completed", "response.done"} {
+			completed := "event: " + terminal + "\n" +
+				`data: {"type":"` + terminal + `","response":{"id":"r","status":"completed","output":[],"usage":{"input_tokens":7,"output_tokens":3}}}` + "\n\n"
+			t.Run(prefix.name+"/"+terminal, func(t *testing.T) {
+				result, recorder, _, err := runPassthroughFlushTest(t,
+					io.NopCloser(strings.NewReader(prefix.body+errorFrame+held+errorFrame+delta("LAST")+completed)), -1)
+				require.NoError(t, err)
+				require.Equal(t, 7, result.usage.InputTokens)
+				require.Equal(t, prefix.body+held+delta("LAST")+completed, recorder.Body.String())
+			})
+		}
+	}
+
+	t.Run("response.failed", func(t *testing.T) {
+		_, recorder, _, err := runPassthroughFlushTest(t,
+			io.NopCloser(strings.NewReader(delta("hi")+errorFrame+held+failed)), -1)
+		require.Error(t, err)
+		require.Equal(t, delta("hi")+failed, recorder.Body.String())
+	})
+	t.Run("eof", func(t *testing.T) {
+		_, recorder, _, err := runPassthroughFlushTest(t,
+			io.NopCloser(strings.NewReader(delta("hi")+errorFrame+": ping\n\n"+held)), -1)
+		require.Error(t, err)
+		body := recorder.Body.String()
+		require.True(t, strings.HasPrefix(body, delta("hi")+": ping\n\nevent: response.failed\n"), "注释心跳照常转发: %q", body)
+		require.Equal(t, 1, strings.Count(body, `"type":"response.failed"`))
+		require.NotContains(t, body, "LATE")
+	})
+	t.Run("held bytes above the bound fail the stream", func(t *testing.T) {
+		big := delta(strings.Repeat("x", 1<<20))
+		completed := "event: response.completed\n" +
+			`data: {"type":"response.completed","response":{"id":"r","status":"completed","output":[],"usage":{"input_tokens":7,"output_tokens":3}}}` + "\n\n"
+		result, recorder, _, err := runPassthroughFlushTest(t,
+			io.NopCloser(strings.NewReader(delta("hi")+errorFrame+strings.Repeat(big, 9)+completed)), -1)
+		require.Error(t, err)
+		require.Equal(t, 7, result.usage.InputTokens, "失败流的已计量用量仍须保留")
+		body := recorder.Body.String()
+		require.True(t, strings.HasPrefix(body, delta("hi")+"event: response.failed\n"))
+		require.Equal(t, 1, strings.Count(body, `"type":"response.failed"`))
+		require.NotContains(t, body, "response.completed")
+		require.NotContains(t, body, "xxxx")
+	})
 }

@@ -78,8 +78,41 @@ func (w *openAIPassthroughKeepaliveWriter) Write(p []byte) (int, error) {
 	return n, err
 }
 
-func newOpenAIPassthroughKeepaliveHandler(t *testing.T, upstream service.HTTPUpstream) *OpenAIGatewayHandler {
+// openAIPassthroughUsageRepo 记录落库的用量行，用于核对“写了几条、按什么计费”。
+type openAIPassthroughUsageRepo struct {
+	service.UsageLogRepository
+	mu   sync.Mutex
+	logs []service.UsageLog
+}
+
+func (r *openAIPassthroughUsageRepo) Create(_ context.Context, log *service.UsageLog) (bool, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.logs = append(r.logs, *log)
+	return true, nil
+}
+
+func (r *openAIPassthroughUsageRepo) rows() []service.UsageLog {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return append([]service.UsageLog(nil), r.logs...)
+}
+
+type openAIPassthroughKeepaliveOptions struct {
+	usage         *openAIPassthroughUsageRepo
+	mutateAccount func(*service.Account)
+}
+
+func newOpenAIPassthroughKeepaliveHandler(t *testing.T, upstream service.HTTPUpstream, options ...openAIPassthroughKeepaliveOptions) *OpenAIGatewayHandler {
 	t.Helper()
+	var opts openAIPassthroughKeepaliveOptions
+	if len(options) > 0 {
+		opts = options[0]
+	}
+	var usageRepo service.UsageLogRepository
+	if opts.usage != nil {
+		usageRepo = opts.usage
+	}
 	newAccount := func(id int64, priority int) service.Account {
 		return service.Account{
 			ID: id, Name: "passthrough-keepalive", Platform: service.PlatformOpenAI,
@@ -90,13 +123,18 @@ func newOpenAIPassthroughKeepaliveHandler(t *testing.T, upstream service.HTTPUps
 		}
 	}
 	accounts := []service.Account{newAccount(1, 0), newAccount(2, 1), newAccount(3, 2)}
+	if opts.mutateAccount != nil {
+		for i := range accounts {
+			opts.mutateAccount(&accounts[i])
+		}
+	}
 	cfg := &config.Config{RunMode: config.RunModeSimple}
 	cfg.Gateway.StreamKeepaliveInterval = 1
 	scheduler := service.NewSchedulerSnapshotService(newResponsesRoutingSchedulerCache(accounts), nil, nil, nil, cfg)
 	billing := service.NewBillingCacheService(nil, nil, nil, nil, nil, nil, cfg, nil)
 	t.Cleanup(billing.Stop)
 	gatewayService := service.NewOpenAIGatewayService(
-		openAIImagesFailoverAccountRepo{accounts: accounts}, nil, nil, nil, nil, nil, nil, cfg,
+		openAIImagesFailoverAccountRepo{accounts: accounts}, usageRepo, nil, nil, nil, nil, nil, cfg,
 		scheduler, nil, service.NewBillingService(cfg, nil), nil, billing, upstream,
 		&service.DeferredService{}, nil, nil, nil, nil, nil, nil, nil,
 	)
@@ -109,6 +147,28 @@ func newOpenAIPassthroughKeepaliveHandler(t *testing.T, upstream service.HTTPUps
 	)
 	h.maxAccountSwitches = 2
 	return h
+}
+
+// requireOpenAIAccountOneScheduleReport 核对账号 1 收到的调度结果。只看统计条数分不清
+// 成功与失败，因此让错误率成为唯一评分项再选一次号：失败会让出首位，成功则仍选账号 1。
+func requireOpenAIAccountOneScheduleReport(t *testing.T, h *OpenAIGatewayHandler, wantFailure bool) {
+	t.Helper()
+	require.Equal(t, 1, h.gatewayService.SnapshotOpenAIAccountSchedulerMetrics().RuntimeStatsAccountCount, "必须恰好上报一个账号的调度结果")
+	h.cfg.Gateway.OpenAIWS.LBTopK = 1
+	h.cfg.Gateway.OpenAIWS.SchedulerScoreWeights = config.GatewayOpenAIWSSchedulerScoreWeights{ErrorRate: 1}
+	groupID := int64(3135)
+	selection, _, err := h.gatewayService.SelectAccountWithScheduler(context.Background(), &groupID, "", "", "gpt-5.1", nil, service.OpenAIUpstreamTransportHTTPSSE, false)
+	require.NoError(t, err)
+	require.NotNil(t, selection)
+	require.NotNil(t, selection.Account)
+	if selection.ReleaseFunc != nil {
+		selection.ReleaseFunc()
+	}
+	if wantFailure {
+		require.NotEqual(t, int64(1), selection.Account.ID, "账号 1 必须被记为调度失败，而不是成功")
+	} else {
+		require.Equal(t, int64(1), selection.Account.ID, "账号 1 不得被记为调度失败")
+	}
 }
 
 func newOpenAIPassthroughKeepaliveContext(t *testing.T) (*gin.Context, *httptest.ResponseRecorder, *openAIPassthroughKeepaliveWriter) {
@@ -209,7 +269,8 @@ func TestOpenAIGatewayHandlerResponsesPassthroughMeasuredPartialEmitsSingleTermi
 				Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
 				Body:       io.NopCloser(body),
 			}}}
-			h := newOpenAIPassthroughKeepaliveHandler(t, upstream)
+			usage := &openAIPassthroughUsageRepo{}
+			h := newOpenAIPassthroughKeepaliveHandler(t, upstream, openAIPassthroughKeepaliveOptions{usage: usage})
 			c, rec, _ := newOpenAIPassthroughKeepaliveContext(t)
 
 			h.Responses(c)
@@ -228,8 +289,11 @@ func TestOpenAIGatewayHandlerResponsesPassthroughMeasuredPartialEmitsSingleTermi
 				require.NotContains(t, got, "Upstream request failed")
 				require.Empty(t, service.GetOpsStreamErrors(c))
 			}
-			require.Equal(t, 1, h.gatewayService.SnapshotOpenAIAccountSchedulerMetrics().RuntimeStatsAccountCount,
-				"上游失败必须计入账号调度结果")
+			requireOpenAIAccountOneScheduleReport(t, h, true)
+			rows := usage.rows()
+			require.Len(t, rows, 1, "已计量的部分用量必须恰好入账一次")
+			require.Equal(t, 10, rows[0].InputTokens)
+			require.Equal(t, 1, rows[0].OutputTokens)
 		})
 	}
 }
@@ -278,7 +342,8 @@ func TestOpenAIGatewayHandlerResponsesPassthroughClientDisconnectIsNotScheduleFa
 					Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
 					Body:       io.NopCloser(body),
 				}}}
-				h := newOpenAIPassthroughKeepaliveHandler(t, upstream)
+				usage := &openAIPassthroughUsageRepo{}
+				h := newOpenAIPassthroughKeepaliveHandler(t, upstream, openAIPassthroughKeepaliveOptions{usage: usage})
 				c, rec, _ := newOpenAIPassthroughKeepaliveContext(t)
 				ctx, cancel := context.WithCancel(c.Request.Context())
 				defer cancel()
@@ -297,6 +362,7 @@ func TestOpenAIGatewayHandlerResponsesPassthroughClientDisconnectIsNotScheduleFa
 				require.Empty(t, service.GetOpsStreamErrors(c))
 				require.Zero(t, h.gatewayService.SnapshotOpenAIAccountSchedulerMetrics().RuntimeStatsAccountCount,
 					"客户端断开不得计为账号调度失败")
+				require.Len(t, usage.rows(), 1, "断开前后已计量的用量必须恰好入账一次")
 			})
 		}
 	}
@@ -311,6 +377,7 @@ func TestOpenAIGatewayHandlerResponsesDeterministicInputErrorDoesNotSwitchAccoun
 			`data: {"type":"error","code":"invalid_base64_image","message":"` + message + `","param":null}` + "\n\n"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
+			enableGrokMediaValidationTestScheduler(t)
 			response := func(body string) *http.Response {
 				return &http.Response{
 					StatusCode: http.StatusOK,
@@ -321,12 +388,15 @@ func TestOpenAIGatewayHandlerResponsesDeterministicInputErrorDoesNotSwitchAccoun
 			upstream := &openAIPassthroughKeepaliveUpstream{responses: []*http.Response{
 				response(tt.event), response(tt.event), response(tt.event),
 			}}
-			h := newOpenAIPassthroughKeepaliveHandler(t, upstream)
+			usage := &openAIPassthroughUsageRepo{}
+			h := newOpenAIPassthroughKeepaliveHandler(t, upstream, openAIPassthroughKeepaliveOptions{usage: usage})
 			c, rec, _ := newOpenAIPassthroughKeepaliveContext(t)
 
 			h.Responses(c)
 
 			body := rec.Body.String()
+			require.Empty(t, usage.rows(), "首输出前被拒的输入不得写用量行")
+			requireOpenAIAccountOneScheduleReport(t, h, true)
 			require.Equal(t, []int64{1}, upstream.callIDs(), "同一份非法输入不得重放到其他账号")
 			require.Equal(t, http.StatusOK, rec.Code)
 			require.Equal(t, 1, strings.Count(body, "event: response.failed\n"))
@@ -335,4 +405,27 @@ func TestOpenAIGatewayHandlerResponsesDeterministicInputErrorDoesNotSwitchAccoun
 			require.NotContains(t, body, "Upstream service temporarily unavailable")
 		})
 	}
+}
+
+// 错误被后到的 completed 推翻时，该账号必须记为成功，用量按 completed 入账一次。
+func TestOpenAIGatewayHandlerResponsesPassthroughOverruledErrorReportsSuccess(t *testing.T) {
+	enableGrokMediaValidationTestScheduler(t)
+	stream := openAIPassthroughMeasuredPartialSSE +
+		"event: error\n" + `data: {"type":"error","error":{"code":"transient","message":"retrying"}}` + "\n\n" +
+		"event: response.output_text.delta\n" + `data: {"type":"response.output_text.delta","delta":"LATE"}` + "\n\n" +
+		"event: response.completed\n" + `data: {"type":"response.completed","response":{"id":"resp_partial","status":"completed","output":[],"usage":{"input_tokens":7,"output_tokens":3}}}` + "\n\n"
+	upstream := &openAIPassthroughKeepaliveUpstream{responses: []*http.Response{openAIInputRejectionResponse(stream, nil)}}
+	usage := &openAIPassthroughUsageRepo{}
+	h := newOpenAIPassthroughKeepaliveHandler(t, upstream, openAIPassthroughKeepaliveOptions{usage: usage})
+	c, rec, _ := newOpenAIPassthroughKeepaliveContext(t)
+
+	h.Responses(c)
+
+	require.Contains(t, rec.Body.String(), `"delta":"LATE"`)
+	require.NotContains(t, rec.Body.String(), "response.failed")
+	requireOpenAIAccountOneScheduleReport(t, h, false)
+	rows := usage.rows()
+	require.Len(t, rows, 1)
+	require.Equal(t, 7, rows[0].InputTokens)
+	require.Equal(t, 3, rows[0].OutputTokens)
 }

@@ -284,7 +284,10 @@ type OpenAIForwardResult struct {
 	Duration              time.Duration
 	FirstTokenMs          *int
 	ClientDisconnect      bool
-	ImageCount            int
+	// InputRejected 表示请求在首个输出前仅因确定性输入错误而不再换号：沿用换号时的口径，
+	// 不写用量行、不扣费。
+	InputRejected bool
+	ImageCount    int
 	// ImageEndpoint 标记请求来自专用图片端点；分组 image_count_billing 开关
 	// 只对这类请求生效，混合 Responses/Chat/WS 请求仍按 token 计费。
 	ImageEndpoint      bool
