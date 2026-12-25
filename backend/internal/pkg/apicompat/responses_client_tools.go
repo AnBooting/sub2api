@@ -186,23 +186,24 @@ func stripResponsesDeferredToolFlags(tools []any) bool {
 func AdaptResponsesClientToolsWithInheritedMapping(
 	req map[string]any,
 	inherited ResponsesClientToolMapping,
+	opts ResponsesClientToolOptions,
 	inheritedLoweredTools ...[]any,
 ) (ResponsesClientToolMapping, bool, error) {
 	if req == nil {
 		return ResponsesClientToolMapping{}, false, nil
 	}
 	if _, toolsPresent := req["tools"]; toolsPresent {
-		return AdaptResponsesClientTools(req)
+		return AdaptResponsesClientToolsWithOptions(req, opts)
 	}
 	if len(inherited.CustomTools) == 0 && !inherited.ToolSearch && len(inherited.NamespaceTools) == 0 {
 		return ResponsesClientToolMapping{}, false, nil
 	}
 	if len(inheritedLoweredTools) > 0 && len(inheritedLoweredTools[0]) > 0 {
 		req["tools"] = restoreInheritedResponsesClientToolDeclarations(inheritedLoweredTools[0], inherited)
-		return AdaptResponsesClientTools(req)
+		return AdaptResponsesClientToolsWithOptions(req, opts)
 	}
 
-	changed, err := rewriteClientToolHistory(req["input"], &inherited, ResponsesClientToolOptions{})
+	changed, err := rewriteClientToolHistory(req["input"], &inherited, opts)
 	if err != nil {
 		return ResponsesClientToolMapping{}, false, err
 	}

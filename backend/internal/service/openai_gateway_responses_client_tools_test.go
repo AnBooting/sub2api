@@ -314,6 +314,53 @@ func TestOpenAIPassthroughAPIKeyPreservesToolOutputAudio(t *testing.T) {
 	}
 }
 
+// The WebSocket HTTP bridge lowers client tools through the inherited-mapping
+// adapter, both when a turn declares tools and when it relies on earlier ones.
+func TestOpenAIWSHTTPBridgeToolOutputAudioByPlatform(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	const output = `[{"type":"input_image","image_url":"data:image/png;base64,iVBORw0KGgo="},{"type":"input_audio","audio_url":"data:audio/wav;base64,UklGRg=="}]`
+	const history = `"input":[{"type":"custom_tool_call","call_id":"call_1","name":"exec","input":"a"},{"type":"custom_tool_call_output","call_id":"call_1","output":` + output + `}]`
+	payloads := map[string]string{
+		"declared tools":  `{"type":"response.create","model":"gpt-5.4","tools":[{"type":"custom","name":"exec"}],` + history + `}`,
+		"inherited tools": `{"type":"response.create","model":"gpt-5.4",` + history + `}`,
+	}
+	accounts := map[string]*Account{
+		"openai": {ID: 6242, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "test-key"}, Concurrency: 1},
+		"grok":   {ID: 6243, Platform: PlatformGrok, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "test-key"}, Concurrency: 1},
+	}
+	for platform, account := range accounts {
+		for name, payload := range payloads {
+			t.Run(platform+"/"+name, func(t *testing.T) {
+				c, _ := gin.CreateTestContext(httptest.NewRecorder())
+				c.Request = httptest.NewRequest(http.MethodGet, "/v1/responses", nil)
+				setOpenAIWSHTTPBridgeToolState(c, openAIWSHTTPBridgeToolState{
+					ClientMapping: apicompat.ResponsesClientToolMapping{CustomTools: map[string]bool{"exec": true}},
+				})
+				upstream := &httpUpstreamRecorder{resp: &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+					Body:       io.NopCloser(strings.NewReader("data: {\"type\":\"response.completed\",\"response\":{\"id\":\"resp_1\",\"status\":\"completed\",\"output\":[],\"usage\":{\"input_tokens\":1,\"output_tokens\":1}}}\n\n")),
+				}}
+
+				_, err := openAIClientToolsTestService(upstream).proxyOpenAIWSHTTPBridgeTurn(
+					context.Background(), c, account, "test-key", []byte(payload), len(payload),
+					"gpt-5.4", "", "", "", "", 2, nil, func([]byte) error { return nil },
+				)
+
+				require.NoError(t, err)
+				got := gjson.GetBytes(upstream.lastBody, `input.#(type=="function_call_output").output`)
+				require.True(t, got.Exists())
+				if platform == "openai" {
+					require.True(t, got.IsArray(), "audio must not be serialized into prompt text")
+					require.JSONEq(t, output, got.Raw)
+				} else {
+					require.Equal(t, gjson.String, got.Type, "Grok accepts only string tool outputs")
+				}
+			})
+		}
+	}
+}
+
 // DeepSeek accepts only string tool outputs and has no audio input, so the
 // OpenAI audio passthrough must not change what it receives.
 func TestDeepSeekResponsesKeepsToolOutputAudioStringified(t *testing.T) {
