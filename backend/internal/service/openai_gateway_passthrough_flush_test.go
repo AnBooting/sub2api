@@ -1,12 +1,14 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -432,4 +434,50 @@ func TestOpenAIStreamingPassthroughHoldsFramesAfterBareError(t *testing.T) {
 		require.NotContains(t, body, "response.completed")
 		require.NotContains(t, body, "xxxx")
 	})
+}
+
+// overlapDetectingWriter 让失败终态的写入跨过一次心跳间隔，并记录是否有别的写入与它重叠。
+type overlapDetectingWriter struct {
+	gin.ResponseWriter
+	busy       atomic.Bool
+	overlapped atomic.Bool
+}
+
+func (w *overlapDetectingWriter) Write(data []byte) (int, error) {
+	if !w.busy.CompareAndSwap(false, true) {
+		w.overlapped.Store(true)
+		return len(data), nil
+	}
+	defer w.busy.Store(false)
+	if bytes.Contains(data, []byte("response.failed")) {
+		time.Sleep(1300 * time.Millisecond)
+	}
+	return w.ResponseWriter.Write(data)
+}
+
+func (w *overlapDetectingWriter) WriteString(data string) (int, error) { return w.Write([]byte(data)) }
+
+func TestOpenAIStreamingPassthroughStopsKeepaliveBeforeFailedTerminal(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	recorder := httptest.NewRecorder()
+	c, _ := gin.CreateTestContext(recorder)
+	c.Request = httptest.NewRequest(http.MethodPost, "/v1/responses", nil)
+	writer := &overlapDetectingWriter{ResponseWriter: c.Writer}
+	c.Writer = writer
+	svc := &OpenAIGatewayService{cfg: &config.Config{Gateway: config.GatewayConfig{
+		MaxLineSize: defaultMaxLineSize, StreamKeepaliveInterval: 1,
+	}}}
+	resp := &http.Response{
+		StatusCode: http.StatusOK,
+		Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+		Body: io.NopCloser(strings.NewReader("event: error\n" +
+			`data: {"type":"error","code":"invalid_prompt","message":"please try again"}` + "\n\n")),
+	}
+
+	_, err := svc.handleStreamingResponsePassthrough(context.Background(), resp, c,
+		&Account{ID: 1, Platform: PlatformOpenAI, Name: "keepalive-test"}, time.Now(), "", "")
+
+	require.Error(t, err)
+	require.False(t, writer.overlapped.Load(), "心跳不得与失败终态并发写同一个 ResponseWriter")
+	require.Equal(t, 1, strings.Count(recorder.Body.String(), `"type":"response.failed"`))
 }

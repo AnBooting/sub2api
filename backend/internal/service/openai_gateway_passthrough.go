@@ -2502,6 +2502,8 @@ func (s *OpenAIGatewayService) handleStreamingResponsePassthrough(
 				afterOutputFailureRecorded = true
 			}
 		}
+		// 首个输出前心跳可能仍在跳动，必须先停拍，ResponseWriter 才由本循环独占。
+		stopKeepalive()
 		if clientDisconnected || !writePendingLines() {
 			return
 		}
