@@ -350,3 +350,27 @@ func TestOpenAIStreamingPassthroughDeterministicInputErrorReachesClient(t *testi
 		})
 	}
 }
+
+func TestOpenAIStreamingPassthroughBareErrorFollowedByCompletedUsesCompletedTerminal(t *testing.T) {
+	delta := "event: response.output_text.delta\n" +
+		`data: {"type":"response.output_text.delta","delta":"hi"}` + "\n\n"
+	errorEvent := "event: error\n" +
+		`data: {"type":"error","error":{"code":"transient","message":"retrying"}}` + "\n\n"
+	for _, terminal := range []string{"response.completed", "response.done"} {
+		for _, prefix := range []struct{ name, body string }{{"before output", ""}, {"after output", delta}} {
+			t.Run(terminal+"/"+prefix.name, func(t *testing.T) {
+				completed := "event: " + terminal + "\n" +
+					`data: {"type":"` + terminal + `","response":{"id":"resp_recovered","status":"completed","output":[{"type":"message","content":[{"type":"output_text","text":"hi"}]}],"usage":{"input_tokens":7,"output_tokens":3}}}` + "\n\n"
+
+				result, recorder, _, err := runPassthroughFlushTest(t,
+					io.NopCloser(strings.NewReader(prefix.body+errorEvent+completed)), -1)
+
+				require.NoError(t, err)
+				require.NotNil(t, result)
+				require.Equal(t, 7, result.usage.InputTokens)
+				require.Equal(t, 3, result.usage.OutputTokens)
+				require.Equal(t, prefix.body+completed, recorder.Body.String(), "只丢弃被推翻的 error 帧，终止事件须连同 event 行原样转发")
+			})
+		}
+	}
+}
