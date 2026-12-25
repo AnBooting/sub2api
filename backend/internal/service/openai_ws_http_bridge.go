@@ -262,7 +262,7 @@ type openAIWSToolCallReplayCollector struct {
 	disabled bool
 	overflow bool
 	// issued, when set, records tool call IDs even if the items are not kept.
-	issued *openAIWSIssuedToolCalls
+	issued *openAIWSToolCallChain
 }
 
 func (c *openAIWSToolCallReplayCollector) AddEvent(eventType string, message []byte) {

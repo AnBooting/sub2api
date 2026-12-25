@@ -204,8 +204,7 @@ func TestOpenAIGatewayService_ProxyResponsesWebSocketFromClient_OAuthDropsUnanch
 func TestOpenAIWSHTTPBridgeOAuthDropsToolOutputMissingFromReplayHistory(t *testing.T) {
 	bodies := runOAuthOrphanToolOutputSession(t, true,
 		orphanTestFrame("w1", orphanTestUser),
-		orphanTestFrame("w1", orphanTestStray, orphanTestOutput),
-		orphanTestFrame("w1", orphanTestOutput))
+		orphanTestFrame("w1", orphanTestStray, orphanTestOutput))
 	for _, body := range bodies[1:] {
 		require.NotContains(t, body, "call_unknown")
 		require.Contains(t, body, orphanTestImage)
@@ -327,23 +326,195 @@ func TestOpenAIWSNativeOAuthToolOutputsAreAnchoredOrRefused(t *testing.T) {
 	}
 }
 
-// The first turn's stale parent was never seen here, so an output that belongs
-// to it cannot be told apart from a stray and must not vanish.
-func TestOpenAIWSNativeOAuthRefusesOutputOfUnseenParent(t *testing.T) {
-	calls := &openAIWSIssuedToolCalls{}
-	calls.startTurn("resp_elsewhere", "")
+// The parent was never seen here, so an output that belongs to it cannot be told
+// apart from a stray and must not vanish. Answered calls are known either way.
+func TestOpenAIWSToolCallChainWithUnseenParent(t *testing.T) {
 	oauth := &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth}
-	resolution, err := calls.resolveToolOutputs(oauth, []byte(`{"input":[`+parallelTestOut1+`,`+orphanTestUser+`]}`), nil)
+	frame := func(prev string, items ...string) []byte {
+		return []byte(`{"previous_response_id":"` + prev + `","input":[` + strings.Join(items, ",") + `]}`)
+	}
+	chain := &openAIWSToolCallChain{}
+	chain.startTurn(frame("resp_elsewhere", parallelTestOut2), true)
+	chain.finishTurn("response.failed", "resp_1")
+	resolution, err := chain.resolveToolOutputs(oauth, frame("", parallelTestOut1, orphanTestUser), nil)
 	require.NoError(t, err)
 	require.True(t, resolution.needsAnchor)
 	require.False(t, resolution.inHistory)
 	require.Zero(t, resolution.dropped)
 
-	calls.startTurn("", "")
-	resolution, err = calls.resolveToolOutputs(oauth, []byte(`{"input":[`+parallelTestOut1+`,`+orphanTestUser+`]}`), nil)
+	chain.startTurn(frame("resp_elsewhere", parallelTestOut2), true)
+	chain.finishTurn("response.completed", "resp_2")
+	resolution, err = chain.resolveToolOutputs(oauth, frame("", parallelTestOut2, orphanTestUser), nil)
+	require.NoError(t, err)
+	require.False(t, resolution.needsAnchor, "already answered")
+	require.Equal(t, 1, resolution.dropped)
+
+	chain.startTurn(frame("", orphanTestUser), false)
+	chain.finishTurn("response.completed", "resp_3")
+	resolution, err = chain.resolveToolOutputs(oauth, frame("", parallelTestOut1, orphanTestUser), nil)
 	require.NoError(t, err)
 	require.False(t, resolution.needsAnchor)
 	require.Equal(t, 1, resolution.dropped)
+}
+
+const (
+	failedEvent    = `{"type":"response.failed","response":{"id":"resp_failed","model":"gpt-5.1","error":{"code":"server_error","message":"boom"}}}`
+	cancelledEvent = `{"type":"response.cancelled","response":{"id":"resp_failed","model":"gpt-5.1"}}`
+	assistantReply = `{"type":"message","role":"assistant","content":[{"type":"output_text","text":"ok"}]}`
+)
+
+// Each case lists what upstream receives after the first turn, per transport.
+// A trailing "refused" means the session ended with 1013.
+func TestOpenAIWSOAuthToolOutputsFollowTheCurrentChain(t *testing.T) {
+	frame := func(items ...string) string { return orphanTestFrame("w1", items...) }
+	withPrev := func(id, frame string) string {
+		return strings.Replace(frame, `"store":false`, `"store":false,"previous_response_id":"`+id+`"`, 1)
+	}
+	user, out1, out2, call1 := orphanTestUser, parallelTestOut1, parallelTestOut2, parallelTestCall1
+	call2 := `{"type":"custom_tool_call","id":"ctc_2","call_id":"call_2","name":"exec","input":"b"}`
+	reference := `{"type":"item_reference","id":"call_1"}`
+	question := `{"type":"message","role":"user","content":[{"type":"input_text","text":"first question"}]}`
+	first := frame(question)
+	for name, tc := range map[string]struct {
+		outputs              []string
+		frames               []string
+		native, bridge, pass []string
+	}{
+		"failed turns never become the anchor": {
+			outputs: []string{orphanTestCall, failedEvent, failedEvent},
+			frames:  []string{frame(out1, user), frame(out1, user), frame(out1, user)},
+			native:  []string{"resp_1|out:1 message", "|message call:1 out:1 message", "|message call:1 out:1 message"},
+			bridge:  []string{"|message call:1 out:1 message", "|message call:1 out:1 message", "|message call:1 out:1 message"},
+			pass:    []string{"resp_1|out:1 message", "refused"},
+		},
+		"cancelled turn": {
+			outputs: []string{parallelTestCalls, cancelledEvent},
+			frames:  []string{frame(out1), frame(out1, out2)},
+			native:  []string{"resp_1|out:1", "|message call:1 call:2 out:1 out:2"},
+			bridge:  []string{"|message call:1 out:1", "|message call:1 call:2 out:1 out:2"},
+			pass:    []string{"resp_1|out:1", "refused"},
+		},
+		"client anchor is kept after a failure": {
+			outputs: []string{"[]", failedEvent},
+			frames:  []string{withPrev("resp_1", frame(user)), withPrev("resp_1", frame(user))},
+			native:  []string{"resp_1|message", "resp_1|message"},
+			pass:    []string{"resp_1|message", "resp_1|message"},
+		},
+		"new chain abandons the call": {
+			outputs: []string{orphanTestCall},
+			frames:  []string{frame(user), frame(out1, user), frame(out1)},
+			native:  []string{"|message", "|message", "refused"},
+			bridge:  []string{"|message", "|message", "refused"},
+			pass:    []string{"|message", "|message", "refused"},
+		},
+		"failed new chain keeps the old one": {
+			outputs: []string{orphanTestCall, failedEvent},
+			frames:  []string{frame(user), frame(out1, user)},
+			native:  []string{"|message", "|message call:1 out:1 message"},
+			bridge:  []string{"|message", "refused"},
+			pass:    []string{"|message", "refused"},
+		},
+		"trimmed full history": {
+			outputs: []string{orphanTestCall},
+			frames:  []string{frame(question, call1, out1), frame(out1, assistantReply, user)},
+			native:  []string{"|message call:1 out:1", "|message message"},
+			bridge:  []string{"|message call:1 out:1", "|message message"},
+			pass:    []string{"|message call:1 out:1", "|message message"},
+		},
+		"trimmed full history after an anchored answer": {
+			outputs: []string{orphanTestCall},
+			frames:  []string{frame(out1), frame(out1, assistantReply, user)},
+			native:  []string{"resp_1|out:1", "|message message"},
+			bridge:  []string{"|message call:1 out:1", "|message message"},
+			pass:    []string{"resp_1|out:1", "|message message"},
+		},
+		"full history without a pending call": {
+			outputs: []string{parallelTestCalls},
+			frames:  []string{frame(question, call1, out1, out2)},
+			native:  []string{"refused"}, bridge: []string{"refused"}, pass: []string{"refused"},
+		},
+		"client repeats one pending call": {
+			outputs: []string{parallelTestCalls},
+			frames:  []string{frame(call1, out1, out2)},
+			native:  []string{"resp_1|out:1 out:2"},
+			bridge:  []string{"|message call:1 call:2 out:1 out:2"},
+			pass:    []string{"resp_1|out:1 out:2"},
+		},
+		"client repeats the retained call": {
+			outputs: []string{parallelTestCalls},
+			frames:  []string{withPrev("resp_1", frame(out1)), withPrev("resp_2", frame(call2, out2))},
+			native:  []string{"resp_1|out:1", "resp_2|call:2 out:2"},
+			bridge:  []string{"|message call:1 out:1", "|message call:1 out:1 call:2 out:2"},
+			pass:    []string{"resp_1|out:1", "resp_2|call:2 out:2"},
+		},
+		"full history with anchor": {
+			outputs: []string{parallelTestCalls},
+			frames:  []string{withPrev("resp_1", frame(out1)), withPrev("resp_2", frame(question, call1, call2, out1, out2))},
+			bridge:  []string{"|message call:1 out:1", "|message call:1 call:2 out:1 out:2"},
+		},
+		"item reference still needs the anchor": {
+			outputs: []string{orphanTestCall},
+			frames:  []string{frame(reference, out1)},
+			native:  []string{"resp_1|item_reference out:1"},
+			pass:    []string{"resp_1|item_reference out:1"},
+		},
+		"client anchor after a failed tool turn": {
+			outputs: []string{orphanTestCall, failedEvent},
+			frames:  []string{withPrev("resp_1", frame(out1)), withPrev("resp_1", frame(out1))},
+			native:  []string{"resp_1|out:1", "resp_1|out:1"},
+			bridge:  []string{"|message call:1 out:1", "|message call:1 out:1"},
+			pass:    []string{"resp_1|out:1", "resp_1|out:1"},
+		},
+		"client repeats the retained call before answering it": {
+			outputs: []string{parallelTestCalls},
+			frames:  []string{withPrev("resp_1", frame(out1)), withPrev("resp_2", frame(call2)), withPrev("resp_3", frame(out2))},
+			bridge:  []string{"|message call:1 out:1", "|message call:1 out:1 call:2", "|message call:1 out:1 call:2 out:2"},
+		},
+		"output of a call that the replay left out": {
+			outputs: []string{parallelTestCalls, failedEvent},
+			frames:  []string{frame(out1), frame(out1), frame(out2)},
+			native:  []string{"resp_1|out:1", "|message call:1 out:1", "refused"},
+			bridge:  []string{"|message call:1 out:1", "|message call:1 out:1", "|message call:1 call:2 out:1 out:2"},
+			pass:    []string{"resp_1|out:1", "refused"},
+		},
+		"call ID issued again": {
+			outputs: []string{orphanTestCall, orphanTestCall},
+			frames:  []string{frame(out1), frame(out1)},
+			native:  []string{"resp_1|out:1", "resp_2|out:1"},
+			pass:    []string{"resp_1|out:1", "resp_2|out:1"},
+		},
+		"rest of parallel calls after a user turn": {
+			outputs: []string{parallelTestCalls},
+			frames:  []string{withPrev("resp_1", frame(out1)), withPrev("resp_2", frame(user)), frame(out2)},
+			native:  []string{"resp_1|out:1", "resp_2|message", "resp_3|out:2"},
+			bridge:  []string{"|message call:1 out:1", "|message call:1 out:1 message", "|message call:1 call:2 out:1 message out:2"},
+			pass:    []string{"resp_1|out:1", "resp_2|message", "resp_3|out:2"},
+		},
+	} {
+		frames := append([]string{first}, tc.frames...)
+		for transport, want := range map[string][]string{"native": tc.native, "bridge": tc.bridge} {
+			if want == nil {
+				continue
+			}
+			t.Run(name+"/"+transport, func(t *testing.T) {
+				bodies, err := toolOutputSession{bridge: transport == "bridge", outputs: tc.outputs, frames: frames}.run(t)
+				var got []string
+				for _, body := range bodies[1:] {
+					got = append(got, upstreamInput(body))
+				}
+				if err != nil {
+					requireTryAgainLater(t, err)
+					got = append(got, "refused")
+				}
+				require.Equal(t, want, got)
+			})
+		}
+		if tc.pass != nil {
+			t.Run(name+"/passthrough", func(t *testing.T) {
+				require.Equal(t, tc.pass, playPassthroughToolOutputs(t, false, tc.outputs, frames)[1:])
+			})
+		}
+	}
 }
 
 func TestOpenAIWSHTTPBridgeToolOutputsAnsweredOverTwoTurns(t *testing.T) {
@@ -398,18 +569,6 @@ func TestOpenAIWSHTTPBridgeLostHistory(t *testing.T) {
 	}
 }
 
-// A self-contained turn resets the bridge history. Outputs of calls issued
-// before it are real, so they are refused instead of dropped.
-func TestOpenAIWSHTTPBridgeRefusesOutputWhoseCallLeftHistory(t *testing.T) {
-	bodies, err := toolOutputSession{bridge: true, outputs: []string{orphanTestCall}, frames: []string{
-		orphanTestFrame("w1", orphanTestUser),
-		orphanTestFrame("w1", orphanTestUser),
-		orphanTestFrame("w1", parallelTestOut1, orphanTestUser),
-	}}.run(t)
-	require.Len(t, bodies, 2)
-	requireTryAgainLater(t, err)
-}
-
 func TestResolveOpenAIWSToolOutputsMatchesOrphanSanitizer(t *testing.T) {
 	oauth := &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth}
 	for name, items := range map[string]string{
@@ -428,16 +587,16 @@ func TestResolveOpenAIWSToolOutputsMatchesOrphanSanitizer(t *testing.T) {
 			wantJSON, err := json.Marshal(want)
 			require.NoError(t, err)
 
-			got, err := (&openAIWSIssuedToolCalls{}).resolveToolOutputs(oauth, payload, nil)
+			got, err := (&openAIWSToolCallChain{}).resolveToolOutputs(oauth, payload, nil)
 			require.NoError(t, err)
 			require.JSONEq(t, string(wantJSON), string(got.payload))
 		})
 	}
 
 	payload := []byte(`{"input":[` + orphanTestStray + `]}`)
-	_, err := (&openAIWSIssuedToolCalls{}).resolveToolOutputs(oauth, payload, nil)
+	_, err := (&openAIWSToolCallChain{}).resolveToolOutputs(oauth, payload, nil)
 	requireTryAgainLater(t, err)
-	got, err := (&openAIWSIssuedToolCalls{}).resolveToolOutputs(&Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}, payload, nil)
+	got, err := (&openAIWSToolCallChain{}).resolveToolOutputs(&Account{Platform: PlatformOpenAI, Type: AccountTypeAPIKey}, payload, nil)
 	require.NoError(t, err)
 	require.Zero(t, got.dropped, "API-key accounts keep the existing behavior")
 	require.Equal(t, payload, got.payload)

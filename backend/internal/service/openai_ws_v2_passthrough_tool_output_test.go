@@ -15,7 +15,6 @@ import (
 
 // Every dial goes to the staged connection, so these sessions stay offline.
 func TestOpenAIWSPassthroughOAuthToolOutputsAreAnchoredOrRefused(t *testing.T) {
-	gin.SetMode(gin.TestMode)
 	frame := func(items ...string) string { return orphanTestFrame("w1", items...) }
 	withPrev := func(frame string) string {
 		return strings.Replace(frame, `"store":false`, `"store":false,"previous_response_id":"resp_1"`, 1)
@@ -46,55 +45,66 @@ func TestOpenAIWSPassthroughOAuthToolOutputsAreAnchoredOrRefused(t *testing.T) {
 		"api key is untouched": {apiKey: true, frames: []string{frame(parallelTestOut1)}, want: []string{"|out:1"}},
 	} {
 		t.Run(name, func(t *testing.T) {
-			cfg := passthroughLifecycleConfig()
-			cfg.Gateway.OpenAIWS.OAuthEnabled = true
-			cfg.Gateway.OpenAIWS.IngressInterTurnIdleTimeoutSeconds = 30
-			upstream := newStagedPassthroughConn()
-			svc := newPassthroughLifecycleService(cfg, upstream)
-			pool := newOpenAIWSConnPool(cfg)
-			pool.setClientDialerForTest(&openAIWSQueueDialer{})
-			svc.openaiWSPool = pool
-			account := passthroughLifecycleAccount()
-			if !tc.apiKey {
-				account.Type = AccountTypeOAuth
-				account.Credentials = map[string]any{"access_token": "test-token"}
-				account.Extra = map[string]any{"openai_oauth_responses_websockets_v2_mode": OpenAIWSIngressModePassthrough}
+			outputs := []string{parallelTestCalls}
+			if tc.second != "" {
+				outputs = append(outputs, tc.second)
 			}
-			server, serverErr := startWSIngressTestServer(t, svc, account)
-			ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-			defer cancel()
-			client, _, err := coderws.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
-			require.NoError(t, err)
-			defer func() { _ = client.CloseNow() }()
-
-			play := func(frame, answer string) string {
-				require.NoError(t, client.Write(ctx, coderws.MessageText, []byte(frame)))
-				select {
-				case body := <-upstream.writes:
-					upstream.Send(answer)
-					_, _, readErr := client.Read(ctx)
-					require.NoError(t, readErr)
-					return upstreamInput(string(body))
-				case proxyErr := <-serverErr:
-					requireTryAgainLater(t, proxyErr)
-					_, _, readErr := client.Read(ctx)
-					require.Equal(t, coderws.StatusTryAgainLater, coderws.CloseStatus(readErr))
-					return "refused"
-				case <-ctx.Done():
-					t.Fatal("timed out waiting for the passthrough relay")
-					return ""
-				}
-			}
-			play(frame(orphanTestUser), orphanTestCompleted("resp_1", parallelTestCalls))
-			var got []string
-			for i, clientFrame := range tc.frames {
-				answer := orphanTestCompleted("resp_last", "[]")
-				if i == 0 && tc.second != "" {
-					answer = tc.second
-				}
-				got = append(got, play(clientFrame, answer))
-			}
-			require.Equal(t, tc.want, got)
+			frames := append([]string{frame(orphanTestUser)}, tc.frames...)
+			require.Equal(t, tc.want, playPassthroughToolOutputs(t, tc.apiKey, outputs, frames)[1:])
 		})
 	}
+}
+
+// playPassthroughToolOutputs returns what upstream received per frame. A refused
+// frame ends the session and is reported as "refused".
+func playPassthroughToolOutputs(t *testing.T, apiKey bool, outputs, frames []string) []string {
+	t.Helper()
+	gin.SetMode(gin.TestMode)
+	cfg := passthroughLifecycleConfig()
+	cfg.Gateway.OpenAIWS.OAuthEnabled = true
+	cfg.Gateway.OpenAIWS.IngressInterTurnIdleTimeoutSeconds = 30
+	upstream := newStagedPassthroughConn()
+	svc := newPassthroughLifecycleService(cfg, upstream)
+	pool := newOpenAIWSConnPool(cfg)
+	pool.setClientDialerForTest(&openAIWSQueueDialer{})
+	svc.openaiWSPool = pool
+	account := passthroughLifecycleAccount()
+	if !apiKey {
+		account.Type = AccountTypeOAuth
+		account.Credentials = map[string]any{"access_token": "test-token"}
+		account.Extra = map[string]any{"openai_oauth_responses_websockets_v2_mode": OpenAIWSIngressModePassthrough}
+	}
+	server, serverErr := startWSIngressTestServer(t, svc, account)
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	client, _, err := coderws.Dial(ctx, "ws"+strings.TrimPrefix(server.URL, "http"), nil)
+	require.NoError(t, err)
+	defer func() { _ = client.CloseNow() }()
+
+	var got []string
+	for i, frame := range frames {
+		answer := "[]"
+		if i < len(outputs) {
+			answer = outputs[i]
+		}
+		if strings.HasPrefix(answer, "[") {
+			answer = orphanTestCompleted("resp_"+string(rune('1'+i)), answer)
+		}
+		require.NoError(t, client.Write(ctx, coderws.MessageText, []byte(frame)))
+		select {
+		case body := <-upstream.writes:
+			got = append(got, upstreamInput(string(body)))
+			upstream.Send(answer)
+			_, _, readErr := client.Read(ctx)
+			require.NoError(t, readErr)
+		case proxyErr := <-serverErr:
+			requireTryAgainLater(t, proxyErr)
+			_, _, readErr := client.Read(ctx)
+			require.Equal(t, coderws.StatusTryAgainLater, coderws.CloseStatus(readErr))
+			return append(got, "refused")
+		case <-ctx.Done():
+			t.Fatal("timed out waiting for the passthrough relay")
+		}
+	}
+	return got
 }
