@@ -757,6 +757,64 @@ func sanitizeOpenAIWSHistoricalReplayToolCalls(
 	return sanitized
 }
 
+// dropOpenAIWSUnanchoredToolOutputs removes tool outputs of a follow-up turn
+// that match no tool call or item_reference in the turn itself or in history.
+// It mirrors sanitizeOpenAIResponsesOrphanToolOutputs without decoding item
+// bodies, and leaves payloads with a previous_response_id untouched because
+// upstream resolves their calls.
+func dropOpenAIWSUnanchoredToolOutputs(account *Account, payload []byte, history []json.RawMessage) ([]byte, int, error) {
+	if account == nil || !account.IsOpenAIOAuthLike() ||
+		openAIWSPayloadStringFromRaw(payload, "previous_response_id") != "" ||
+		!gjson.Get(openAIWSPayloadStringView(payload), "input").IsArray() ||
+		!openAIWSRawPayloadHasToolCallOutput(payload) {
+		return payload, 0, nil
+	}
+	items, _, err := openAIWSExtractNormalizedInputSequence(payload)
+	if err != nil {
+		return payload, 0, err
+	}
+	anchors := make(map[string]struct{})
+	for _, sequence := range [][]json.RawMessage{history, items} {
+		for _, item := range sequence {
+			fields := gjson.GetMany(openAIWSPayloadStringView(item), "type", "call_id", "id")
+			itemType := strings.TrimSpace(fields[0].String())
+			anchor := ""
+			switch {
+			case itemType == "item_reference":
+				anchor = strings.TrimSpace(fields[2].String())
+			case isCodexToolCallContextItemType(itemType):
+				if anchor = strings.TrimSpace(fields[1].String()); anchor == "" {
+					anchor = strings.TrimSpace(fields[2].String())
+				}
+			}
+			if anchor != "" {
+				anchors[anchor] = struct{}{}
+			}
+		}
+	}
+	kept := make([]json.RawMessage, 0, len(items))
+	for _, item := range items {
+		fields := gjson.GetMany(openAIWSPayloadStringView(item), "type", "call_id", "name")
+		callID := strings.TrimSpace(fields[1].String())
+		if isCodexToolCallOutputItemType(fields[0].String()) &&
+			!isStandaloneNamedFunctionCallOutput(fields[0].String(), callID, fields[2].String()) {
+			if _, anchored := anchors[callID]; callID == "" || !anchored {
+				continue
+			}
+		}
+		kept = append(kept, item)
+	}
+	dropped := len(items) - len(kept)
+	if dropped == 0 {
+		return payload, 0, nil
+	}
+	updated, err := setOpenAIWSPayloadInputSequence(payload, kept, true)
+	if err != nil {
+		return payload, 0, err
+	}
+	return updated, dropped, nil
+}
+
 func openAIWSRawPayloadHasToolCallOutput(payload []byte) bool {
 	if len(payload) == 0 {
 		return false

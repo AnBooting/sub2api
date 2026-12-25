@@ -301,7 +301,9 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 			normalized = next
 		}
 		responsesLite := isOpenAIResponsesLiteWebSocketPayload(normalized)
-		if compatibilityBody, compatibilityChanged, compatibilityErr := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(s.cfg, normalized, account, responsesLite); compatibilityErr != nil {
+		if compatibilityBody, compatibilityChanged, compatibilityErr := normalizeOpenAIResponsesCompatibilityBodyWithOptions(normalized, account, openAIResponsesCompatibilityOptions{
+			Config: s.cfg, ResponsesLite: responsesLite, DeferOrphanCleanup: turn > 1,
+		}); compatibilityErr != nil {
 			return openAIWSClientPayload{}, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", compatibilityErr)
 		} else if compatibilityChanged {
 			normalized = compatibilityBody
@@ -717,6 +719,19 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 				}
 				if bridgeAccountFailoverInputExists {
 					bridgeAccountFailoverInput, _ = stripOpenAIInvalidEncryptedContentFromReplayItems(bridgeAccountFailoverInput, invalidDigests)
+				}
+			}
+			// Follow-up turns defer orphan cleanup until the replay chain is known.
+			// With lost history, keep the outputs so the turn fails loudly below.
+			if turn > 1 && !historyLost {
+				cleanedPayload, dropped, cleanErr := dropOpenAIWSUnanchoredToolOutputs(account, currentBridgePayload.payloadRaw, bridgeReplayInput)
+				if cleanErr != nil {
+					return fmt.Errorf("clean websocket http bridge orphan tool outputs: %w", cleanErr)
+				}
+				if dropped > 0 {
+					currentBridgePayload.payloadRaw = cleanedPayload
+					currentBridgePayload.payloadBytes = len(cleanedPayload)
+					logOpenAIWSModeInfo("ingress_ws_http_bridge_orphan_tool_output_drop account_id=%d turn=%d dropped=%d", account.ID, turn, dropped)
 				}
 			}
 			bridgePayloadRaw := currentBridgePayload.payloadRaw
@@ -1800,6 +1815,19 @@ func (s *OpenAIGatewayService) ProxyResponsesWebSocketFromClient(
 					truncateOpenAIWSLogValue(sessionConnID, openAIWSIDValueMaxLen),
 					truncateOpenAIWSLogValue(expectedPrev, openAIWSIDValueMaxLen),
 				)
+			}
+		}
+		// Follow-up turns defer orphan cleanup until previous_response_id backfill.
+		if turn > 1 {
+			cleanedPayload, dropped, cleanErr := dropOpenAIWSUnanchoredToolOutputs(account, currentPayload, nil)
+			if cleanErr != nil {
+				return fmt.Errorf("clean websocket orphan tool outputs: %w", cleanErr)
+			}
+			if dropped > 0 {
+				currentPayload = cleanedPayload
+				currentPayloadBytes = len(cleanedPayload)
+				hasFunctionCallOutput = openAIWSRawPayloadHasToolCallOutput(cleanedPayload)
+				logOpenAIWSModeInfo("ingress_ws_orphan_tool_output_drop account_id=%d turn=%d dropped=%d", account.ID, turn, dropped)
 			}
 		}
 		nextReplayInput, nextReplayInputExists, replayInputErr := buildOpenAIWSReplayInputSequence(
