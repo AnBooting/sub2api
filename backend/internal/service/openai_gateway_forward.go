@@ -150,6 +150,14 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			body = liteBody
 		}
 	}
+	// 须在 Lite 归一化之后（exec 声明的位置已确定）、任何协议分流之前。
+	videoTurn, videoErr := s.prepareCodexVideoView(ctx, c, account, body)
+	defer videoTurn.finish()
+	if videoErr != nil {
+		return nil, videoErr
+	}
+	body = videoTurn.body
+	startTime = startTime.Add(videoTurn.elapsed) // 首包超时只衡量上游响应
 	passthroughEnabled := account.IsOpenAIPassthroughEnabled()
 	compactPath := isOpenAIResponsesCompactPath(c)
 	if shouldFlattenOpenAIResponsesNamespaces(account, wsDecision.Transport, passthroughEnabled, compactPath) {
@@ -1339,6 +1347,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			resp.Body = newResponsesClientToolStreamBody(resp.Body, mapping, maxLineSize, s.cfg)
 		}
+		s.wrapCodexVideoResponse(c, resp)
 
 		serviceTier := normalizeOpenAIServiceTier(requestView.ServiceTier)
 		// 上游接受后只保留计费需要的标量，避免响应处理期间继续保活完整 input/tools map。
