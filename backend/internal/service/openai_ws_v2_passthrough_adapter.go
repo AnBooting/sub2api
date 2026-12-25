@@ -774,6 +774,8 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 	} else if compatibilityChanged {
 		firstClientMessage = normalized
 	}
+	toolOutputs := &openAIWSPassthroughToolOutputs{}
+	toolOutputs.start(firstClientMessage)
 	if account.IsOpenAIOAuthLike() {
 		aliasedBody, reverse, aliased, aliasErr := aliasOpenAIOAuthReservedToolNamesBody(firstClientMessage)
 		if aliasErr != nil {
@@ -992,6 +994,9 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 		restoreResponseModel: func(payload []byte) []byte {
 			// Actual remote success echo, never optimistic local session state.
 			artexSessionGuard.ObserveUpstream(payload)
+			if account.IsOpenAIOAuthLike() {
+				toolOutputs.observeUpstream(payload)
+			}
 			eventType := strings.TrimSpace(gjson.GetBytes(payload, "type").String())
 			if !openAIWSEventMayContainModel(eventType) {
 				return payload
@@ -1043,11 +1048,18 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			}
 			responsesLite := isResponseCreate && isOpenAIResponsesLiteWebSocketPayload(payload)
 			if isResponseCreate {
-				if normalized, compatibilityChanged, normalizeErr := normalizeOpenAIResponsesWebSocketCompatibilityBodyWithConfig(s.cfg, payload, account, responsesLite); normalizeErr != nil {
+				if normalized, compatibilityChanged, normalizeErr := normalizeOpenAIResponsesCompatibilityBodyWithOptions(payload, account, openAIResponsesCompatibilityOptions{
+					Config: s.cfg, ResponsesLite: responsesLite, DeferOrphanCleanup: true,
+				}); normalizeErr != nil {
 					return payload, nil, NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, "invalid websocket request payload", normalizeErr)
 				} else if compatibilityChanged {
 					payload = normalized
 				}
+				anchored, anchorErr := toolOutputs.anchor(account, payload)
+				if anchorErr != nil {
+					return payload, nil, anchorErr
+				}
+				payload = anchored
 			}
 			if account.IsOpenAIOAuthLike() && (isResponseCreate || eventType == "session.update") {
 				aliasedBody, reverse, aliased, aliasErr := aliasOpenAIOAuthReservedToolNamesBody(payload)
