@@ -301,3 +301,38 @@ func TestOpenAIGatewayHandlerResponsesPassthroughClientDisconnectIsNotScheduleFa
 		}
 	}
 }
+
+func TestOpenAIGatewayHandlerResponsesDeterministicInputErrorDoesNotSwitchAccounts(t *testing.T) {
+	const message = "The request could not be processed. Please review your input and try again."
+	for _, tt := range []struct{ name, event string }{
+		{"response.failed", "event: response.failed\n" +
+			`data: {"type":"response.failed","response":{"id":"resp_input","status":"failed","error":{"code":"invalid_base64_image","message":"` + message + `"}}}` + "\n\n"},
+		{"flat error", "event: error\n" +
+			`data: {"type":"error","code":"invalid_base64_image","message":"` + message + `","param":null}` + "\n\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			response := func(body string) *http.Response {
+				return &http.Response{
+					StatusCode: http.StatusOK,
+					Header:     http.Header{"Content-Type": []string{"text/event-stream"}},
+					Body:       io.NopCloser(strings.NewReader(body)),
+				}
+			}
+			upstream := &openAIPassthroughKeepaliveUpstream{responses: []*http.Response{
+				response(tt.event), response(tt.event), response(tt.event),
+			}}
+			h := newOpenAIPassthroughKeepaliveHandler(t, upstream)
+			c, rec, _ := newOpenAIPassthroughKeepaliveContext(t)
+
+			h.Responses(c)
+
+			body := rec.Body.String()
+			require.Equal(t, []int64{1}, upstream.callIDs(), "同一份非法输入不得重放到其他账号")
+			require.Equal(t, http.StatusOK, rec.Code)
+			require.Equal(t, 1, strings.Count(body, "event: response.failed\n"))
+			require.Contains(t, body, `"code":"invalid_base64_image"`)
+			require.Contains(t, body, `"message":"`+message+`"`)
+			require.NotContains(t, body, "Upstream service temporarily unavailable")
+		})
+	}
+}

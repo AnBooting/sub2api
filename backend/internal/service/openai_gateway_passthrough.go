@@ -1952,6 +1952,39 @@ func ApplyOpenAIStreamFailedFrameRule(c *gin.Context, failoverErr *UpstreamFailo
 	return status, errType, errMsg, true
 }
 
+// openAIDeterministicInputErrorCodes 是 ResponseErrorCode 中「同一份输入换任何账号
+// 都会失败」的子集。取决于账号或时机的码（server_error、rate_limit_exceeded、
+// vector_store_timeout、data_residency_mismatch、failed_to_download_image、
+// image_file_not_found）不得加入。
+var openAIDeterministicInputErrorCodes = map[string]struct{}{
+	"invalid_prompt":                 {},
+	"invalid_image":                  {},
+	"invalid_image_format":           {},
+	"invalid_base64_image":           {},
+	"invalid_image_url":              {},
+	"image_too_large":                {},
+	"image_too_small":                {},
+	"image_parse_error":              {},
+	"image_content_policy_violation": {},
+	"invalid_image_mode":             {},
+	"image_file_too_large":           {},
+	"unsupported_image_media_type":   {},
+	"empty_image_file":               {},
+}
+
+// openAIDeterministicInputErrorCode 返回事件携带的确定性输入错误码，否则为空。
+// 顶层 code 是官方 ResponseErrorEvent（裸 error 事件）的形态。
+func openAIDeterministicInputErrorCode(payload []byte) string {
+	code := openAIStreamFailedEventErrorCode(payload)
+	if code == "" {
+		code = strings.ToLower(strings.TrimSpace(gjson.GetBytes(payload, "code").String()))
+	}
+	if _, ok := openAIDeterministicInputErrorCodes[code]; ok {
+		return code
+	}
+	return ""
+}
+
 func openAIStreamFailedEventShouldFailover(payload []byte, message string) bool {
 	if hit, _, _ := detectOpenAICyberPolicy(payload); hit {
 		return false
@@ -1974,6 +2007,9 @@ func openAIStreamFailedEventShouldFailover(payload []byte, message string) bool 
 	}
 	if isOpenAITransientProcessingError(http.StatusBadRequest, message, payload) {
 		return true
+	}
+	if openAIDeterministicInputErrorCode(payload) != "" {
+		return false
 	}
 	code := strings.ToLower(strings.TrimSpace(gjson.GetBytes(payload, "response.error.code").String()))
 	if code == "" {
@@ -2022,6 +2058,9 @@ func openAIStreamErrorEventShouldFailover(payload []byte, message string) bool {
 	}
 	if isOpenAITransientProcessingError(http.StatusBadRequest, message, payload) {
 		return true
+	}
+	if openAIDeterministicInputErrorCode(payload) != "" {
+		return false
 	}
 	combined := strings.ToLower(strings.TrimSpace(message + " " +
 		gjson.GetBytes(payload, "error.message").String() + " " +

@@ -324,3 +324,29 @@ func TestOpenAIStreamingPassthroughBlankWriteFailureDoesNotFlushAndStillDrainsUs
 	require.Equal(t, 13, result.usage.InputTokens)
 	require.Equal(t, 5, result.usage.OutputTokens)
 }
+
+func TestOpenAIStreamingPassthroughDeterministicInputErrorReachesClient(t *testing.T) {
+	const message = "The request could not be processed. Please review your input and try again."
+	created := "event: response.created\n" +
+		`data: {"type":"response.created","response":{"id":"resp_input","status":"in_progress","output":[]}}` + "\n\n"
+	for _, tt := range []struct{ name, event string }{
+		{"response.failed", "event: response.failed\n" +
+			`data: {"type":"response.failed","response":{"id":"resp_input","status":"failed","error":{"code":"invalid_prompt","message":"` + message + `"}}}` + "\n\n"},
+		{"nested error", "event: error\n" +
+			`data: {"type":"error","error":{"code":"invalid_prompt","message":"` + message + `"}}` + "\n\n"},
+		{"flat error", "event: error\n" +
+			`data: {"type":"error","code":"invalid_prompt","message":"` + message + `","param":null}` + "\n\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			_, recorder, _, err := runPassthroughFlushTest(t, io.NopCloser(strings.NewReader(created+tt.event)), -1)
+
+			require.Error(t, err)
+			var failoverErr *UpstreamFailoverError
+			require.False(t, errors.As(err, &failoverErr), "输入错误不得换号")
+			body := recorder.Body.String()
+			require.Equal(t, 1, strings.Count(body, `"type":"response.failed"`))
+			require.Contains(t, body, `"code":"invalid_prompt"`)
+			require.Contains(t, body, `"message":"`+message+`"`)
+		})
+	}
+}
