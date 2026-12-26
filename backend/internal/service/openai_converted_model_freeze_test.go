@@ -31,7 +31,7 @@ func TestConvertedProtocolFreezeMatchesPassthroughOffForEveryRenamedModel(t *tes
 		err    error
 	}
 	var pricing *PricingService
-	freeze := func(t *testing.T, gateway, source, model string, priced []string, passthrough, converts bool) outcome {
+	freeze := func(t *testing.T, gateway, source, model string, priced []string, passthrough bool, inbound string) outcome {
 		t.Helper()
 		cache := newEmptyChannelCache()
 		cache.groupPlatform[groupID] = PlatformOpenAI
@@ -46,7 +46,7 @@ func TestConvertedProtocolFreezeMatchesPassthroughOffForEveryRenamedModel(t *tes
 				Platform: PlatformOpenAI, Models: priced, BillingMode: BillingModeToken,
 				InputPrice: &input, OutputPrice: &output, CacheReadPrice: &zero, CacheWritePrice: &zero,
 			}}}}
-		req := InflightEstimateRequest{Model: model, Kind: InflightEstimateToken, ConvertsProtocol: converts}
+		req := InflightEstimateRequest{Model: model, Kind: InflightEstimateToken, InboundProtocol: inbound}
 
 		var bundle *RequestBillingContext
 		var err error
@@ -74,9 +74,9 @@ func TestConvertedProtocolFreezeMatchesPassthroughOffForEveryRenamedModel(t *tes
 					if target != model {
 						priced = append(priced, target)
 					}
-					responses := freeze(t, gateway, source, model, priced, true, false)
-					off := freeze(t, gateway, source, model, priced, false, true)
-					on := freeze(t, gateway, source, model, priced, true, true)
+					responses := freeze(t, gateway, source, model, priced, true, APIProtocolResponses)
+					off := freeze(t, gateway, source, model, priced, false, APIProtocolChatCompletions)
+					on := freeze(t, gateway, source, model, priced, true, APIProtocolChatCompletions)
 					require.Equal(t, model, responses.frozen, "Responses 原样转发的冻结口径不变")
 					require.Equal(t, target, on.frozen)
 					require.Equal(t, off, on)
@@ -96,7 +96,7 @@ func TestConvertedProtocolFreezeMatchesPassthroughOffForEveryRenamedModel(t *tes
 	require.NoError(t, err)
 	for source, wantRefused := range map[string]bool{BillingModelSourceChannelMapped: false, BillingModelSourceRequested: false, BillingModelSourceUpstream: true} {
 		for _, passthrough := range []bool{false, true} {
-			got := freeze(t, "openai", source, "gpt-5.1", []string{"gpt-5.1"}, passthrough, true)
+			got := freeze(t, "openai", source, "gpt-5.1", []string{"gpt-5.1"}, passthrough, APIProtocolChatCompletions)
 			if wantRefused {
 				require.ErrorIs(t, got.err, ErrModelPricingUnavailable)
 			} else {

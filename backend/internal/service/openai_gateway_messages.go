@@ -53,7 +53,14 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 		if err != nil {
 			return nil, err
 		}
-		return &OpenAIForwardResult{Model: res.Model, Stream: stream, Duration: res.Duration}, nil
+		// 本机合成响应没有实际出站模型，锁价核对必然失败；与 GatewayService.Forward 一样剥离
+		// 冻结 bundle，按 legacy 口径入账。OpenAI 网关自己的入口没有 bundle，不受影响。
+		billingModel := ""
+		if c != nil && c.Request != nil {
+			billingModel = frozenChannelMappedModel(c.Request.Context())
+			c.Request = c.Request.WithContext(WithoutGatewayRequestBilling(c.Request.Context()))
+		}
+		return &OpenAIForwardResult{Model: res.Model, BillingModel: billingModel, Stream: stream, Duration: res.Duration}, nil
 	}
 	if shouldForwardOpenAIResponsesViaRawChatCompletions(account) {
 		SetActualOpenAIUpstreamEndpoint(c, "/v1/chat/completions")
