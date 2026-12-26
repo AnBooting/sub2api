@@ -476,7 +476,13 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	}
 	instructionsEmpty := requestView.InstructionsEmpty
 	if instructionsEmpty && account.UsesOpenAICodexProtocol() && !compatMessagesBridge && !nativeCNResponses {
-		markPatchSet("instructions", defaultCodexSynthInstructions(upstreamModel))
+		instructions := resolveDefaultCodexInstructions(upstreamModel, func(prompt string) bool {
+			return codexRawInputCarriesPrompt(requestView.Input, prompt)
+		})
+		// nil 表示不发该字段；客户端自带的空值由后面的 applyInstructions 删除。
+		if instructions != nil {
+			markPatchSet("instructions", instructions)
+		}
 	}
 	if billingModel != requestedModel {
 		logger.LegacyPrintf("service.openai_gateway", "[OpenAI] Model mapping applied: %s -> %s (account: %s, isCodexCLI: %v)", requestedModel, billingModel, account.Name, isCodexCLI)
