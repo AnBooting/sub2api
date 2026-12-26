@@ -505,9 +505,75 @@ var errNativeCNYPartial = errors.New("partial native CNY sync")
 // Keep a single coherent quote when previously priced cache dimensions disappear.
 // Explicit zero remains a price. Retirement and primary-source reactivation win.
 func nativeCacheRatesMissing(old, next *NativeCNYCard) bool {
-	return (old.CacheRead != nil && next.CacheRead == nil) ||
-		(old.CacheWrite != nil && next.CacheWrite == nil) ||
-		(old.CacheWrite1h != nil && next.CacheWrite1h == nil)
+	missing := func(a, b NativeRates) bool {
+		return (a.CacheRead != nil && b.CacheRead == nil) ||
+			(a.CacheWrite != nil && b.CacheWrite == nil) ||
+			(a.CacheWrite1h != nil && b.CacheWrite1h == nil)
+	}
+	if len(old.Tiers) == 0 && old.Schedule == nil && len(next.Tiers) == 0 && next.Schedule == nil {
+		return missing(old.NativeRates, next.NativeRates)
+	}
+	// Compare effective dimensions, not their storage location: a field moved
+	// from a tier/window to an inherited base rate has not disappeared. Rates
+	// are constant between context thresholds and weekly window boundaries.
+	contexts := map[int]bool{0: true}
+	instants := map[time.Time]bool{}
+	week := time.Date(2026, 1, 5, 0, 0, 0, 0, time.UTC) // Monday
+	instants[week] = true
+	addTiers := func(tiers []NativeTier) {
+		for _, tier := range tiers {
+			contexts[tier.Tier.Size] = true
+			if tier.Tier.Size < int(^uint(0)>>1) {
+				contexts[tier.Tier.Size+1] = true
+			}
+		}
+	}
+	for _, card := range []*NativeCNYCard{old, next} {
+		addTiers(card.Tiers)
+		if card.Schedule == nil {
+			continue
+		}
+		loc, err := time.LoadLocation(card.Schedule.Timezone)
+		if err != nil {
+			return true
+		}
+		for _, window := range card.Schedule.Windows {
+			addTiers(window.Tiers)
+			for _, day := range window.Weekdays {
+				for _, hours := range window.HourRanges {
+					clocks := strings.Split(hours, "-")
+					start, _ := nativeMinute(clocks[0])
+					for i, clock := range clocks {
+						minute, ok := nativeMinute(clock)
+						if !ok {
+							return true
+						}
+						date := 5 + (day+6)%7
+						if i == 1 && start > minute {
+							date++ // An overnight window ends on the following weekday.
+						}
+						at := time.Date(2026, 1, date, 0, minute, 0, 0, loc)
+						instants[at] = true
+						instants[at.Add(-time.Nanosecond)] = true
+					}
+				}
+			}
+		}
+	}
+	// Peak multipliers cannot change presence. Compare weekly source windows
+	// independently of the DeepSeek holiday calendar or a request's peak policy.
+	a, b := *old, *next
+	a.Provider, b.Provider, a.deepSeek, b.deepSeek = "", "", false, false
+	a.ModelID, b.ModelID = "", "" // Do not synthesize MiniMax writes for a missing source dimension.
+	for at := range instants {
+		for context := range contexts {
+			x, y := a.ratesAt(context, at), b.ratesAt(context, at)
+			if missing(x, y) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 func nativeCNYPartialError(retained []string) error {

@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -40,6 +41,60 @@ func (f *nativeSyncFeed) FetchPricingJSON(_ context.Context, address string) ([]
 }
 
 const nativeSyncGood = `,"MiniMax-M4":{"cost":{"currency":"CNY","input":5,"output":20,"cache_read":0.3}}`
+
+func TestNativeCNYSyncNestedCacheRetention(t *testing.T) {
+	for _, field := range []string{"cache_read", "cache_write", "cache_write_1h"} {
+		for _, scope := range []string{"tier", "window", "window tier"} {
+			t.Run(field+"/"+scope, func(t *testing.T) {
+				wrap := func(rate string) string {
+					if scope != "window" {
+						rate = `"tiers":[{"tier":{"type":"context","size":100},` + rate + `}]`
+					}
+					if scope != "tier" {
+						rate = `"schedule":{"timezone":"Asia/Shanghai","windows":[{"weekdays":[1],"hours":["01:00-04:00"],` + rate + `}]}`
+					}
+					return `,"MiniMax-nested-test":{"cost":{"currency":"CNY","input":5,"output":20,` + rate + `}}`
+				}
+				// A short write is required when the effective quote supplies a 1h write.
+				base := `"cache_write":5,`
+				if field == "cache_write" {
+					base = ""
+				}
+				f := &nativeSyncFeed{target: wrap(base + fmt.Sprintf(`"%s":12`, field))}
+				s := newNativeSyncService(t, f)
+				f.target = wrap(base + `"input":6`)
+				require.ErrorIs(t, s.syncNativeCNY(true), errNativeCNYPartial)
+				require.Contains(t, s.GetPricingControlStatus()["cny_error"], "MiniMax-nested-test")
+				fresh := NewPricingService(s.cfg, f)
+				fresh.loadNativeCNYCache()
+				require.NoError(t, fresh.UpdateControls(context.Background(), PricingControls{NativeCNYEnabled: true}))
+				for _, svc := range []*PricingService{s, fresh} {
+					card := svc.nativeCNYCards["minimaxnestedtest"]
+					require.True(t, card.Retained)
+					at := time.Date(2026, 1, 5, 2, 0, 0, 0, time.FixedZone("CST", 8*3600))
+					rates := card.ratesAt(1000, at)
+					got := map[string]*float64{"cache_read": rates.CacheRead, "cache_write": rates.CacheWrite, "cache_write_1h": rates.CacheWrite1h}[field]
+					require.NotNil(t, got)
+					require.Equal(t, 12.0, *got)
+					if field == "cache_write_1h" {
+						b := NewBillingService(svc.cfg, svc)
+						cost, err := b.CalculateCostUnified(CostInput{Model: card.ModelID, Tokens: UsageTokens{InputTokens: 1000, CacheCreationTokens: 100, CacheCreation1hTokens: 100}, PricingAt: at, RateMultiplier: 1})
+						require.NoError(t, err)
+						require.InDelta(t, .0012, cost.CacheCreationCost, 1e-12)
+					}
+				}
+				// Explicit zero is a new valid quote, not a missing dimension.
+				f.target = wrap(base + fmt.Sprintf(`"%s":0`, field))
+				require.NoError(t, s.syncNativeCNY(true))
+				require.False(t, s.nativeCNYCards["minimaxnestedtest"].Retained)
+				// Moving a nested field to the base preserves its effective presence.
+				f.target = `,"MiniMax-nested-test":{"cost":{"currency":"CNY","input":6,"output":24,` + base + fmt.Sprintf(`"%s":7`, field) + `}}`
+				require.NoError(t, s.syncNativeCNY(true))
+				require.False(t, s.nativeCNYCards["minimaxnestedtest"].Retained)
+			})
+		}
+	}
+}
 
 func newNativeSyncService(t *testing.T, f *nativeSyncFeed) *PricingService {
 	t.Helper()
