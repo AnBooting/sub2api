@@ -11,8 +11,8 @@ response. Healthy generations can remain open while an upstream is thinking.
 - `server.read_header_timeout: 10` bounds slow-header attacks. It does not
   limit request processing or response streaming.
 - `server.max_request_body_size: 268435456` is the absolute 256 MiB safety net.
-  The only exception is `POST /v1/files` (and `/files`), which streams to OpenAI without
-  buffering and has its own fixed bound of 513 MiB; see "OpenAI Files relay" below.
+  `PUT /v1/codex-video-uploads` is exempt: it streams without buffering and has its own
+  fixed bound of 512 MiB; see "Codex video uploads" below.
 - `gateway.max_body_size: 268435456` remains available to multimodal, Gemini,
   image, video, and batch-image endpoints.
 - `gateway.text_max_body_size: 33554432` limits the known pure-text
@@ -224,8 +224,8 @@ server {
         proxy_pass http://127.0.0.1:8080;
     }
 
-    location ~ ^/(v1/)?files$ {
-        client_max_body_size 513m;
+    location = /v1/codex-video-uploads {
+        client_max_body_size 512m;
         proxy_request_buffering off;
         proxy_http_version 1.1;
         proxy_set_header Host $host;
@@ -451,44 +451,31 @@ distributed source set. Those require upstream network capacity, CDN/WAF
 filtering, provider firewall rules, and origin isolation. Avoid high-cardinality
 metrics or per-request database security logs during rejection storms.
 
-## OpenAI Files relay
+## Codex video uploads
 
-`gateway.openai_files_enabled` relays OpenAI's Files API. Its limits are adjustable at
-runtime through `GET`/`PUT /api/v1/admin/settings/openai-files`; `config.yaml` supplies the
-defaults and hard maximums in code always apply.
+With `direct_upload_enabled` (admin API, `codex-video-view` settings, off by default), Codex
+uploads videos above `inline_max_bytes` with `curl` to `PUT /v1/codex-video-uploads`. The
+gateway streams them to the ChatGPT account that serves the session.
 
-- **Pausing.** Set `uploads_enabled` to `false`. New uploads get a 503 while existing files
-  can still be listed, read, deleted and referenced. Turning `enabled` off disables Files
-  operations and blocks references to owned registered files with an explicit error. Ownership
-  checks remain active: another user's registered file id is indistinguishable from a missing
-  id (404) and is never sent upstream. An unregistered id retains legacy forwarding while the
-  setting is readable and disabled; unreadable settings fail closed with 503.
-- **Slow clients.** At least 64 KiB must arrive in every `upload_stall_timeout_seconds`
-  spent waiting for the client, even when `gateway.request_body_read_timeout_seconds` is 0.
-  `upload_timeout_seconds` bounds the whole transfer. Uploads do not use inference
-  concurrency slots. Downloads hold the account's slot only until OpenAI starts answering,
-  and the user's slot until the transfer ends.
-  There is no separate limit on parallel downloads: for users whose concurrency is 0
-  (unlimited), only the upstream connection pool bounds them.
-- **Quotas** count files that are neither deleted nor expired. Files on accounts that are
-  disabled, deleted or no longer point to `api.openai.com` are not counted, and count again
-  if the account becomes usable.
-- **Deleted accounts.** Deleting a file whose account no longer exists only marks the local
-  record; the response contains `"upstream_deleted": false` and the id is logged as
-  `openai_files.upstream_copy_orphaned`. The copy at OpenAI has to be removed with that
-  account's own key. Delete files before removing an account.
-- **Replaced keys.** If an account's key is replaced with one from another OpenAI project,
-  OpenAI answers 404 for files uploaded with the old key. Deleting such a file succeeds
-  locally, and because the copy may still exist in the old project the file id and account
-  id are logged as `openai_files.upstream_copy_missing`. The same line appears when the
-  copy was already gone, for example after an interrupted delete or an expiry.
-- **Unreadable settings.** If the stored settings cannot be read at startup or parsed,
-  requests carrying a file id get a 503 until they can. To repair an unparsable value, send
-  an update that sets `enabled` to `true` or `false`; updates without it are refused with a
-  400, because falling back to `config.yaml` could silently turn ownership checks off.
-- **Known limitations.** On `/v1/responses`, another user's file id returns 404 while an id
-  this gateway never recorded is forwarded, so the two can be told apart; ids are random
-  and nothing else is disclosed. If the process crashes, an interrupted upload keeps
-  counting against its user's upload, file and byte limits until `upload_timeout_seconds`
-  plus 15 minutes have passed. File ids inside `metadata`, `annotations` and `results` are
-  not checked because OpenAI does not read files from them.
+- **Address.** The client gets the address from the API base URL in the site settings, never
+  from `Host` or `X-Forwarded-*`. Without a usable address the feature is not offered;
+  `direct_upload` in the admin API response states why. The address must reach the gateway
+  from the user's machine.
+- **Authentication.** Each upload carries a random token in the `X-Video-Upload-Token`
+  header. It works once, expires after `upload_url_ttl_seconds`, and is bound to the user,
+  API key and account. It is not part of the URL, so access logs do not contain it. Do not
+  configure a proxy to log this header.
+- **Request size.** The proxy and any CDN must allow `direct_max_bytes` on this path. Some CDN
+  plans cap uploads at 100 MB; lower `direct_max_bytes` to match, or the CDN rejects the file
+  after the user has approved the upload.
+- **Buffering.** Turn request buffering off for this path. A buffering proxy writes the video
+  to its own disk, and the gateway's stall and bandwidth limits no longer see the client.
+- **Limits.** Concurrency, shared bandwidth, total time and stall time are the `direct_*`
+  settings. `gateway.request_body_read_timeout_seconds` still applies to each read. Uploads do
+  not use inference concurrency slots. Current uploads and rejections are in `load`.
+- **Slow clients.** A client that sends at least 64 KiB per `direct_stall_timeout_seconds` of
+  waiting keeps its slot for up to `direct_upload_timeout_seconds` (30 minutes by default), so
+  `direct_max_concurrent_per_instance` slow clients can occupy an instance. At most
+  `direct_max_concurrent_per_user` of them belong to one user. Lower the two timeouts to free
+  slots sooner, or raise the concurrency limits. Waiting for the backend does not count as a
+  stall; only the total time bounds it.
