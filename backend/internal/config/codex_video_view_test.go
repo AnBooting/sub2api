@@ -37,7 +37,8 @@ func TestCodexVideoViewLimitsConfig(t *testing.T) {
 		err   string
 	}{
 		"ok": {"max_fps", 10, ""}, "too high": {"max_fps", 61, "between 1 and 60"}, "unknown": {"fps", 1, "unknown key"},
-		"flat key": {"inline_max_bytes", 1, "unknown key"}, "phase 2": {"direct_max_bytes", 1, "not implemented yet"},
+		"flat key": {"inline_max_bytes", 1, "unknown key"}, "switch": {"direct_upload_enabled", 1, "unknown key"},
+		"direct": {"direct_max_bytes", 512<<20 + 1, "between 1 and 536870912"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			cfg := base

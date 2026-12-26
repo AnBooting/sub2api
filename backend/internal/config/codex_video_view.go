@@ -6,6 +6,8 @@ import "fmt"
 const (
 	CodexVideoViewDefaultMaxBytes int64 = 10 << 20
 	CodexVideoViewHardMaxBytes    int64 = 46 << 20
+	// CodexVideoDirectHardMaxBytes 是直传单个文件的硬上限。
+	CodexVideoDirectHardMaxBytes int64 = 512 << 20
 )
 
 // CodexVideoViewSettings 是 video_view 的全部负载参数。默认值来自 config.yaml，管理后台保存的值优先，
@@ -22,14 +24,22 @@ type CodexVideoViewSettings struct {
 	ResultCacheTTLSeconds    int64
 	FileMappingTTLSeconds    int64
 	UploadURLTTLSeconds      int64
-	MaxFramesPerView         int64
-	MaxFPS                   int64
-	MaxResolution            int64
-	MaxAudioSeconds          int64
-	MaxResultPages           int64
-	MaxViewsPerRequest       int64
-	UploadTimeoutSeconds     int64
-	ViewTimeoutSeconds       int64
+	// 以下各项只约束直传。DirectUploadURL 不是参数：它由管理员设置的 API 端点地址得出，为空时不提供直传。
+	DirectMaxConcurrentPerInstance int64
+	DirectMaxConcurrentPerUser     int64
+	DirectMaxBytesPerSecond        int64
+	DirectUploadTimeoutSeconds     int64
+	DirectStallTimeoutSeconds      int64
+	DirectUploadURL                string
+
+	MaxFramesPerView     int64
+	MaxFPS               int64
+	MaxResolution        int64
+	MaxAudioSeconds      int64
+	MaxResultPages       int64
+	MaxViewsPerRequest   int64
+	UploadTimeoutSeconds int64
+	ViewTimeoutSeconds   int64
 }
 
 // CodexVideoViewField 描述一个参数。Bool 与 Int 恰有一个非空，返回该参数在 settings 中的位置。
@@ -45,8 +55,6 @@ type CodexVideoViewField struct {
 	fromFlatField bool // 由独立的 config.yaml 键提供，不在 codex_video_view_limits 中
 }
 
-const codexVideoDirectUnavailable = "direct upload is not implemented yet"
-
 // CodexVideoViewFields 是参数名、默认值与上下限的唯一来源，配置校验、管理接口与运行时共用。
 var CodexVideoViewFields = []CodexVideoViewField{
 	{Name: "enabled", About: "Whole feature. When off, videos already in a conversation are replaced by a short text.",
@@ -54,12 +62,27 @@ var CodexVideoViewFields = []CodexVideoViewField{
 	{Name: "inline_max_bytes", About: "Largest video file a new call may send. Videos already in a conversation are not affected.",
 		Unit: "bytes", Default: CodexVideoViewDefaultMaxBytes, Min: 1, Max: CodexVideoViewHardMaxBytes, fromFlatField: true,
 		Int: func(s *CodexVideoViewSettings) *int64 { return &s.InlineMaxBytes }},
-	{Name: "direct_upload_enabled", About: "Allow larger files to be uploaded directly instead of through the conversation.",
-		Unavailable: codexVideoDirectUnavailable,
-		Bool:        func(s *CodexVideoViewSettings) *bool { return &s.DirectUploadEnabled }},
+	{Name: "direct_upload_enabled", About: "Let Codex upload files above inline_max_bytes to this gateway with curl, which streams them to the backend. " +
+		"Codex asks its user for approval only when its sandbox has no network access. Requires the API base URL in the site settings.",
+		Bool: func(s *CodexVideoViewSettings) *bool { return &s.DirectUploadEnabled }},
 	{Name: "direct_max_bytes", About: "Largest file accepted by direct upload.",
-		Unit: "bytes", Default: 512 << 20, Min: 1, Max: 512 << 20, Unavailable: codexVideoDirectUnavailable,
+		Unit: "bytes", Default: 100 << 20, Min: 1, Max: CodexVideoDirectHardMaxBytes,
 		Int: func(s *CodexVideoViewSettings) *int64 { return &s.DirectMaxBytes }},
+	{Name: "direct_max_concurrent_per_instance", About: "Direct uploads at the same time on each instance.",
+		Unit: "uploads", Default: 4, Min: 1, Max: 64,
+		Int: func(s *CodexVideoViewSettings) *int64 { return &s.DirectMaxConcurrentPerInstance }},
+	{Name: "direct_max_concurrent_per_user", About: "The same limit per user on each instance.",
+		Unit: "uploads", Default: 2, Min: 1, Max: 64,
+		Int: func(s *CodexVideoViewSettings) *int64 { return &s.DirectMaxConcurrentPerUser }},
+	{Name: "direct_max_bytes_per_second", About: "Bandwidth shared by all direct uploads on each instance, in each direction.",
+		Unit: "bytes per second", Default: 50 << 20, Min: 1 << 20, Max: 10 << 30,
+		Int: func(s *CodexVideoViewSettings) *int64 { return &s.DirectMaxBytesPerSecond }},
+	{Name: "direct_upload_timeout_seconds", About: "Time allowed for one direct upload. A slow client can hold an upload slot this long.",
+		Unit: "seconds", Default: 1800, Min: 60, Max: 7200,
+		Int: func(s *CodexVideoViewSettings) *int64 { return &s.DirectUploadTimeoutSeconds }},
+	{Name: "direct_stall_timeout_seconds", About: "A direct upload is aborted when waiting for less than 64 KiB from the client takes this long. Time spent waiting for the backend does not count.",
+		Unit: "seconds", Default: 30, Min: 5, Max: 300,
+		Int: func(s *CodexVideoViewSettings) *int64 { return &s.DirectStallTimeoutSeconds }},
 	{Name: "max_concurrent_per_instance", About: "Requests exchanging videos with the backend at the same time on each instance.",
 		Unit: "steps", Default: 4, Min: 1, Max: 64,
 		Int: func(s *CodexVideoViewSettings) *int64 { return &s.MaxConcurrentPerInstance }},
@@ -78,8 +101,8 @@ var CodexVideoViewFields = []CodexVideoViewField{
 	{Name: "file_mapping_ttl_seconds", About: "How long an uploaded file is reused before it is uploaded again.",
 		Unit: "seconds", Default: 86400, Min: 60, Max: 30 * 86400,
 		Int: func(s *CodexVideoViewSettings) *int64 { return &s.FileMappingTTLSeconds }},
-	{Name: "upload_url_ttl_seconds", About: "Lifetime of a direct upload URL.",
-		Unit: "seconds", Default: 600, Min: 30, Max: 3600, Unavailable: codexVideoDirectUnavailable,
+	{Name: "upload_url_ttl_seconds", About: "Time in which a one-time direct upload has to start; the user's approval counts towards it.",
+		Unit: "seconds", Default: 600, Min: 30, Max: 3600,
 		Int: func(s *CodexVideoViewSettings) *int64 { return &s.UploadURLTTLSeconds }},
 	{Name: "max_frames_per_view", About: "Frames per call. The sampling rate is lowered to fit and the model is told.",
 		Unit: "frames", Default: 32, Min: 1, Max: 256,

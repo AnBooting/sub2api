@@ -32,3 +32,28 @@ func TestCodexVideoFileCacheIsScopedToUserAndAccount(t *testing.T) {
 	require.NoError(t, cache.DeleteCodexVideoFile(ctx, 1, 2, "abc"))
 	require.Empty(t, server.Keys())
 }
+
+func TestCodexVideoUploadPermitIsTakenOnce(t *testing.T) {
+	server := miniredis.RunT(t)
+	client := redis.NewClient(&redis.Options{Addr: server.Addr()})
+	t.Cleanup(func() { _ = client.Close() })
+	cache, ok := NewGatewayCache(client).(service.CodexVideoUploadPermits)
+	require.True(t, ok, "生产缓存必须实现该能力")
+	ctx := context.Background()
+
+	require.NoError(t, cache.SetCodexVideoUpload(ctx, "abc", "permit", time.Minute))
+	require.Equal(t, time.Minute, server.TTL("codex_video_upload:abc"))
+	for _, tc := range []struct {
+		take bool
+		want string
+	}{{false, "permit"}, {true, "permit"}, {true, ""}, {false, ""}} {
+		got, err := cache.GetCodexVideoUpload(ctx, "abc", tc.take)
+		require.NoError(t, err)
+		require.Equal(t, tc.want, got)
+	}
+	require.NoError(t, cache.SetCodexVideoUpload(ctx, "abc", "permit", time.Minute))
+	server.FastForward(61 * time.Second)
+	got, err := cache.GetCodexVideoUpload(ctx, "abc", true)
+	require.NoError(t, err)
+	require.Empty(t, got, "过期")
+}

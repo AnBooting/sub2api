@@ -53,24 +53,30 @@ func TestCodexVideoViewSettingsRoutes(t *testing.T) {
 	require.Equal(t, 200, code)
 	require.False(t, got.Get(`data.settings.enabled.value`).Bool())
 	require.JSONEq(t, `{"unit":"frames per second","value":30,"default":30,"min":1,"max":60,"overridden":false,"available":true,"description":"Highest sampling rate per call."}`, got.Get(`data.settings.max_fps`).Raw)
-	direct := got.Get(`data.settings.direct_max_bytes`)
-	require.False(t, direct.Get("available").Bool())
-	require.NotEmpty(t, direct.Get("unavailable_reason").String())
+	require.False(t, got.Get(`data.settings.direct_upload_enabled.value`).Bool())
+	require.JSONEq(t, `{"active":false,"reason":"enabled is false"}`, got.Get(`data.direct_upload`).Raw)
 
 	code, got = call(admin, "PUT", "", `{"enabled":true,"max_fps":10}`)
 	require.Equal(t, 200, code, got.Raw)
 	require.Equal(t, int64(10), got.Get(`data.settings.max_fps.value`).Int())
 	require.True(t, got.Get(`data.settings.max_fps.overridden`).Bool())
-	for body, want := range map[string]string{`{"max_fps":100}`: "between 1 and 60", `{"direct_upload_enabled":true}`: "not implemented", `[1]`: "Invalid request"} {
+	for body, want := range map[string]string{`{"max_fps":100}`: "between 1 and 60", `{"direct_max_bytes":0}`: "between 1 and 536870912", `[1]`: "Invalid request"} {
 		code, got = call(admin, "PUT", "", body)
 		require.Equal(t, 400, code)
 		require.Contains(t, got.Get("message").String(), want)
 	}
 	require.Equal(t, 5, audited, "修改经过审计中间件")
 
+	// 打开直传但没有设置 API 端点地址：保存成功，同时说明为什么没有生效。
+	code, got = call(admin, "PUT", "", `{"direct_upload_enabled":true}`)
+	require.Equal(t, 200, code, got.Raw)
+	require.False(t, got.Get(`data.direct_upload.active`).Bool())
+	require.Contains(t, got.Get(`data.direct_upload.reason`).String(), "API base URL")
+
 	code, got = call(admin, "GET", "", "")
 	require.Equal(t, 200, code)
-	for _, name := range []string{"instance", "in_progress", "waiting", "cache_bytes", "cache_entries", "bytes_restored", "bytes_uploaded", "uploads", "view_calls", "cache_hits", "failures", "rejections"} {
+	for _, name := range []string{"instance", "in_progress", "waiting", "cache_bytes", "cache_entries", "bytes_restored", "bytes_uploaded", "uploads", "view_calls", "cache_hits", "failures", "rejections",
+		"direct_in_progress", "direct_waiting", "direct_uploads", "direct_bytes", "direct_failures"} {
 		require.True(t, got.Get("data.load."+name).Exists(), name)
 	}
 }

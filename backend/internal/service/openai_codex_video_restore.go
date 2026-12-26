@@ -46,6 +46,8 @@ type codexVideoMapping struct {
 	FileID   string  `json:"id"`
 	Size     int64   `json:"size"`
 	Duration float64 `json:"duration"`
+	// Unread 表示文件由直传得到，还没有成功读取过。旧记录与内联上传没有这一项。
+	Unread bool `json:"unread,omitempty"`
 }
 
 // codexVideoSource 是一个视频文件。file 为空表示内容不在本次请求中，只能依靠映射。
@@ -83,8 +85,8 @@ func newCodexVideoRestorer(s *OpenAIGatewayService, c *gin.Context, account *Acc
 	r.state.applyLimits(settings)
 	if r.history != nil && !r.history.counted {
 		r.history.counted = true
-		for range r.history.oversize {
-			r.state.reject("inline_max_bytes")
+		for _, limit := range r.history.rejected {
+			r.state.reject(limit)
 		}
 	}
 	return r
@@ -121,16 +123,18 @@ func (r *codexVideoRestorer) store(key string, output json.RawMessage, ttlSecond
 
 // ---- 文件映射 ----
 
-func (r *codexVideoRestorer) redis(ctx context.Context, op func(context.Context, CodexVideoFileCache) error) {
+func (r *codexVideoRestorer) redis(ctx context.Context, op func(context.Context, CodexVideoFileCache) error) error {
 	files, ok := r.service.cache.(CodexVideoFileCache)
 	if !ok {
-		return
+		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, codexVideoRedisCallTimeout)
 	defer cancel()
-	if err := op(ctx, files); err != nil {
+	err := op(ctx, files)
+	if err != nil {
 		logger.FromContext(ctx).Warn("openai.codex_video_file_cache_failed", zap.Error(err))
 	}
+	return err
 }
 
 func (r *codexVideoRestorer) mapping(ctx context.Context, digest string) *codexVideoMapping {
@@ -145,7 +149,7 @@ func (r *codexVideoRestorer) mapping(ctx context.Context, digest string) *codexV
 func (r *codexVideoRestorer) readMapping(ctx context.Context, digest string) *codexVideoMapping {
 	raw, ok := r.load("file:" + r.owner(digest))
 	if !ok {
-		r.redis(ctx, func(ctx context.Context, files CodexVideoFileCache) error {
+		_ = r.redis(ctx, func(ctx context.Context, files CodexVideoFileCache) error {
 			value, err := files.GetCodexVideoFile(ctx, r.userID, r.account.ID, digest)
 			raw = json.RawMessage(value)
 			return err
@@ -158,18 +162,19 @@ func (r *codexVideoRestorer) readMapping(ctx context.Context, digest string) *co
 	return mapping
 }
 
-func (r *codexVideoRestorer) saveMapping(ctx context.Context, digest string, mapping *codexVideoMapping) {
+// saveMapping 在本实例记录映射并写入 Redis，返回写入 Redis 的错误。
+func (r *codexVideoRestorer) saveMapping(ctx context.Context, digest string, mapping *codexVideoMapping) error {
 	raw, _ := json.Marshal(mapping)
 	ttl := r.settings.FileMappingTTLSeconds
 	r.store("file:"+r.owner(digest), raw, ttl)
-	r.redis(ctx, func(ctx context.Context, files CodexVideoFileCache) error {
+	return r.redis(ctx, func(ctx context.Context, files CodexVideoFileCache) error {
 		return files.SetCodexVideoFile(ctx, r.userID, r.account.ID, digest, string(raw), time.Duration(ttl)*time.Second)
 	})
 }
 
 func (r *codexVideoRestorer) dropMapping(ctx context.Context, digest string) {
 	r.state.results.Delete("file:" + r.owner(digest))
-	r.redis(ctx, func(ctx context.Context, files CodexVideoFileCache) error {
+	_ = r.redis(ctx, func(ctx context.Context, files CodexVideoFileCache) error {
 		return files.DeleteCodexVideoFile(ctx, r.userID, r.account.ID, digest)
 	})
 }
@@ -380,6 +385,10 @@ func (r *codexVideoRestorer) lookup(ctx context.Context, call *codexVideoCall) (
 	if source.file == nil {
 		mapping := r.mapping(ctx, source.digest)
 		if mapping == nil {
+			// 应当上传文件的那个调用失败了（例如用户拒绝）：沿用它的原因，不能请模型再试一次。
+			if call.first != nil && call.first.failure != "" {
+				return codexVideoFailure(call.first.failure), nil
+			}
 			return codexVideoFailure(codexVideoResendMessage), nil
 		}
 		source.size, source.duration = mapping.Size, mapping.Duration
@@ -561,9 +570,23 @@ func (r *codexVideoRestorer) view(ctx context.Context, job codexVideoJob, step *
 	digest, gone := job.source.digest, ""
 	if mapping := r.mapping(ctx, digest); mapping != nil {
 		err := call(mapping.FileID)
+		if err == nil && mapping.Unread {
+			read := *mapping
+			read.Unread = false
+			r.mappings[digest] = &read
+			_ = r.saveMapping(ctx, digest, &read) // 写入失败只会使文件过期后不能自动重传，直到映射到期
+		}
 		var stageErr *codexVideoError
 		if err == nil || !errors.As(err, &stageErr) || !stageErr.fileGone {
 			return err
+		}
+		// 刚直传的文件从未读取成功，再传一次也不会有用：保留映射，使脚本不再重传。本实例的记录可能已经
+		// 过时（其他实例读取成功过），以 Redis 为准。
+		if mapping.Unread && job.source.file == nil {
+			r.state.results.Delete("file:" + r.owner(digest))
+			if current := r.readMapping(ctx, digest); current != nil && current.Unread {
+				return errCodexVideoUnreadable()
+			}
 		}
 		gone = mapping.FileID
 	}
@@ -576,9 +599,13 @@ func (r *codexVideoRestorer) view(ctx context.Context, job codexVideoJob, step *
 	var stageErr *codexVideoError
 	if errors.As(err, &stageErr) && stageErr.fileGone {
 		// 后端的原文提到模型没有的参数，换成模型能理解的说明。
-		return &codexVideoError{message: "the video tool does not recognize the uploaded file" + codexVideoOptions}
+		return errCodexVideoUnreadable()
 	}
 	return err
+}
+
+func errCodexVideoUnreadable() error {
+	return &codexVideoError{message: "the video tool does not recognize the uploaded file" + codexVideoOptions}
 }
 
 // upload 取得可用的文件标识：其他请求刚上传过就直接使用，否则上传。上传后的文件无法删除，因此同一用户、
@@ -606,7 +633,7 @@ func (r *codexVideoRestorer) upload(ctx context.Context, source *codexVideoSourc
 		r.state.uploaded.Add(1)
 		r.state.bytesUploaded.Add(source.size)
 		mapping := &codexVideoMapping{FileID: fileID, Size: source.size, Duration: source.duration}
-		r.saveMapping(flightCtx, source.digest, mapping)
+		_ = r.saveMapping(flightCtx, source.digest, mapping) // 文件内容仍在会话历史中，映射丢失时会重新上传
 		return mapping, nil
 	})
 	select {

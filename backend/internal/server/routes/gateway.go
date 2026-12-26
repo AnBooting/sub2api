@@ -465,6 +465,10 @@ func registerGatewayRoutes(
 	rootRoute(http.MethodGet, "/videos/:request_id", bodyLimit, videoStatusHandler)
 	rootRoute(http.MethodGet, "/videos/:request_id/content", bodyLimit, videoContentHandler)
 
+	// video_view 的大文件直传：凭一次性令牌鉴权，流式转发，因此不挂 API Key 鉴权与会读取请求体的中间件。
+	r.GET(service.CodexVideoUploadPath, clientRequestID, h.OpenAIGateway.CodexVideoUpload)
+	r.PUT(service.CodexVideoUploadPath, clientRequestID, h.OpenAIGateway.CodexVideoUpload)
+
 	rootVoiceHandler := func(endpoint string) gin.HandlerFunc {
 		return func(c *gin.Context) {
 			if getGroupPlatform(c) != service.PlatformGrok {
