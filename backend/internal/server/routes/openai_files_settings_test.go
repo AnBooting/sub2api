@@ -131,7 +131,8 @@ func TestOpenAIFilesRuntimeSwitch(t *testing.T) {
 	status, _, _ = f.do("alice", http.MethodGet, "/v1/files/"+id, "", nil)
 	require.Equal(t, http.StatusNotFound, status)
 	status, payload := f.respond("bob", fileInput(id))
-	require.Equal(t, http.StatusOK, status, payload)
+	require.Equal(t, http.StatusNotFound, status, payload)
+	require.Contains(t, payload, "No such File object: "+id)
 }
 
 func TestOpenAIFilesLimitsStateCurrentValue(t *testing.T) {

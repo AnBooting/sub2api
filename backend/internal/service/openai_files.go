@@ -517,9 +517,13 @@ func collectOpenAIFileFormIDs(contentType string, body []byte) ([]string, error)
 	}
 }
 
-// openAIFileReferenceIDs 返回请求引用的全部文件 id。即使功能关闭也解析引用，以便检查
-// 已登记文件的归属；设置读不出来时，带 file_id 的请求一律 503。
+// openAIFileReferenceIDs 返回请求引用的全部文件 id。有归属表时即使功能关闭也解析引用，
+// 以便检查已登记文件的归属；设置读不出来时，带 file_id 的请求一律 503。没有归属表且
+// 功能关闭时没有可检查的记录，跳过扫描。
 func (s *OpenAIGatewayService) openAIFileReferenceIDs(ctx context.Context, contentType string, body []byte) ([]string, error) {
+	if !s.OpenAIFileChecksActive(ctx) {
+		return nil, nil
+	}
 	ids, err := collectOpenAIFileIDs(body)
 	if err != nil {
 		return nil, err

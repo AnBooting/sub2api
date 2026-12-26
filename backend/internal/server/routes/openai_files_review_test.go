@@ -116,12 +116,18 @@ func TestOpenAIFilesUpstreamGuard(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, f.fake.responseCalls(), 1)
 
-	// 第三方账号没有这些文件，不受影响；关闭功能时不检查。
+	// 关闭功能后仍检查已登记文件的归属：未固定账号时按他人文件拒绝，固定到自有账号时明确拒绝转发。
 	f.repo.lookups = 0
 	f.set(`{"enabled":false}`)
 	_, err = forward(ctx)
-	require.NoError(t, err)
-	require.Zero(t, f.repo.lookups)
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "No such File object: "+id)
+	require.Len(t, f.fake.responseCalls(), 1, "关闭后不得再把已登记文件转发给上游")
+	require.Greater(t, f.repo.lookups, 0)
+	_, err = forward(service.WithOpenAIFilePin(ctx, 1, 1))
+	require.Error(t, err)
+	require.Contains(t, err.Error(), "OpenAI Files is disabled")
+	require.Len(t, f.fake.responseCalls(), 1)
 }
 
 func TestOpenAIFilesUploadThroughRealServer(t *testing.T) {

@@ -708,18 +708,26 @@ func TestOpenAIFilesGateOffRegistersNothing(t *testing.T) {
 	}
 	require.Zero(t, f.fake.uploads)
 
-	// 表里即便有别人的记录，关闭时 /responses 也不查表、不固定、照常换号。
+	// 关闭时仍检查已登记文件的归属：他人的记录返回 404，不转发、不查上游。
 	f.repo.rows = []service.OpenAIFile{{ID: 1, UserID: 2, AccountID: 2, UpstreamFileID: "file-x"}}
-	f.repo.getErr = errors.New("must not be queried")
-	f.fake.responseStatus["k1"] = 500
 	status, payload := f.respond("alice", fileInput("file-x"))
-	require.Equal(t, http.StatusOK, status, payload)
-	require.Len(t, f.fake.responseCalls(), 2)
-	_, _, _ = f.do("alice", http.MethodPost, "/v1/chat/completions", "application/json", strings.NewReader(chatFileBody("file-x")))
-	require.Greater(t, len(f.fake.responseCalls()), 2, "关闭时其他入口照常转发")
+	require.Equal(t, http.StatusNotFound, status, payload)
+	require.Equal(t, "No such File object: file-x", gjson.Get(payload, "error.message").String())
+	require.Empty(t, f.fake.responseCalls())
+	require.Greater(t, f.repo.lookups, 0)
+	// 其他入口同样拒绝已登记的外人文件。
+	status, _, payload = f.do("alice", http.MethodPost, "/v1/chat/completions", "application/json", strings.NewReader(chatFileBody("file-x")))
+	require.Equal(t, http.StatusNotFound, status, payload)
+	require.Empty(t, f.fake.responseCalls())
 	// WebSocket 与非 OpenAI 平台的 /responses 直接调用这项检查，不经过按开关挂载的中间件。
-	require.NoError(t, f.gateway.RejectOpenAIFileReferences(context.Background(), 1, "", []byte(chatFileBody("file-x")), "unsupported"))
-	require.Zero(t, f.repo.lookups)
+	var fileErr *service.OpenAIFileError
+	err := f.gateway.RejectOpenAIFileReferences(context.Background(), 1, "", []byte(chatFileBody("file-x")), "unsupported")
+	require.ErrorAs(t, err, &fileErr)
+	require.Equal(t, http.StatusNotFound, fileErr.Status)
+	// 未登记的 id 在开关关闭但可读时仍按旧行为转发。
+	status, payload = f.respond("alice", fileInput("file-unknown"))
+	require.Equal(t, http.StatusOK, status, payload)
+	require.Len(t, f.fake.responseCalls(), 1)
 }
 
 func chatFileBody(id string) string {
