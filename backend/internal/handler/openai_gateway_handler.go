@@ -1421,7 +1421,13 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			}
 			if result != nil {
 				submitResponsesUsage(result)
-				h.ensureOpenAIStreamReadErrorResponse(c, err, streamStarted)
+				h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, forwardModel, requireCompact, result), false, nil, err)
+				// 部分 result 只代表 usage 已计量，不代表客户端收到了终止事件：
+				// 上游截断/读错误时仍须补写，已转发的上游失败则不得重复。
+				if !h.ensureOpenAIStreamReadErrorResponse(c, err, streamStarted) &&
+					!openAIForwardErrorAlreadyCommunicated(c, writerSizeBeforeForward, err) {
+					h.ensureForwardErrorResponse(c, streamStarted)
+				}
 				return
 			} else {
 				var failoverErr *service.UpstreamFailoverError
