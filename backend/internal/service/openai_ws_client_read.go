@@ -97,7 +97,9 @@ func readOpenAIWSClientMessageWithTimeoutStart(
 	for {
 		select {
 		case result := <-readDone:
-			return result.messageType, result.payload, result.err
+			// WebSocket 不提供 video_view，但历史可能来自 HTTP：不得把脚本或视频发往上游。
+			payload, _ := restoreCodexVideoHistory(result.payload)
+			return result.messageType, payload, result.err
 		case <-timeoutStart:
 			startTimeout()
 		case <-timeoutCh:

@@ -150,6 +150,14 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			body = liteBody
 		}
 	}
+	// 须在 Lite 归一化之后（exec 声明的位置已确定）、任何协议分流之前。
+	videoTurn, videoErr := s.prepareCodexVideoView(ctx, c, account, body)
+	defer videoTurn.finish()
+	if videoErr != nil {
+		return nil, videoErr
+	}
+	body = videoTurn.body
+	startTime = startTime.Add(videoTurn.elapsed) // 首包超时只衡量上游响应
 	passthroughEnabled := account.IsOpenAIPassthroughEnabled()
 	compactPath := isOpenAIResponsesCompactPath(c)
 	if shouldFlattenOpenAIResponsesNamespaces(account, wsDecision.Transport, passthroughEnabled, compactPath) {
@@ -476,7 +484,13 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 	}
 	instructionsEmpty := requestView.InstructionsEmpty
 	if instructionsEmpty && account.UsesOpenAICodexProtocol() && !compatMessagesBridge && !nativeCNResponses {
-		markPatchSet("instructions", defaultCodexSynthInstructions(upstreamModel))
+		instructions := resolveDefaultCodexInstructions(upstreamModel, func(prompt string) bool {
+			return codexRawInputCarriesPrompt(requestView.Input, prompt)
+		})
+		// nil 表示不发该字段；客户端自带的空值由后面的 applyInstructions 删除。
+		if instructions != nil {
+			markPatchSet("instructions", instructions)
+		}
 	}
 	if billingModel != requestedModel {
 		logger.LegacyPrintf("service.openai_gateway", "[OpenAI] Model mapping applied: %s -> %s (account: %s, isCodexCLI: %v)", requestedModel, billingModel, account.Name, isCodexCLI)
@@ -1339,6 +1353,7 @@ func (s *OpenAIGatewayService) Forward(ctx context.Context, c *gin.Context, acco
 			}
 			resp.Body = newResponsesClientToolStreamBody(resp.Body, mapping, maxLineSize, s.cfg)
 		}
+		s.wrapCodexVideoResponse(c, resp)
 
 		serviceTier := normalizeOpenAIServiceTier(requestView.ServiceTier)
 		// 上游接受后只保留计费需要的标量，避免响应处理期间继续保活完整 input/tools map。

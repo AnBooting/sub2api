@@ -60,6 +60,9 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 		return
 	}
 
+	// 先还原 video_view 历史：之后的审核、计费预估、日志与转发都不会接触脚本或视频内容。
+	body = service.RestoreCodexVideoHistory(c, body)
+
 	setOpsRequestContext(c, "", false)
 
 	// Validate JSON
@@ -171,7 +174,7 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 
 	lockedResponsesEligible := apiKey.Group == nil || apiKey.Group.Platform != service.PlatformComposite
 	lockedResponses, lockedResponsesOK := prepareSharedGatewayLockedBillingWithErrorWriter(
-		c, h.gatewayService, apiKey, reqModel, body, reqLog, lockedResponsesEligible, false, writeResponsesGatewayLockedBillingError,
+		c, h.gatewayService, apiKey, reqModel, body, service.APIProtocolResponses, reqLog, lockedResponsesEligible, false, writeResponsesGatewayLockedBillingError,
 	)
 	if !lockedResponsesOK {
 		return
@@ -181,6 +184,9 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 	// 传递上下文，必须同步，否则冻结 bundle 不会进入选号/Forward/worker。
 	requestCtx = c.Request.Context()
 
+	service.SetCodexVideoModeration(c, h.contentModerationService, func() service.ContentModerationCheckInput {
+		return buildContentModerationInput(c, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, reqModel, nil)
+	})
 	if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, reqModel, body); decision != nil && !decision.AllowNextStage {
 		h.responsesSecurityAuditError(c, decision)
 		return
@@ -922,7 +928,13 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 }
 
 // responsesErrorResponse writes an error in OpenAI Responses API format.
+// 等待期间的心跳可能已把响应提交为 200 事件流，此时改用流内终止事件。
 func (h *GatewayHandler) responsesErrorResponse(c *gin.Context, status int, code, message string) {
+	if service.StopOpenAICompactSSEKeepaliveCommitted(c) {
+		service.MarkOpsStreamError(c, code, message, status)
+		writeResponsesFailedSSE(c, code, "", message)
+		return
+	}
 	c.JSON(status, gin.H{
 		"error": gin.H{
 			"code":    code,
@@ -939,7 +951,7 @@ func (h *GatewayHandler) handleResponsesFailoverExhausted(c *gin.Context, lastEr
 	if lastErr != nil && lastErr.Reason == service.RequestAttemptBudgetReason {
 		if streamStarted {
 			service.MarkOpsStreamError(c, requestAttemptBudgetExhaustedCode, strings.TrimSpace(lastErr.ClientMessage), http.StatusServiceUnavailable)
-			if c != nil && c.Writer != nil && (c.Writer.Size() <= 0 || gatewayStreamHasOnlyHeartbeats(c)) {
+			if c != nil && c.Writer != nil && (service.OpenAICompactKeepaliveAdjustedWrittenSize(c) <= 0 || gatewayStreamHasOnlyHeartbeats(c)) {
 				writeResponsesFailedSSE(c, requestAttemptBudgetExhaustedCode, "", strings.TrimSpace(lastErr.ClientMessage))
 			}
 		} else {
@@ -972,7 +984,7 @@ func (h *GatewayHandler) handleResponsesFailoverExhausted(c *gin.Context, lastEr
 		// official terminal bytes exist, preserve them without appending a second
 		// generic response.failed.
 		service.MarkOpsStreamError(c, code, message, status)
-		if c != nil && c.Writer != nil && (c.Writer.Size() <= 0 || gatewayStreamHasOnlyHeartbeats(c)) {
+		if c != nil && c.Writer != nil && (service.OpenAICompactKeepaliveAdjustedWrittenSize(c) <= 0 || gatewayStreamHasOnlyHeartbeats(c)) {
 			writeResponsesFailedSSE(c, code, "", message)
 		}
 		return

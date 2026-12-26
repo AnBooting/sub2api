@@ -261,9 +261,17 @@ type openAIWSToolCallReplayCollector struct {
 	reserve  func(int) bool
 	disabled bool
 	overflow bool
+	// issued, when set, records tool call IDs even if the items are not kept.
+	issued *openAIWSToolCallChain
 }
 
 func (c *openAIWSToolCallReplayCollector) AddEvent(eventType string, message []byte) {
+	if c.issued != nil {
+		forEachOpenAIWSReplayOutputItem(eventType, message, func(item gjson.Result) bool {
+			c.issued.observe(item)
+			return true
+		})
+	}
 	if c.disabled || c.overflow {
 		return
 	}
@@ -415,6 +423,9 @@ func buildOpenAIWSHTTPBridgeFailedEvent(responseID, model string, createdAt int6
 		code = strings.TrimSpace(gjson.GetBytes(source, "response.error.code").String())
 	}
 	if code == "" {
+		code = openAIDeterministicInputErrorCode(source)
+	}
+	if code == "" {
 		code = "upstream_error"
 	}
 	message := extractOpenAISSEErrorMessage(source)
@@ -521,6 +532,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 			body,
 			openAIWSHTTPBridgeToolUpstreamName(account),
 			inheritedState.ClientMapping,
+			apicompat.ResponsesClientToolOptions{PreserveAudioOutput: account.Platform == PlatformOpenAI},
 			inheritedLoweredTools,
 		)
 		if err != nil {
@@ -710,6 +722,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 	var createdAtStamper responsesCreatedAtStamper
 	bareErrorMessage := ""
 	failureAccountSideEffectsApplied := false
+	inputRejected := false
 	mappedModel := actualModel
 	needModelReplace := false
 	var mappedModelBytes []byte
@@ -735,6 +748,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 			Stream:                        reqStream,
 			OpenAIWSMode:                  true,
 			UpstreamTerminalEvent:         upstreamTerminalEvent,
+			InputRejected:                 inputRejected,
 			ResponseHeaders:               cloneHeader(resp.Header),
 			Duration:                      time.Since(turnStart),
 			FirstTokenMs:                  firstTokenMs,
@@ -875,6 +889,7 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 			bareErrorPending = false
 			bareErrorPayload = nil
 			bareErrorMessage = ""
+			inputRejected = false
 		}
 		suppressClientMessage := officialOpenAIResponses && bareErrorPending && eventType != "response.failed"
 		if eventType == "error" || eventType == "response.failed" {
@@ -917,6 +932,9 @@ func (s *OpenAIGatewayService) proxyOpenAIWSHTTPBridgeTurn(
 				}
 				return nil, s.newOpenAIStreamFailoverErrorWithModel(c, account, true, resp.Header.Get("x-request-id"), upstreamMessage, errMessage, mappedModel, resp.Header)
 			}
+			// 只覆盖原本会换号的首轮；后续轮次的计费口径不变。
+			inputRejected = inputRejected || (turn == 1 && !clientDisconnected && !wroteDownstream &&
+				openAIInputErrorSuppressedFailover(eventType, upstreamMessage, errMessage))
 			if account.Platform != PlatformGrok && !failureAccountSideEffectsApplied {
 				if eventType == "response.failed" || (!officialOpenAIResponses && shouldFailover && !requestScopedCapacity) {
 					failureAccountSideEffectsApplied = s.handleOpenAIWSFailureAccountSideEffects(ctx, account, mappedModel, resp.Header, upstreamMessage)

@@ -53,7 +53,14 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 		if err != nil {
 			return nil, err
 		}
-		return &OpenAIForwardResult{Model: res.Model, Stream: stream, Duration: res.Duration}, nil
+		// 本机合成响应没有实际出站模型，锁价核对必然失败；与 GatewayService.Forward 一样剥离
+		// 冻结 bundle，按 legacy 口径入账。OpenAI 网关自己的入口没有 bundle，不受影响。
+		billingModel := ""
+		if c != nil && c.Request != nil {
+			billingModel = frozenChannelMappedModel(c.Request.Context())
+			c.Request = c.Request.WithContext(WithoutGatewayRequestBilling(c.Request.Context()))
+		}
+		return &OpenAIForwardResult{Model: res.Model, BillingModel: billingModel, Stream: stream, Duration: res.Duration}, nil
 	}
 	if shouldForwardOpenAIResponsesViaRawChatCompletions(account) {
 		SetActualOpenAIUpstreamEndpoint(c, "/v1/chat/completions")
@@ -96,8 +103,7 @@ func (s *OpenAIGatewayService) ForwardAsAnthropic(
 	clientStream := anthropicReq.Stream // client's original stream preference
 
 	// 2. Model mapping
-	billingModel := resolveOpenAIForwardModel(account, normalizedModel, defaultMappedModel)
-	upstreamModel := normalizeOpenAIModelForUpstream(account, billingModel)
+	billingModel, upstreamModel := resolveOpenAIConvertedModels(account, normalizedModel, defaultMappedModel)
 	if err := validateGPT61RawEffort(body, upstreamModel); err != nil {
 		writeAnthropicError(c, http.StatusBadRequest, "invalid_request_error", err.Error())
 		return nil, err
@@ -796,9 +802,13 @@ func openAICompatTerminalResponse(event *apicompat.ResponsesStreamEvent, payload
 		if message == "" {
 			message = "Upstream response failed"
 		}
+		code := event.Code
+		if code == "" {
+			code = openAIStreamFailedEventErrorCode(payload)
+		}
 		return &apicompat.ResponsesResponse{
 			Status: "failed",
-			Error:  &apicompat.ResponsesError{Code: event.Code, Message: message},
+			Error:  &apicompat.ResponsesError{Code: code, Message: message},
 		}
 	default:
 		return nil
@@ -1060,6 +1070,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 	clientOutputStarted := false
 	var streamFailoverErr error
 	var streamNonFailoverErr error
+	inputRejected := false
 	terminalEventType := ""
 	searchCount := 0
 	streamSearchSeen := make(map[string]struct{})
@@ -1102,6 +1113,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 			Duration:                      time.Since(startTime),
 			FirstTokenMs:                  firstTokenMs,
 			ClientDisconnect:              clientDisconnected,
+			InputRejected:                 inputRejected,
 		}
 		if searchCount > 0 {
 			out.SearchCount = searchCount
@@ -1214,6 +1226,7 @@ func (s *OpenAIGatewayService) handleAnthropicStreamingResponse(
 					streamFailoverErr = s.newOpenAIStreamFailoverErrorWithModel(c, account, false, requestID, payloadBytes, message, upstreamModel, resp.Header)
 					return true
 				}
+				inputRejected = !clientOutputStarted && openAIInputErrorSuppressedFailover(eventType, payloadBytes, message)
 				s.handleOpenAIStreamTerminalAccountSideEffects(c, account, payloadBytes, message, resp.Header, upstreamModel)
 				message = s.recordOpenAIStreamUpstreamError(c, account, false, requestID, "http_error", payloadBytes, message)
 				errStatus, errType, errMsg := http.StatusBadGateway, "api_error", message

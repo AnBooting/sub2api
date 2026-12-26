@@ -227,28 +227,14 @@ func openAIAccountScheduleModel(c *gin.Context, account *service.Account, forwar
 }
 
 func resolveOpenAIMessagesDispatchMappedModel(c *gin.Context, apiKey *service.APIKey, requestedModel string) string {
-	if apiKey == nil || apiKey.Group == nil {
+	if apiKey == nil {
 		return ""
 	}
-	// composite 解析到 grok/CN/OpenCode 目标时调度级映射不适用（Group 级映射的
-	// gpt-5.x 默认值是 openai 专属,发给这些上游必错）,模型改写交给账号级 model_mapping。
-	if apiKey.Group.Platform == service.PlatformComposite && c != nil && c.Request != nil {
-		if platform, ok := service.ResolvedTargetPlatformFromContext(c.Request.Context()); ok &&
-			(platform == service.PlatformGrok || service.IsMultiProtocolAPIKeyProvider(platform)) {
-			return ""
-		}
-		// 账号池候选含任一 grok/CN/OpenCode Go 时同样不套 gpt-5.x 默认映射
-		// （与对应单平台语义一致，否则 claude-* 别名被改写成 gpt 默认后账号
-		// 声明失配）；候选全为 openai 时保留既有分组默认。
-		if candidates := service.CompositeCandidatePlatformsFromContext(c.Request.Context()); len(candidates) > 0 {
-			for _, platform := range candidates {
-				if platform == service.PlatformGrok || service.IsMultiProtocolAPIKeyProvider(platform) {
-					return ""
-				}
-			}
-		}
+	var ctx context.Context
+	if c != nil && c.Request != nil {
+		ctx = c.Request.Context()
 	}
-	return strings.TrimSpace(apiKey.Group.ResolveMessagesDispatchModel(requestedModel))
+	return service.ResolveMessagesDispatchMappedModel(ctx, apiKey.Group, requestedModel)
 }
 
 type openAIModelBodyReplaceFunc func([]byte, string) []byte
@@ -498,6 +484,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		return
 	}
 
+	// 先还原 video_view 历史：之后的审核、计费预估、日志与转发都不会接触脚本或视频内容。
+	body = service.RestoreCodexVideoHistory(c, body)
+
 	setOpsRequestContext(c, "", false)
 	sessionHashBody := body
 	body, ok = h.normalizeOpenAIResponsesCompactRequest(c, reqLog, body)
@@ -642,6 +631,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	}
 	service.SetOpenAIHTTPResponseOwner(c, subject.UserID, apiKey.ID)
 
+	service.SetCodexVideoModeration(c, h.contentModerationService, func() service.ContentModerationCheckInput {
+		return buildContentModerationInput(c, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, reqModel, nil)
+	})
 	if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, reqModel, body); decision != nil && !decision.AllowNextStage {
 		h.openAISecurityAuditError(c, decision)
 		return
@@ -1431,7 +1423,13 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			}
 			if result != nil {
 				submitResponsesUsage(result)
-				h.ensureOpenAIStreamReadErrorResponse(c, err, streamStarted)
+				h.gatewayService.ReportOpenAIAccountScheduleResult(account, openAIAccountScheduleModel(c, account, forwardModel, requireCompact, result), false, nil, err)
+				// 部分 result 只代表 usage 已计量，不代表客户端收到了终止事件：
+				// 上游截断/读错误时仍须补写，已转发的上游失败则不得重复。
+				if !h.ensureOpenAIStreamReadErrorResponse(c, err, streamStarted) &&
+					!openAIForwardErrorAlreadyCommunicated(c, writerSizeBeforeForward, err) {
+					h.ensureForwardErrorResponse(c, streamStarted)
+				}
 				return
 			} else {
 				var failoverErr *service.UpstreamFailoverError
