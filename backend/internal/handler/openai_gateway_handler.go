@@ -484,6 +484,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		return
 	}
 
+	// 先还原 video_view 历史：之后的审核、计费预估、日志与转发都不会接触脚本或视频内容。
+	body = service.RestoreCodexVideoHistory(c, body)
+
 	setOpsRequestContext(c, "", false)
 	sessionHashBody := body
 	body, ok = h.normalizeOpenAIResponsesCompactRequest(c, reqLog, body)
@@ -624,6 +627,9 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	}
 	service.SetOpenAIHTTPResponseOwner(c, subject.UserID, apiKey.ID)
 
+	service.SetCodexVideoModeration(c, h.contentModerationService, func() service.ContentModerationCheckInput {
+		return buildContentModerationInput(c, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, reqModel, nil)
+	})
 	if decision := h.checkSecurityAudit(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, reqModel, body); decision != nil && !decision.AllowNextStage {
 		h.openAISecurityAuditError(c, decision)
 		return

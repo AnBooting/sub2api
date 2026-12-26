@@ -86,6 +86,9 @@ var budgetHookWiringTable = []budgetHookWiringCase{
 //   - gemini_cached_content.go：显式缓存的增删改（管理类调用），不产生模型推理；
 //   - video_task_worker.go：PRD-06 异步视频任务执行侧，计费走独立的任务链路。
 //
+// 2026-12-25 新增 openai_codex_video_remote.go：video_view 的文件上传与托管视频工具
+// 调用，不是推理发送；次数、重试与总时长由该功能自行限制。
+//
 // 只列本包（internal/service）内的文件：claude_usage_service.go 在
 // internal/repository/ 下，不属于本包扫描范围，故不在此列。
 var budgetHookExcludedFiles = []string{
@@ -111,6 +114,7 @@ var budgetHookExcludedFiles = []string{
 	"antigravity_credits_overages.go",
 	"gemini_cached_content.go",
 	"video_task_worker.go",
+	"openai_codex_video_remote.go",
 }
 
 // budgetUngatedSendFunctionExemptions 登记同一文件内「按契约不消耗发送预算」的函数：

@@ -487,6 +487,7 @@ func (s *OpenAIGatewayService) forwardOpenAIPassthrough(
 			}
 			resp.Body = newGrokResponsesClientToolStreamBody(resp.Body, mapping, maxLineSize, s.cfg)
 		}
+		s.wrapCodexVideoResponse(c, resp)
 
 		// x-codex-turn-state 溯源：下游回传由 writeOpenAIPassthroughResponseHeaders
 		// 在各 handler 的写头点强制放行，铸造账号在此统一记录，供出站守卫剥离

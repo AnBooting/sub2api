@@ -356,6 +356,49 @@ gateway:
   # 默认 false：保持纯文本 Codex 请求不被改写；客户端显式提供 image_generation tool 时，
   # 仍会在分组允许图片生成的情况下正常转发。
   codex_image_generation_bridge_enabled: false
+  # Let Codex CLI users on ChatGPT OAuth accounts have local videos read by OpenAI's
+  # hosted video tool. Nothing to configure on the client, no ffmpeg needed.
+  # 允许使用 ChatGPT OAuth 账号的 Codex CLI 用户让 OpenAI 托管的视频工具读取本地视频，
+  # 客户端无需配置，也不需要 ffmpeg。
+  #
+  # Read before enabling / 启用前须知：
+  # - It relies on undocumented ChatGPT endpoints, which can change or stop working at any time.
+  #   依赖 ChatGPT 未公开的接口，随时可能变化或失效。
+  # - Videos are uploaded to the ChatGPT account that serves the request. No way to delete
+  #   them is known. The gateway itself never stores the media.
+  #   视频会上传到处理该请求的 ChatGPT 账号，目前没有已知的删除方法。网关自身不保存媒体内容。
+  # - Returned frames go through content moderation when it is enabled for the request.
+  #   The audio is NOT moderated: the moderation interface accepts only text and images.
+  #   启用内容审核时，返回的画面会经过审核；声音不审核，因为审核接口只支持文本与图片。
+  # Offered only for HTTP streaming /v1/responses with a model that accepts audio input.
+  # 仅用于 HTTP 流式 /v1/responses，且模型须支持音频输入。
+  # These keys are defaults. Values saved through the admin API
+  # (PUT /api/v1/admin/settings/codex-video-view) take precedence and need no restart.
+  # 以下各项是默认值；通过管理接口（PUT /api/v1/admin/settings/codex-video-view）保存的值优先，且无需重启。
+  codex_video_view_enabled: false
+  # Largest video file in bytes. Default 10 MiB, maximum 46 MiB (48234496). Codex resends one
+  # copy of each file with every later request of the session, about 1.4 times its size;
+  # max_body_size must leave room for all different videos of a session.
+  # 单个视频文件的字节上限，默认 10 MiB，最大 46 MiB（48234496）。Codex 会在该会话之后的每次
+  # 请求中重发每个文件各一份，约为文件大小的 1.4 倍；max_body_size 须容纳同一会话中所有不同的视频。
+  codex_video_view_max_bytes: 10485760
+  # Optional defaults for the remaining limits (default shown, allowed range in brackets).
+  # 其余限制的默认值，均可省略（所示为默认值，方括号内为允许范围）。
+  # codex_video_view_limits:
+  #   max_concurrent_per_instance: 4        # [1-64]
+  #   max_concurrent_per_user: 2            # [1-64]
+  #   result_cache_max_bytes: 134217728     # [1048576-2147483648]
+  #   result_cache_max_entries: 512         # [1-16384]
+  #   result_cache_ttl_seconds: 3600        # [60-86400]
+  #   file_mapping_ttl_seconds: 86400       # [60-2592000]
+  #   max_frames_per_view: 32               # [1-256]
+  #   max_fps: 30                           # [1-60]
+  #   max_resolution: 1080                  # [16-2048]
+  #   max_audio_seconds: 600                # [1-7200]
+  #   max_result_pages: 8                   # [1-32]
+  #   max_views_per_request: 16             # [1-64]
+  #   upload_timeout_seconds: 120           # [5-230]
+  #   view_timeout_seconds: 180             # [5-230]
   # Optional: template file used to build the final top-level Codex `instructions`.
   # 可选：用于构建最终 Codex 顶层 `instructions` 的模板文件路径。
   #

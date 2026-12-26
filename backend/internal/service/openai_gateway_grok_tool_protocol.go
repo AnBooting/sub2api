@@ -127,9 +127,23 @@ func newResponsesClientToolStreamBody(
 	maxLineSize int,
 	cfg *config.Config,
 ) io.ReadCloser {
+	return newResponsesEventRewriteBody(source, apicompat.NewResponsesClientToolStreamRestorer(mapping), maxLineSize, cfg)
+}
+
+// responsesEventRewriter 改写一个 SSE 事件；返回空列表表示丢弃该事件。
+type responsesEventRewriter interface {
+	RestoreEvent(payload []byte) ([][]byte, bool, error)
+}
+
+func newResponsesEventRewriteBody(
+	source io.ReadCloser,
+	rewriter responsesEventRewriter,
+	maxLineSize int,
+	cfg *config.Config,
+) io.ReadCloser {
 	reader, writer := io.Pipe()
 	body := &responsesClientToolStreamBody{PipeReader: reader, source: source}
-	go transformResponsesClientToolStream(source, writer, mapping, maxLineSize, cfg)
+	go transformResponsesClientToolStream(source, writer, rewriter, maxLineSize, cfg)
 	return body
 }
 
@@ -145,7 +159,7 @@ func newGrokResponsesClientToolStreamBody(
 func transformResponsesClientToolStream(
 	source io.ReadCloser,
 	destination *io.PipeWriter,
-	mapping apicompat.ResponsesClientToolMapping,
+	restorer responsesEventRewriter,
 	maxLineSize int,
 	cfg *config.Config,
 ) {
@@ -160,7 +174,6 @@ func transformResponsesClientToolStream(
 	scanner.Buffer(scanBuf[:0], maxLineSize)
 	scanner.Split(newBoundedSSESplit(cfg, maxLineSize, nil))
 	documents := newOpenAISSEJSONDocumentScanner(scanner)
-	restorer := apicompat.NewResponsesClientToolStreamRestorer(mapping)
 	buffered := bufio.NewWriterSize(destination, 4*1024)
 	pendingFields := make([]string, 0, 2)
 	frameHadEventField := false

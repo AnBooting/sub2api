@@ -1145,6 +1145,13 @@ type GatewayConfig struct {
 	// CodexImageGenerationBridgeEnabled: 是否为 Codex `/v1/responses` 自动注入 image_generation 工具和桥接指令。
 	// 默认关闭，避免纯文本 Codex 请求被意外改写；显式携带 image_generation 工具的请求仍按分组能力转发。
 	CodexImageGenerationBridgeEnabled bool `mapstructure:"codex_image_generation_bridge_enabled"`
+	// CodexVideoViewEnabled 为 ChatGPT OAuth 账号上的 Codex 请求提供 video_view 工具：视频上传到
+	// 该账号的 ChatGPT 后端，由 OpenAI 托管的视频工具读取。依赖未公开接口，且上传的文件无法删除，默认关闭。
+	CodexVideoViewEnabled bool `mapstructure:"codex_video_view_enabled"`
+	// CodexVideoViewMaxBytes 是单个视频文件的字节上限，不得超过 CodexVideoViewHardMaxBytes。
+	CodexVideoViewMaxBytes int64 `mapstructure:"codex_video_view_max_bytes"`
+	// CodexVideoViewLimits 覆盖其余负载参数的默认值，键名与上下限见 CodexVideoViewFields。
+	CodexVideoViewLimits map[string]int64 `mapstructure:"codex_video_view_limits"`
 	// ForcedCodexInstructionsTemplateFile: 服务端强制附加到 Codex 顶层 instructions 的模板文件路径。
 	// 模板渲染后会直接覆盖最终 instructions；若需要保留客户端 system 转换结果，请在模板中显式引用 {{ .ExistingInstructions }}。
 	ForcedCodexInstructionsTemplateFile string `mapstructure:"forced_codex_instructions_template_file"`
@@ -2607,6 +2614,8 @@ func setDefaults() {
 	viper.SetDefault("gateway.disable_codex_identity_enforcement", false)
 	viper.SetDefault("gateway.disable_codex_originator_normalization", false)
 	viper.SetDefault("gateway.codex_image_generation_bridge_enabled", false)
+	viper.SetDefault("gateway.codex_video_view_enabled", false)
+	viper.SetDefault("gateway.codex_video_view_max_bytes", CodexVideoViewDefaultMaxBytes)
 	viper.SetDefault("gateway.openai_passthrough_allow_timeout_headers", false)
 	viper.SetDefault("gateway.openai_compact_model", "gpt-5.5")
 	viper.SetDefault("gateway.live.max_session_duration_seconds", 3600)
@@ -3540,6 +3549,9 @@ func (c *Config) Validate() error {
 	}
 	if c.Gateway.MaxBodySize <= 0 {
 		return fmt.Errorf("gateway.max_body_size must be positive")
+	}
+	if err := c.Gateway.validateCodexVideoView(); err != nil {
+		return err
 	}
 	if c.Gateway.RequestBodyMemoryBudgetBytes < 0 {
 		return fmt.Errorf("gateway.request_body_memory_budget_bytes must be non-negative")
