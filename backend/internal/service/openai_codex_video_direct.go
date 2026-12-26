@@ -234,6 +234,12 @@ func (s *OpenAIGatewayService) ReceiveCodexVideoUpload(ctx context.Context, in C
 		return &CodexVideoUploadError{Status: http.StatusBadRequest, Message: "the upload does not state its SHA-256"}
 	}
 
+	// Consume the one-time permit before entering the limiter queue. Otherwise
+	// concurrent uses of one valid token can create unbounded waiting requests.
+	if permit, err = s.codexVideoPermit(ctx, in.Token, true); err != nil {
+		return err
+	}
+
 	limits := settings
 	limits.MaxConcurrentPerInstance, limits.MaxConcurrentPerUser = settings.DirectMaxConcurrentPerInstance, settings.DirectMaxConcurrentPerUser
 	waitCtx, stopWaiting := context.WithTimeout(ctx, codexVideoSlotWait)
@@ -244,14 +250,9 @@ func (s *OpenAIGatewayService) ReceiveCodexVideoUpload(ctx context.Context, in C
 			return ctx.Err()
 		}
 		state.reject("direct_" + busy)
-		return &CodexVideoUploadError{Status: http.StatusTooManyRequests, Message: "the gateway is busy with other uploads (direct_" + busy + "). Try again later"}
+		return &CodexVideoUploadError{Status: http.StatusTooManyRequests, Message: "the one-time upload permission was consumed while waiting for capacity; call video_view again to get a new permission"}
 	}
 	defer release()
-
-	// 从这里起许可已经用掉，失败后须重新调用。
-	if permit, err = s.codexVideoPermit(ctx, in.Token, true); err != nil {
-		return err
-	}
 	if !in.Authorize(ctx, permit.UserID, permit.APIKeyID) {
 		return &CodexVideoUploadError{Status: http.StatusForbidden, Message: "the API key that requested this upload is no longer valid"}
 	}

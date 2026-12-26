@@ -384,11 +384,11 @@ func TestCodexVideoDirectConcurrency(t *testing.T) {
 		running = append(running, done)
 		if user == 1 {
 			_, again := d.offer("call_2", videoTestSend{user: 1})
-			requireUploadError(t, d.svc.ReceiveCodexVideoUpload(ctx, directUpload(again, video)), 429, "direct_max_concurrent_per_user")
+			requireUploadError(t, d.svc.ReceiveCodexVideoUpload(ctx, directUpload(again, video)), 429, "permission was consumed while waiting")
 		}
 	}
 	_, token := d.offer("call_3", videoTestSend{user: 3})
-	requireUploadError(t, d.svc.ReceiveCodexVideoUpload(ctx, directUpload(token, video)), 429, "direct_max_concurrent_per_instance")
+	requireUploadError(t, d.svc.ReceiveCodexVideoUpload(ctx, directUpload(token, video)), 429, "permission was consumed while waiting")
 	load := d.svc.codexVideoState().load()
 	require.Equal(t, int64(2), load.DirectInProgress)
 	require.Zero(t, load.InProgress, "直传不占用视频步骤的名额")
@@ -399,7 +399,80 @@ func TestCodexVideoDirectConcurrency(t *testing.T) {
 	for _, done := range running {
 		require.ErrorIs(t, <-done, context.Canceled)
 	}
-	require.NoError(t, d.svc.ReceiveCodexVideoUpload(context.Background(), directUpload(token, video)), "因繁忙被拒时许可没有用掉")
+	requireUploadError(t, d.svc.ReceiveCodexVideoUpload(context.Background(), directUpload(token, video)), http.StatusGone, "already used")
+}
+
+func TestCodexVideoDirectPermitClaimBoundsWaitingRequests(t *testing.T) {
+	previousWait := codexVideoSlotWait
+	codexVideoSlotWait = time.Second
+	t.Cleanup(func() { codexVideoSlotWait = previousWait })
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	d := newDirectTestEnv(t, `{"direct_max_concurrent_per_instance":1,"direct_max_concurrent_per_user":1}`)
+	video := append(videoTestMP4("permit-wait"), make([]byte, 200<<10)...)
+	_, occupyingToken := d.offer("occupying", videoTestSend{user: 1})
+	occupyingBody, occupyingDone := d.slowUpload(ctx, occupyingToken, video)
+	<-occupyingBody.entered
+	uploadsBefore := d.backend.uploads()
+	finishedBefore := d.finished()
+
+	_, token := d.offer("contended", videoTestSend{user: 2})
+	start := make(chan struct{})
+	results := make(chan error, 2)
+	for range 2 {
+		go func() {
+			<-start
+			results <- d.svc.ReceiveCodexVideoUpload(context.Background(), directUpload(token, video))
+		}()
+	}
+	close(start)
+
+	// One request may wait for the occupied slot; the other use of the same
+	// one-time token must fail immediately instead of joining the queue.
+	var rejected error
+	deadline := time.After(2 * time.Second)
+	for rejected == nil {
+		_, waiting := d.svc.codexVideoState().direct.counts()
+		if waiting > 1 {
+			t.Fatalf("same-token requests both entered the waiting queue: %d", waiting)
+		}
+		select {
+		case err := <-results:
+			if err != nil {
+				rejected = err
+			}
+		case <-deadline:
+			t.Fatalf("requests did not produce an immediate used-token rejection; waiting=%d", waiting)
+		default:
+			time.Sleep(time.Millisecond)
+		}
+	}
+	requireUploadError(t, rejected, http.StatusGone, "already used")
+	require.Eventually(t, func() bool { _, waiting := d.svc.codexVideoState().direct.counts(); return waiting == 1 }, time.Second, time.Millisecond)
+
+	cancel() // release the occupied slot so the one accepted waiter can proceed
+	require.ErrorIs(t, <-occupyingDone, context.Canceled)
+	select {
+	case err := <-results:
+		require.NoError(t, err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("the single accepted waiter did not upload after the slot was released")
+	}
+	require.Equal(t, uploadsBefore+1, d.backend.uploads(), "the contended permit can upload at most once")
+	require.Equal(t, finishedBefore+1, d.finished(), "only one upload may be finalized")
+	require.Zero(t, d.svc.codexVideoState().load().DirectWaiting)
+}
+
+func TestCodexVideoDirectPreflightFailureDoesNotConsumePermit(t *testing.T) {
+	d := newDirectTestEnv(t, "")
+	video := append(videoTestMP4("preflight"), make([]byte, 100<<10)...)
+	_, token := d.offer("preflight", videoTestSend{})
+	invalid := directUpload(token, video)
+	invalid.Digest = strings.Repeat("x", 64)
+	requireUploadError(t, d.svc.ReceiveCodexVideoUpload(context.Background(), invalid), http.StatusBadRequest, "does not state its SHA-256")
+	require.NoError(t, d.svc.ReceiveCodexVideoUpload(context.Background(), directUpload(token, video)), "a digest preflight failure must leave the permit available")
+	requireUploadError(t, d.svc.ReceiveCodexVideoUpload(context.Background(), directUpload(token, video)), http.StatusGone, "already used")
 }
 
 type directFailBackend struct {
