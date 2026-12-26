@@ -87,6 +87,8 @@ var ProviderSet = wire.NewSet(
 	NewBatchImageRepository,
 	// NewVideoTaskRepository 提供 PRD-06/TS-06 的异步视频任务表仓储（本站任务归属）。
 	NewVideoTaskRepository,
+	// NewOpenAIFileRepository 提供 OpenAI Files API 中继的文件归属表仓储。
+	NewOpenAIFileRepository,
 	NewGeminiCachedContentRepository,
 	NewIdempotencyRepository,
 	NewUsageCleanupRepository,

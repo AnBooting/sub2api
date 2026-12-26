@@ -1967,6 +1967,8 @@ func newOpenAIWSHandlerTestServer(t *testing.T, h *OpenAIGatewayHandler, subject
 }
 
 type openAIResponsesWSUsageLogCase struct {
+	// openAIFiles 非 nil 时开启 Files 中继并使用这份归属表。
+	openAIFiles            service.OpenAIFileRepository
 	probeGuard             config.ProbeGuardConfig
 	probeMarker            bool
 	simpleModeRejectAtRead int64
@@ -3225,6 +3227,10 @@ func runOpenAIResponsesWebSocketUsageLogCase(t *testing.T, tc openAIResponsesWSU
 		nil,
 		nil, // userPlatformQuotaRepo
 	)
+	if tc.openAIFiles != nil {
+		cfg.Gateway.OpenAIFilesEnabled = true
+		gatewaySvc.SetOpenAIFileRepository(tc.openAIFiles)
+	}
 
 	cache := &concurrencyCacheMock{
 		acquireUserSlotFn: func(ctx context.Context, userID int64, maxConcurrency int, requestID string) (bool, error) {
@@ -3318,6 +3324,9 @@ func runOpenAIResponsesWebSocketUsageLogCase(t *testing.T, tc openAIResponsesWSU
 		tc.closeStatus = coderws.StatusPolicyViolation
 	}
 	if tc.firstFrameCloseExpected {
+		if tc.openAIFiles != nil {
+			requireOpenAIFileErrorEvent(t, clientConn, tc.closeReason)
+		}
 		readCtx, cancelRead := context.WithTimeout(context.Background(), 3*time.Second)
 		_, _, readErr := clientConn.Read(readCtx)
 		cancelRead()
@@ -3375,6 +3384,9 @@ func runOpenAIResponsesWebSocketUsageLogCase(t *testing.T, tc openAIResponsesWSU
 		cancelWrite()
 		require.NoError(t, err)
 		if tc.secondTurnCloseExpected {
+			if tc.openAIFiles != nil {
+				requireOpenAIFileErrorEvent(t, clientConn, tc.closeReason)
+			}
 			readCtx, cancelRead := context.WithTimeout(context.Background(), 3*time.Second)
 			_, _, readErr := clientConn.Read(readCtx)
 			cancelRead()

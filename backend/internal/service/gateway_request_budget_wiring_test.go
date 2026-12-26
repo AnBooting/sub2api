@@ -135,6 +135,8 @@ var budgetUngatedSendFunctionExemptions = map[string][]string{
 // 旁证：routes/prompt_audit_route_coverage_test.go:55 明确 count_tokens 是
 // "tokenization only; it does not execute a model request"。
 // 若将来给 count_tokens 路由挂预算，必须同时更新本注释与排除清单口径。
+// openai_files_relay.go 的 Files API 操作同理：经 doOpenAIUpstream 发送，路由不挂预算，
+// 因为上传、读取与删除文件不执行推理，且从不换账号重试。
 func readBudgetHookSource(t *testing.T, name string) string {
 	t.Helper()
 	source, err := os.ReadFile(name)

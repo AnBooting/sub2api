@@ -99,6 +99,13 @@ func (s *OpenAIGatewayService) ForwardResponsesInputTokens(
 	}
 
 	if resp.StatusCode >= 400 {
+		if openAIFilePinFromContext(ctx) > 0 {
+			// 引用文件的请求无法在本地估算，且客户端需要知道上游拒绝了哪种输入。
+			if s.rateLimitService != nil {
+				s.rateLimitService.HandleUpstreamError(ctx, account, resp.StatusCode, resp.Header, respBody, prepared.UpstreamModel)
+			}
+			return openAIFileUpstreamError(c, &http.Response{StatusCode: resp.StatusCode, Header: resp.Header, Body: io.NopCloser(bytes.NewReader(respBody))}, "")
+		}
 		if isOpenAIResponsesInputTokensUnsupported(account, resp.StatusCode, respBody) {
 			writeOpenAIResponsesInputTokensFallback(c, account, prepared, resp.StatusCode, "upstream_unsupported")
 			return nil

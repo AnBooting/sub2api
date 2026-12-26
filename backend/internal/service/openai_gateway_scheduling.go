@@ -285,6 +285,16 @@ func (s *OpenAIGatewayService) SelectAccountForTokenCount(
 ) (*Account, error) {
 	ctx = WithOpenAIProfitControlSuppressed(ctx)
 	ctx = s.withOpenAIQuotaAutoPauseContext(ctx)
+	if accountID := openAIFilePinFromContext(ctx); accountID > 0 {
+		selection, _, err := s.selectOpenAIFilePinnedAccount(ctx, accountID, groupID, "", requestedModel, nil, false, platform)
+		if err != nil {
+			return nil, err
+		}
+		if selection.ReleaseFunc != nil {
+			selection.ReleaseFunc()
+		}
+		return selection.Account, nil
+	}
 	return s.selectAccountForModelWithExclusions(
 		ctx,
 		groupID,

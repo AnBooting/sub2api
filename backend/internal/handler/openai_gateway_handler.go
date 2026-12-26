@@ -625,6 +625,10 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			return
 		}
 	}
+	filePinned, ok := h.pinOpenAIFileReferences(c, reqLog, apiKey.GroupID, subject.UserID, previousResponseID, body)
+	if !ok {
+		return
+	}
 	service.SetOpenAIHTTPResponseOwner(c, subject.UserID, apiKey.ID)
 
 	service.SetCodexVideoModeration(c, h.contentModerationService, func() service.ContentModerationCheckInput {
@@ -851,7 +855,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 	var lastPolicyFailure compositePoolAttemptPolicyFailure
 	selectionCtx := c.Request.Context()
 	advanceNormalGroup := func() normalGroupAdvance {
-		if !groupPlan.active() || requestBudget.Exhausted() || !openAIRequestAllowsFailoverReplay(c) || service.OpenAICompactKeepaliveAdjustedWrittenSize(c) != initialSemanticSize {
+		if filePinned || !groupPlan.active() || requestBudget.Exhausted() || !openAIRequestAllowsFailoverReplay(c) || service.OpenAICompactKeepaliveAdjustedWrittenSize(c) != initialSemanticSize {
 			return normalGroupUnavailable
 		}
 		if lastFailoverErr != nil && !lastFailoverErr.ShouldRetryNextAccount() {
@@ -957,7 +961,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 		var selection *service.AccountSelectionResult
 		var scheduleDecision service.OpenAIAccountScheduleDecision
 		var err error
-		if crossResponses && requestPlatform == service.PlatformAnthropic {
+		if crossResponses && requestPlatform == service.PlatformAnthropic && !filePinned {
 			if h.sharedGatewayService == nil {
 				h.handleStreamingAwareError(c, 503, "no_available_group", "Shared service unavailable", streamStarted)
 				return
@@ -988,6 +992,11 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				zap.Error(openAICompatibleSelectionErrorForLog(err, requestPlatform)),
 				zap.Int("excluded_account_count", len(failedAccountIDs)),
 			)
+			if filePinned {
+				markOpsRoutingCapacityLimited(c)
+				h.handleStreamingAwareErrorWithCode(c, http.StatusServiceUnavailable, "server_error", "file_account_unavailable", openAIFilePinnedUnavailableMessage, streamStarted, false)
+				return
+			}
 			// PRD-04 §2.4 + 10-共享规范.md:18: only a site-side recoverable cause opens
 			// the fallback. Capacity exhaustion IS named as recoverable (满载), so on
 			// the first attempt advancing is correct — the plan still visits every
@@ -1170,7 +1179,7 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 				streamAwareWrite := func(cc *gin.Context, status int, code, message string) {
 					h.handleStreamingAwareError(cc, status, code, message, streamStarted)
 				}
-				if previousResponseID != "" && compositePoolResponseStateGuardApplies(c, apiKey) {
+				if filePinned || (previousResponseID != "" && compositePoolResponseStateGuardApplies(c, apiKey)) {
 					respondCompositePoolAttemptPolicyFailure(c, attemptPolicy.Failure, streamAwareWrite)
 					return
 				}
@@ -1222,7 +1231,8 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 			return
 		}
 
-		if crossResponses {
+		// 固定账号必然原生支持 Responses，请求原样转发，不做跨协议可译性评估。
+		if crossResponses && !filePinned {
 			decision := responsesBridgeAssess(c.Request.Context(), derefGroupID(apiKey.GroupID), account, forwardBody, legacyCompact, nativeV2, h.gatewayService)
 			if decision.Class != chatBridgeCompatible {
 				if accountReleaseFunc != nil {
@@ -1495,6 +1505,11 @@ func (h *OpenAIGatewayHandler) Responses(c *gin.Context) {
 					// 放在 RecordOpenAIAccountSwitch 之前：被预算挡下的尝试不产生账号切换。
 					if requestBudget.Exhausted() {
 						h.handleFailoverExhausted(c, service.NewRequestAttemptBudgetFailoverError(), streamStarted)
+						return
+					}
+					// 文件只存在于固定的账号上，换到任何其他账号都必然失败。
+					if filePinned {
+						h.handleFailoverExhausted(c, failoverErr, streamStarted)
 						return
 					}
 					h.gatewayService.RecordOpenAIAccountSwitch()
@@ -3703,6 +3718,10 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, fmt.Sprintf("response.create payload declares field %.64q more than once", field))
 		return
 	}
+	if fileErr := h.rejectOpenAIFileReferencesWS(ctx, wsConn, subject.UserID, firstMessage); fileErr != nil {
+		closeOpenAIClientWS(wsConn, coderws.StatusPolicyViolation, fileErr.Message)
+		return
+	}
 	setOpsRequestContext(c, reqModel, true)
 	setOpsEndpointContext(c, "", int16(service.RequestTypeWSV2))
 	firstTurnProbe, blocked := decideGatewayProbe(c, h.cfg, apiKey, service.ContentModerationProtocolOpenAIResponses, firstMessage, true, 1)
@@ -4636,9 +4655,18 @@ func (h *OpenAIGatewayHandler) ResponsesWebSocket(c *gin.Context) {
 					middleware2.MarkIngressRejected(c, middleware2.IngressRejectConflictingRequestFields)
 					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, fmt.Sprintf("websocket request payload declares field %.64q more than once", field), nil)
 				}
+				if fileErr := h.rejectOpenAIFileReferencesWS(ctx, wsConn, subject.UserID, payload); fileErr != nil {
+					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, fileErr.Message, fileErr)
+				}
 				if decision := h.checkSecurityAuditStage(c, reqLog, apiKey, subject, service.ContentModerationProtocolOpenAIResponses, model, payload, "subsequent_turn"); decision != nil && !decision.AllowNextStage {
 					writeSecurityAuditWSError(ctx, wsConn, decision)
 					return service.NewOpenAIWSClientCloseError(securityAuditWSCloseStatus(decision), securityAuditWSCloseReason(decision), nil)
+				}
+				return nil
+			},
+			BeforeClientEvent: func(payload []byte) error {
+				if fileErr := h.rejectOpenAIFileReferencesWS(ctx, wsConn, subject.UserID, payload); fileErr != nil {
+					return service.NewOpenAIWSClientCloseError(coderws.StatusPolicyViolation, fileErr.Message, fileErr)
 				}
 				return nil
 			},

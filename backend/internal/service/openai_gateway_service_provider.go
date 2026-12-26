@@ -31,6 +31,7 @@ func ProvideOpenAIGatewayService(
 	userPlatformQuotaRepo UserPlatformQuotaRepository,
 	apiKeyService *APIKeyService,
 	opsRepo OpsRepository,
+	openAIFileRepo OpenAIFileRepository,
 ) *OpenAIGatewayService {
 	gateway := NewOpenAIGatewayService(
 		accountRepo,
@@ -59,5 +60,6 @@ func ProvideOpenAIGatewayService(
 	gateway.SetAPIKeyService(apiKeyService)
 	// Live 结算失败审计走 ops 错误日志（独立于 usage_logs，不参与用量汇总）。
 	gateway.SetOpsRepository(opsRepo)
+	gateway.SetOpenAIFileRepository(openAIFileRepo)
 	return gateway
 }

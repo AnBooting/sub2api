@@ -501,6 +501,8 @@ type OpenAIGatewayService struct {
 	userPlatformQuotaRepo UserPlatformQuotaRepository
 	liveAttestation       liveattestation.Provider
 	liveAttestationCipher SecretEncryptor
+	openAIFileRepo        OpenAIFileRepository
+	openAIFilesLoad       openAIFilesLoad
 	// opsRepo 用于 Live 结算失败的审计事件（独立于 usage_logs，不参与用量汇总）。
 	// 可为 nil：未装配时只记日志，不影响结算。
 	opsRepo OpsRepository

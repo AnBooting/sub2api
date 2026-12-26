@@ -82,6 +82,12 @@ func (h *GatewayHandler) Responses(c *gin.Context) {
 	if rejectEmptyResponsesInput(c, body, h.responsesErrorResponse) {
 		return
 	}
+	// 本入口的分组由非 OpenAI 平台服务，无法固定到持有文件的 OpenAI 账号。
+	if err := h.openAIGatewayService.RejectOpenAIFileReferences(c.Request.Context(), subject.UserID, "", body,
+		"Uploaded files are stored on an OpenAI account and cannot be used with a model or group served by another platform"); err != nil {
+		writeOpenAIFileError(c, reqLog, err)
+		return
+	}
 	reqModel := modelResult.String()
 	reqStream, ok := parseOpenAICompatibleStream(body)
 	if !ok {

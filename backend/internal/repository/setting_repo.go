@@ -2,6 +2,7 @@ package repository
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"time"
 
@@ -94,6 +95,22 @@ func (r *settingRepository) ReplaceExistingAdminAPIKey(ctx context.Context, valu
 		return false, err
 	}
 	return n == 1, nil
+}
+
+// CompareAndSwap 仅当当前值仍等于 old 时写入；old 为 nil 表示该键必须不存在。
+// 返回 false 表示已被其他实例改过。
+func (r *settingRepository) CompareAndSwap(ctx context.Context, key string, old *string, value string) (bool, error) {
+	if old == nil {
+		err := r.client.Setting.Create().SetKey(key).SetValue(value).SetUpdatedAt(time.Now()).
+			OnConflictColumns(setting.FieldKey).DoNothing().Exec(ctx)
+		if errors.Is(err, sql.ErrNoRows) {
+			return false, nil
+		}
+		return err == nil, err
+	}
+	n, err := r.client.Setting.Update().Where(setting.KeyEQ(key), setting.ValueEQ(*old)).
+		SetValue(value).SetUpdatedAt(time.Now()).Save(ctx)
+	return n == 1, err
 }
 
 func (r *settingRepository) GetMultiple(ctx context.Context, keys []string) (map[string]string, error) {

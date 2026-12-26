@@ -835,6 +835,28 @@ func TestEmbeddedFrontendBypassesBareAPIAliases(t *testing.T) {
 	}
 }
 
+// /files 别名只有在被声明为 API 请求（Files 中继开启）时才绕过前端，关闭时行为不变。
+func TestEmbeddedFrontendBypassesMarkedAPIRoute(t *testing.T) {
+	enabled := true
+	router := gin.New()
+	router.Use(func(c *gin.Context) {
+		if enabled {
+			MarkAPIRoute(c)
+		}
+	}, ServeEmbeddedFrontend())
+	router.GET("/files/:file_id", func(c *gin.Context) { c.String(http.StatusTeapot, "api") })
+	get := func() *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/files/file-1", nil))
+		return w
+	}
+	require.Equal(t, http.StatusTeapot, get().Code)
+	enabled = false
+	w := get()
+	require.Equal(t, http.StatusOK, w.Code)
+	require.Contains(t, w.Header().Get("Content-Type"), "text/html")
+}
+
 func TestNewFrontendServer(t *testing.T) {
 	t.Run("creates_server_successfully", func(t *testing.T) {
 		provider := &mockSettingsProvider{

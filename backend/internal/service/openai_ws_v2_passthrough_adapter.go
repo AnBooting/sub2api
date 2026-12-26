@@ -1032,6 +1032,11 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			}
 			eventType := strings.TrimSpace(gjson.GetBytes(payload, "type").String())
 			isResponseCreate := eventType == "response.create"
+			if !isResponseCreate && hooks != nil && hooks.BeforeClientEvent != nil {
+				if err := hooks.BeforeClientEvent(payload); err != nil {
+					return payload, nil, err
+				}
+			}
 			responseCreateAt := time.Time{}
 			acceptedTurn := false
 			if isResponseCreate {
@@ -1182,6 +1187,11 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 				acceptedTurnStartedAt.Store(&responseCreateAtCopy)
 				acceptedTurn = true
 			}
+			if policyErr == nil && blocked == nil {
+				if err := s.checkOpenAIFileUpstreamBody(ctx, account, "", out); err != nil {
+					return payload, nil, openAIFileWSCloseError(err)
+				}
+			}
 			return out, blocked, policyErr
 		},
 		onBlock: func(blocked *OpenAIFastBlockedError) {
@@ -1197,6 +1207,9 @@ func (s *OpenAIGatewayService) proxyResponsesWebSocketV2Passthrough(
 			_ = clientConn.Write(writeCtx, coderws.MessageText, eventBytes)
 			cancel()
 		},
+	}
+	if err := s.checkOpenAIFileUpstreamBody(ctx, account, "", firstClientMessage); err != nil {
+		return openAIFileWSCloseError(err)
 	}
 	upstreamFirstMessageSent := false
 	firstWriteCtx, cancelFirstWrite := context.WithTimeout(ctx, s.openAIWSWriteTimeout())

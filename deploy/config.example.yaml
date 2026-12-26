@@ -49,8 +49,8 @@ server:
   # 全局最大请求体大小（字节，默认 256MB）
   # Applies to all requests, especially important for h2c first request memory protection
   # 适用于所有请求，对 h2c 第一请求的内存保护尤为重要
-  # Exception: PUT /v1/codex-video-uploads streams and has its own 512 MiB bound
-  # 例外：PUT /v1/codex-video-uploads 流式转发，使用自己的 512 MiB 上限
+  # Exceptions: POST /v1/files streams with a 513 MiB bound; PUT /v1/codex-video-uploads streams with a 512 MiB bound
+  # 例外：POST /v1/files 流式转发，使用自己的 513 MiB 上限；PUT /v1/codex-video-uploads 流式转发，使用自己的 512 MiB 上限
   max_request_body_size: 268435456
   # HTTP/2 Cleartext (h2c) configuration
   # HTTP/2 Cleartext (h2c) 配置
@@ -311,6 +311,45 @@ gateway:
   # Pure-text endpoint body limit (embeddings and alpha/search), default 32 MiB.
   # 纯文本端点请求体上限（embeddings、alpha/search），默认 32 MiB。
   text_max_body_size: 33554432
+  # Relay OpenAI's Files API (POST/GET/DELETE /v1/files, purpose=user_data, up to 512 MB per file). Default: false.
+  # OpenAI stores the content; this gateway stores metadata only and sends /v1/responses requests that
+  # reference an uploaded file_id to the account that owns it. Requires an OpenAI API-key account on api.openai.com.
+  # Uploads are streamed and not subject to max_body_size, so the reverse proxy must allow 512 MB on
+  # /v1/files and /files and should not buffer the request. Files stay on the OpenAI account until they
+  # are deleted or reach expires_after.
+  # 启用 OpenAI Files API 中继（默认关闭）。文件内容由 OpenAI 托管，本站只存元数据；引用 file_id 的
+  # /v1/responses 请求固定到持有该文件的账号。需要 base_url 为 api.openai.com 的 OpenAI API Key 账号。
+  # 上传为流式转发，不受 max_body_size 限制：反向代理需为 /v1/files 与 /files 放行 512 MB 并关闭请求缓冲。
+  # 文件在删除或 expires_after 到期前一直占用上游账号的存储。
+  openai_files_enabled: false
+  # Defaults for the Files relay limits. An admin can override each one (and the switch above) at runtime with
+  # PUT /api/v1/admin/settings/openai-files, no restart needed; out-of-range values here are clamped.
+  # Files 中继各项限制的默认值。管理员可通过上述接口在运行时逐项覆盖（含上面的开关），无需重启；
+  # 这里越界的值会被收到范围内。
+  #
+  # To pause the feature set uploads_enabled to false. Do NOT turn openai_files_enabled off for that: it also
+  # hides existing files from their owners and stops ownership checks on file ids.
+  # 要暂停功能请把 uploads_enabled 设为 false。不要为此关闭 openai_files_enabled：那会同时让用户看不到
+  # 已有文件，并停止对 file_id 的归属检查。详见 EDGE_SECURITY.md。
+  openai_files:
+    # Accept new uploads; existing files keep working when false / 是否接受新上传，关闭后已有文件照常可用
+    uploads_enabled: true
+    # Bytes per file, 1024 to 536870912 (512 MiB) / 单文件字节数上限
+    max_file_bytes: 536870912
+    # Concurrent uploads per instance, 1 to 256 / 每个实例的并发上传数
+    max_concurrent_uploads: 16
+    # Concurrent uploads per user across all instances, 1 to 64 / 每个用户跨实例合计的并发上传数
+    max_concurrent_uploads_per_user: 4
+    # Active (not deleted or expired) files per user, 0 = unlimited / 每个用户的有效文件数，0 不限
+    max_active_files_per_user: 0
+    # Total bytes of active files per user, 0 = unlimited / 每个用户有效文件的总字节数，0 不限
+    max_active_bytes_per_user: 0
+    # expires_after applied when the client sets none, 3600 to 2592000, 0 = none / 客户端未指定时的有效期秒数，0 不设置
+    default_expires_after_seconds: 0
+    # Time allowed for sending one file, 60 to 21600 seconds / 单次上传的时限（秒）
+    upload_timeout_seconds: 3600
+    # At least 64 KiB must arrive within each such period, 5 to 300 seconds / 每个周期内至少收到 64 KiB，否则中止
+    upload_stall_timeout_seconds: 30
   # Max bytes to read for non-stream upstream responses (default: 8MB)
   # 非流式上游响应体读取上限（默认 8MB）
   upstream_response_read_max_bytes: 8388608
