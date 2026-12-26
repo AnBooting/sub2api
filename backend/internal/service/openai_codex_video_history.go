@@ -39,6 +39,9 @@ var codexVideoDigestPattern = regexp.MustCompile(`^[0-9a-f]{64}$`)
 type codexVideoCall struct {
 	callID    string
 	arguments string
+	direct    bool            // 脚本可以直传
+	first     *codexVideoCall // 同一响应中先读取同一路径的直传调用；本调用只回传摘要，文件由它上传
+	failure   string          // 脚本报告的失败原因
 	file      *codexVideoFile
 	damaged   bool
 	digest    string
@@ -47,9 +50,9 @@ type codexVideoCall struct {
 
 type codexVideoHistory struct {
 	calls     map[string]*codexVideoCall
-	bodyBytes int64 // 原请求体大小；calls 中的文件引用着整个请求体
-	oversize  int   // 本次请求新报告的超限文件数
-	counted   bool  // oversize 已计入负载数据
+	bodyBytes int64    // 原请求体大小；calls 中的文件引用着整个请求体
+	rejected  []string // 本次请求新报告的拒绝，值为起作用的参数名
+	counted   bool     // rejected 已计入负载数据
 }
 
 // RestoreCodexVideoHistory 还原请求体中的 video_view 历史，并把视频留给后续转发使用。请求中没有
@@ -86,6 +89,7 @@ func restoreCodexVideoHistory(body []byte) ([]byte, *codexVideoHistory) {
 	}
 
 	marked := make(map[string]*codexVideoCall)
+	senders := make(map[string]*codexVideoCall) // 路径 -> 最近一个负责上传它的直传调用
 	history := &codexVideoHistory{calls: make(map[string]*codexVideoCall), bodyBytes: int64(len(body))}
 	items := make([]string, 0, 64)
 	changed := false
@@ -99,7 +103,7 @@ func restoreCodexVideoHistory(body []byte) ([]byte, *codexVideoHistory) {
 	}
 	input.ForEach(func(_, item gjson.Result) bool {
 		if !strings.HasSuffix(item.Get("type").String(), "_output") {
-			history.oversize = 0 // 只统计末尾连续的输出，即本次请求新带来的结果
+			history.rejected = nil // 只统计末尾连续的输出，即本次请求新带来的结果
 		}
 		callID := item.Get("call_id").String()
 		switch item.Get("type").String() {
@@ -122,7 +126,18 @@ func restoreCodexVideoHistory(body []byte) ([]byte, *codexVideoHistory) {
 				replace(call)
 				return true
 			}
-			marked[callID] = &codexVideoCall{callID: strings.Clone(callID), arguments: header.Arguments}
+			script := item.Get("input").String()
+			current := &codexVideoCall{
+				callID: strings.Clone(callID), arguments: header.Arguments, direct: strings.Contains(script, CodexVideoUploadPath),
+			}
+			if path, err := codexVideoPath(header.Arguments); err == nil && current.direct {
+				if strings.Contains(script, codexVideoDuplicateLine) {
+					current.first = senders[path]
+				} else {
+					senders[path] = current
+				}
+			}
+			marked[callID] = current
 			call := map[string]any{
 				"type": "function_call", "call_id": callID, "name": codexVideoToolName, "arguments": header.Arguments,
 			}
@@ -149,14 +164,18 @@ func restoreCodexVideoHistory(body []byte) ([]byte, *codexVideoHistory) {
 			}
 			output := codexVideoUnavailableOutput
 			result := parseCodexVideoOutput(item.Get("output"))
+			if call.direct && strings.HasPrefix(item.Get("output").String(), codexVideoAbortedOutput) {
+				result = codexVideoOutput{reason: codexVideoAbortedReason, limit: codexVideoApprovalLimit}
+			}
 			if result.reason == "" {
 				call.file, call.digest = result.file, result.digest
 				history.calls[call.callID] = call
 			} else {
+				call.failure = result.reason
 				output = codexVideoFailedPrefix + result.reason
 			}
-			if result.oversize {
-				history.oversize++
+			if result.limit != "" {
+				history.rejected = append(history.rejected, result.limit)
 			}
 			replace(map[string]any{"type": "function_call_output", "call_id": callID, "output": output})
 			return true
@@ -172,10 +191,10 @@ func restoreCodexVideoHistory(body []byte) ([]byte, *codexVideoHistory) {
 
 // codexVideoOutput 是对脚本输出的解析结果：视频内容、摘要或失败原因，三者恰有其一。
 type codexVideoOutput struct {
-	file     *codexVideoFile
-	digest   string
-	reason   string
-	oversize bool
+	file   *codexVideoFile
+	digest string
+	reason string
+	limit  string // 脚本自行拒绝时起作用的参数名
 }
 
 func parseCodexVideoOutput(output gjson.Result) codexVideoOutput {
@@ -224,8 +243,15 @@ func parseCodexVideoOutput(output gjson.Result) codexVideoOutput {
 			return codexVideoOutput{digest: record.Digest}
 		}
 		if record.Error != "" {
-			result := codexVideoOutput{reason: codexVideoReason(record.Error), oversize: record.Limit == "inline_max_bytes"}
-			if result.oversize {
+			result := codexVideoOutput{reason: codexVideoReason(record.Error)}
+			switch record.Limit {
+			case "inline_max_bytes", "direct_max_bytes":
+				result.limit = record.Limit
+				result.reason += codexVideoOptions
+			case codexVideoApprovalLimit:
+				result.limit = record.Limit
+				result.reason += codexVideoNoRepeat + codexVideoOptions
+			case codexVideoDirectFailed:
 				result.reason += codexVideoOptions
 			}
 			return result

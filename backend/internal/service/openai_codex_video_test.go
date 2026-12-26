@@ -228,6 +228,11 @@ type videoTestFileCache struct {
 	mu    sync.Mutex
 	files map[string]string
 	ttl   time.Duration
+
+	permits   map[string]string // 直传许可，键为令牌摘要
+	permitTTL time.Duration
+	permitErr error
+	fileErr   error
 }
 
 func (f *videoTestFileCache) key(user, account int64, sha string) string {
@@ -241,6 +246,9 @@ func (f *videoTestFileCache) GetCodexVideoFile(_ context.Context, user, account 
 func (f *videoTestFileCache) SetCodexVideoFile(_ context.Context, user, account int64, sha, id string, ttl time.Duration) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.fileErr != nil {
+		return f.fileErr
+	}
 	f.files[f.key(user, account, sha)], f.ttl = id, ttl
 	return nil
 }

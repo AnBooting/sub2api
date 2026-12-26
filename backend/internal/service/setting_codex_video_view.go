@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"net/url"
 	"strings"
 	"time"
 
@@ -170,7 +171,7 @@ func (s *SettingService) UpdateCodexVideoViewSettings(ctx context.Context, patch
 		return fmt.Errorf("save codex video view settings: %w", err)
 	}
 	s.codexVideoSettingsCache.Store(&cachedCodexVideoSettings{
-		settings: s.resolveCodexVideoSettings(overrides), expiresAt: time.Now().Add(codexVideoSettingsCacheTTL),
+		settings: s.withCodexVideoUploadURL(ctx, s.resolveCodexVideoSettings(overrides)), expiresAt: time.Now().Add(codexVideoSettingsCacheTTL),
 	})
 	return nil
 }
@@ -202,7 +203,7 @@ func (s *SettingService) CodexVideoViewSettingsCached(ctx context.Context) confi
 	defer cancel()
 	entry := &cachedCodexVideoSettings{expiresAt: time.Now().Add(codexVideoSettingsCacheTTL)}
 	if overrides, err := s.loadCodexVideoOverrides(dbCtx); err == nil {
-		entry.settings = s.resolveCodexVideoSettings(overrides)
+		entry.settings = s.withCodexVideoUploadURL(dbCtx, s.resolveCodexVideoSettings(overrides))
 	} else {
 		slog.Warn("failed to get codex video view settings", "error", err)
 		entry.settings, entry.expiresAt = s.codexVideoDefaults(), time.Now().Add(codexVideoSettingsErrorTTL)
@@ -212,6 +213,54 @@ func (s *SettingService) CodexVideoViewSettingsCached(ctx context.Context) confi
 	}
 	s.codexVideoSettingsCache.Store(entry)
 	return entry.settings
+}
+
+// withCodexVideoUploadURL 填入直传地址。地址只取自管理员设置的 API 端点地址，不使用请求中的 Host 或转发头：
+// 它们可以伪造，而视频会发往这个地址。没有可用地址时留空，即不提供直传。
+func (s *SettingService) withCodexVideoUploadURL(ctx context.Context, settings config.CodexVideoViewSettings) config.CodexVideoViewSettings {
+	if !settings.DirectUploadEnabled {
+		return settings
+	}
+	base, err := s.settingRepo.GetValue(ctx, SettingKeyAPIBaseURL)
+	if err != nil && !errors.Is(err, ErrSettingNotFound) {
+		slog.Warn("failed to get the API base URL; direct video upload is not offered", "error", err)
+		return settings
+	}
+	settings.DirectUploadURL = codexVideoUploadURL(base)
+	return settings
+}
+
+// codexVideoUploadURL 由 API 端点地址得出直传地址；地址不可用时返回空。
+func codexVideoUploadURL(base string) string {
+	base = strings.TrimSpace(base)
+	parsed, err := url.Parse(base)
+	if err != nil || config.ValidateAbsoluteHTTPURL(base) != nil || parsed.User != nil || parsed.RawQuery != "" || parsed.ForceQuery {
+		return ""
+	}
+	return strings.TrimSuffix(strings.TrimRight(parsed.String(), "/"), "/v1") + CodexVideoUploadPath
+}
+
+// CodexVideoDirectStatus 说明直传当前是否真正提供给用户。
+type CodexVideoDirectStatus struct {
+	Active bool   `json:"active"`
+	URL    string `json:"url,omitempty"`
+	Reason string `json:"reason,omitempty"`
+}
+
+// CodexVideoDirectStatus 供管理端查看，开关打开但缺少地址时给出原因。
+func (s *SettingService) CodexVideoDirectStatus(ctx context.Context) CodexVideoDirectStatus {
+	switch settings := s.CodexVideoViewSettingsCached(ctx); {
+	case !settings.Enabled:
+		return CodexVideoDirectStatus{Reason: "enabled is false"}
+	case !settings.DirectUploadEnabled:
+		return CodexVideoDirectStatus{Reason: "direct_upload_enabled is false"}
+	case settings.DirectUploadURL == "":
+		return CodexVideoDirectStatus{Reason: "the API base URL in the site settings is missing or not an absolute http(s) URL"}
+	case settings.DirectMaxBytes <= settings.InlineMaxBytes:
+		return CodexVideoDirectStatus{Reason: "direct_max_bytes is not above inline_max_bytes"}
+	default:
+		return CodexVideoDirectStatus{Active: true, URL: settings.DirectUploadURL}
+	}
 }
 
 // CodexVideoViewLoad 返回本实例的负载数据，只含计数。

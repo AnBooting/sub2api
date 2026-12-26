@@ -125,6 +125,7 @@ type codexVideoRequest struct {
 	size    int64
 	timeout time.Duration
 	limit   int64
+	once    bool // body 只能读一次，不能重发
 }
 
 type codexVideoResponse struct {
@@ -144,7 +145,7 @@ func (r *codexVideoRemote) send(ctx context.Context, request codexVideoRequest) 
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		if attempt >= codexVideoTransportRetries {
+		if request.once || attempt >= codexVideoTransportRetries {
 			if errors.Is(err, context.DeadlineExceeded) {
 				return nil, &codexVideoError{message: request.stage + ": timed out"}
 			}
@@ -165,7 +166,9 @@ func (r *codexVideoRemote) sendOnce(ctx context.Context, request codexVideoReque
 		return nil, &codexVideoError{message: request.stage + ": invalid request"}
 	}
 	req.ContentLength = request.size
-	req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(request.body()), nil }
+	if !request.once {
+		req.GetBody = func() (io.ReadCloser, error) { return io.NopCloser(request.body()), nil }
+	}
 	req.Header = request.headers.Clone()
 	resp, err := r.service.httpUpstream.Do(req, r.proxyURL, r.account.ID, r.account.Concurrency)
 	if err != nil {
@@ -241,9 +244,19 @@ func validCodexVideoUploadURL(raw string) bool {
 	return false
 }
 
+// codexVideoContent 是一次上传的内容。verified 非空时表示内容来自只能读一次的流，读完并核对无误后返回 true。
+type codexVideoContent struct {
+	size     int64
+	body     func() io.Reader
+	timeout  time.Duration
+	verified func() bool
+}
+
 // upload 把视频上传到账号的 ChatGPT 后端并返回文件标识。
 func (r *codexVideoRemote) upload(ctx context.Context, file *codexVideoFile) (string, error) {
-	fileID, err := r.uploadFile(ctx, file)
+	fileID, err := r.uploadFile(ctx, codexVideoContent{
+		size: file.size, body: func() io.Reader { return file.Reader() }, timeout: time.Duration(r.settings.UploadTimeoutSeconds) * time.Second,
+	})
 	var stageErr *codexVideoError
 	if errors.As(err, &stageErr) {
 		return "", &codexVideoError{message: stageErr.message + codexVideoOptions}
@@ -251,9 +264,9 @@ func (r *codexVideoRemote) upload(ctx context.Context, file *codexVideoFile) (st
 	return fileID, err
 }
 
-func (r *codexVideoRemote) uploadFile(ctx context.Context, file *codexVideoFile) (string, error) {
+func (r *codexVideoRemote) uploadFile(ctx context.Context, content codexVideoContent) (string, error) {
 	create := map[string]any{
-		"file_name": "video.mp4", "file_size": file.size, "use_case": "codex",
+		"file_name": "video.mp4", "file_size": content.size, "use_case": "codex",
 		"codex_connector_id": codexVideoConnector, "codex_action_name": codexVideoToolName, "codex_model": r.model,
 	}
 	response, err := r.postJSON(ctx, "upload create", codexVideoFilesURL, create, nil, 30*time.Second, codexVideoMaxJSONBytes)
@@ -285,10 +298,12 @@ func (r *codexVideoRemote) uploadFile(ctx context.Context, file *codexVideoFile)
 	}
 	if _, err := r.send(ctx, codexVideoRequest{
 		stage: "upload", method: http.MethodPut, url: created.UploadURL, headers: headers,
-		body: func() io.Reader { return file.Reader() }, size: file.size,
-		timeout: time.Duration(r.settings.UploadTimeoutSeconds) * time.Second, limit: 1 << 20,
+		body: content.body, size: content.size, timeout: content.timeout, limit: 1 << 20, once: content.verified != nil,
 	}); err != nil {
 		return "", err
+	}
+	if content.verified != nil && !content.verified() {
+		return "", &codexVideoError{message: "upload: the upload host answered before the whole file was sent"}
 	}
 
 	finish := map[string]any{}

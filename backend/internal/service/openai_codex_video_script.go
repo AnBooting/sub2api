@@ -86,6 +86,9 @@ const r=await run(` + "`{ tail -c +${o+1} < ${q} 2>/dev/null | head -c ${C}${pad
 if(s.length!==Math.ceil(Math.min(C,D-o)/3)*4)fail("the file could not be read completely");parts.push(s)}
 text(JSON.stringify({video_view_bytes:n}));audio("` + codexVideoWAVDataURLPrefix + `"+parts.join(""));`
 
+// codexVideoDuplicateLine 出现在只回传摘要的脚本中。路径经 JSON 编码，不含换行，因此不会与它混淆。
+const codexVideoDuplicateLine = ",dup=true;\n"
+
 type codexVideoHeader struct {
 	CallID    string `json:"call_id"`
 	Arguments string `json:"arguments"`
@@ -112,6 +115,7 @@ type codexVideoScript struct {
 	known      []string
 	digestOnly bool
 	windows    bool
+	direct     *codexVideoDirect // nil 表示不提供直传，脚本与没有该功能时逐字节相同
 }
 
 // build 生成替代 video_view 调用的 exec 脚本。头注释与路径都由 encoding/json 编码：换行、U+2028、
@@ -129,6 +133,7 @@ func (v codexVideoScript) build(callID, arguments string) (string, error) {
 		return "", err
 	}
 	var script string
+	yield := 300000
 	path, pathErr := codexVideoPath(arguments)
 	if v.windows {
 		pathErr = errors.New(codexVideoWindowsMessage)
@@ -149,9 +154,17 @@ func (v codexVideoScript) build(callID, arguments string) (string, error) {
 		script = strings.Replace(codexVideoScriptBody, "__MAX__", strconv.FormatInt(v.maxBytes, 10), 1)
 		script = strings.Replace(script, "__KNOWN__", string(known), 1)
 		script = strings.Replace(script, "__DUP__", strconv.FormatBool(v.digestOnly), 1)
+		if v.direct != nil {
+			permit, err := json.Marshal(v.direct)
+			if err != nil {
+				return "", err
+			}
+			yield = codexVideoDirectYieldMillis
+			script = strings.Replace(script, codexVideoTooLargeLine, strings.Replace(codexVideoDirectScript, "__UP__", string(permit), 1)+codexVideoTooLargeLine, 1)
+		}
 		script = strings.Replace(script, "__PATH__", string(literal), 1)
 	}
-	return "// @exec: {\"yield_time_ms\": 300000}\n" + codexVideoHeaderPrefix + string(header) + "\n" + script, nil
+	return "// @exec: {\"yield_time_ms\": " + strconv.Itoa(yield) + "}\n" + codexVideoHeaderPrefix + string(header) + "\n" + script, nil
 }
 
 // parseCodexVideoScriptHeader 判断 exec 输入是否带有本网关的头注释（只看前三行的行首），并严格

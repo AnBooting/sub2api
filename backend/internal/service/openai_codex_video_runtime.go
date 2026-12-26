@@ -18,6 +18,8 @@ type codexVideoState struct {
 	results sessionMemoryCache
 	limiter codexVideoLimiter
 	uploads singleflight.Group // 键为用户、账号与内容摘要
+	direct  codexVideoLimiter  // 直传名额，与上面的视频步骤分开计
+	pacer   codexVideoPacer
 
 	bytesRestored atomic.Int64
 	bytesUploaded atomic.Int64
@@ -26,34 +28,47 @@ type codexVideoState struct {
 	cacheHits     atomic.Int64
 	failures      atomic.Int64
 
+	directUploads  atomic.Int64
+	directBytes    atomic.Int64
+	directFailures atomic.Int64
+
 	rejectedMu sync.Mutex
 	rejected   map[string]int64
 }
 
 // CodexVideoViewLoad 是单个实例自启动以来的计数与当前占用。
 type CodexVideoViewLoad struct {
-	Instance      string           `json:"instance"`
-	InProgress    int64            `json:"in_progress"`
-	Waiting       int64            `json:"waiting"`
-	CacheBytes    int64            `json:"cache_bytes"`
-	CacheEntries  int64            `json:"cache_entries"`
-	BytesRestored int64            `json:"bytes_restored"`
-	BytesUploaded int64            `json:"bytes_uploaded"`
-	Uploads       int64            `json:"uploads"`
-	ViewCalls     int64            `json:"view_calls"`
-	CacheHits     int64            `json:"cache_hits"`
-	Failures      int64            `json:"failures"`
-	Rejections    map[string]int64 `json:"rejections"` // 键为起作用的参数名
+	Instance      string `json:"instance"`
+	InProgress    int64  `json:"in_progress"`
+	Waiting       int64  `json:"waiting"`
+	CacheBytes    int64  `json:"cache_bytes"`
+	CacheEntries  int64  `json:"cache_entries"`
+	BytesRestored int64  `json:"bytes_restored"`
+	BytesUploaded int64  `json:"bytes_uploaded"`
+	Uploads       int64  `json:"uploads"`
+	ViewCalls     int64  `json:"view_calls"`
+	CacheHits     int64  `json:"cache_hits"`
+	Failures      int64  `json:"failures"`
+
+	DirectInProgress int64 `json:"direct_in_progress"`
+	DirectWaiting    int64 `json:"direct_waiting"`
+	DirectUploads    int64 `json:"direct_uploads"`  // 完成的直传
+	DirectBytes      int64 `json:"direct_bytes"`    // 收到的字节，含未完成的直传
+	DirectFailures   int64 `json:"direct_failures"` // 开始接收之后失败的直传
+
+	Rejections map[string]int64 `json:"rejections"` // 键为起作用的参数名
 }
 
 func (v *codexVideoState) load() CodexVideoViewLoad {
 	load := CodexVideoViewLoad{
 		BytesRestored: v.bytesRestored.Load(), BytesUploaded: v.bytesUploaded.Load(), Uploads: v.uploaded.Load(),
 		ViewCalls: v.viewCalls.Load(), CacheHits: v.cacheHits.Load(), Failures: v.failures.Load(),
+		DirectUploads: v.directUploads.Load(), DirectBytes: v.directBytes.Load(), DirectFailures: v.directFailures.Load(),
 		Rejections: map[string]int64{},
 	}
 	load.Instance, _ = os.Hostname()
 	load.InProgress, load.Waiting = v.limiter.counts()
+	load.DirectInProgress, load.DirectWaiting = v.direct.counts()
 	v.results.mu.Lock()
 	load.CacheBytes, load.CacheEntries = int64(v.results.bytes), int64(len(v.results.entries))
 	v.results.mu.Unlock()

@@ -58,6 +58,25 @@ func newGatewayRoutesTestRouterWithConfig(cfg *config.Config, platform ...string
 	return router
 }
 
+// video_view 的直传凭一次性令牌鉴权：不经过 API Key 中间件，也不读取请求体。
+func TestGatewayRoutesCodexVideoUploadNeedsNoAPIKey(t *testing.T) {
+	routes := map[string]bool{}
+	gin.SetMode(gin.TestMode)
+	router := gin.New()
+	RegisterGatewayRoutes(router, &handler.Handlers{Gateway: &handler.GatewayHandler{}, OpenAIGateway: handler.NewOpenAIGatewayHandler(&service.OpenAIGatewayService{}, nil, nil, nil, nil, nil, nil, nil, nil), AsyncImage: handler.NewAsyncImageHandler(nil, nil)},
+		func(*gin.Context) { t.Error("不应经过 API Key 鉴权") }, nil, nil, nil, nil, nil, &config.Config{})
+	for _, route := range router.Routes() {
+		routes[route.Method+" "+route.Path] = true
+	}
+	for _, method := range []string{http.MethodGet, http.MethodPut} {
+		require.True(t, routes[method+" "+service.CodexVideoUploadPath])
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, httptest.NewRequest(method, service.CodexVideoUploadPath, nil))
+		require.Equal(t, http.StatusNotFound, w.Code, "默认关闭")
+		require.Equal(t, "404 page not found", w.Body.String())
+	}
+}
+
 func TestGatewayRoutesOpenAIResponsesCompactPathIsRegistered(t *testing.T) {
 	router := newGatewayRoutesTestRouter()
 

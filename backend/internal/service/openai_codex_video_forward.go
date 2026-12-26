@@ -35,17 +35,21 @@ var codexVideoStepTimeout = 4 * time.Minute
 var codexVideoSlotWait = 15 * time.Second
 
 // codexVideoToolJSON 生成工具声明。文字只随管理员修改的上限变化，同一会话内保持稳定。
-func codexVideoToolJSON(settings config.CodexVideoViewSettings) []byte {
+func codexVideoToolJSON(settings config.CodexVideoViewSettings, direct bool) []byte {
 	property := func(kind, description string) map[string]any {
 		return map[string]any{"type": kind, "description": description}
 	}
 	modalities := property("array", "What to return: \"frames\", \"audio\", or both. Default: both.")
 	modalities["items"] = map[string]any{"type": "string", "enum": []string{"frames", "audio"}}
+	larger := ""
+	if direct {
+		larger = "Larger files up to " + codexVideoSize(settings.DirectMaxBytes) + " are uploaded with a command that the user may be asked to approve. "
+	}
 	raw, _ := marshalOpenAIUpstreamJSON(map[string]any{
 		"type": "function", "name": codexVideoToolName, "strict": false,
 		"description": "Get native frames and audio of a local video file from OpenAI's hosted video tool. Returns timestamped frames and " +
 			"the soundtrack for the requested range. The file is uploaded to OpenAI; files up to " + codexVideoSize(settings.InlineMaxBytes) +
-			" can be sent. Local tools such as ffmpeg remain available and can be combined with it. " +
+			" can be sent. " + larger + "Local tools such as ffmpeg remain available and can be combined with it. " +
 			"Call it directly as a function, not from inside exec.",
 		"parameters": map[string]any{
 			"type": "object", "additionalProperties": false, "required": []string{"path"},
@@ -82,8 +86,9 @@ type CodexVideoFileCache interface {
 // codexVideoOffer 保存在 gin.Context 中，供改写响应流时使用；空指针表示本次尝试没有提供工具。
 type codexVideoOffer struct {
 	maxBytes  int64
-	namespace string   // 工具所在的命名空间
-	known     []string // 之后可以只回传摘要的文件
+	namespace string                  // 工具所在的命名空间
+	known     []string                // 之后可以只回传摘要的文件
+	direct    func() codexVideoDirect // 为一次调用签发一次性上传许可；nil 表示不提供直传
 }
 
 // codexVideoTurn 是一次转发尝试的准备结果。
@@ -117,7 +122,7 @@ func (s *OpenAIGatewayService) prepareCodexVideoView(ctx context.Context, c *gin
 			RequestAttemptBudgetFromContext(ctx).excludeElapsed(turn.elapsed)
 		}
 		if err == nil && audio {
-			turn.body = s.offerCodexVideoTool(c, account, turn.body, settings, run.known(ctx))
+			turn.body = s.offerCodexVideoTool(c, account, turn.body, settings, run.known(ctx), s.codexVideoDirectOffer(ctx, c, account, model, settings))
 		}
 	}
 	finishStream := adoptCodexVideoCommittedStream(c)
@@ -174,7 +179,7 @@ func (s *OpenAIGatewayService) codexVideoAccountUsable(ctx context.Context, c *g
 
 // offerCodexVideoTool 为符合条件的请求加入工具与一条 developer 说明。两者都是固定内容、固定位置，
 // 不影响上游的前缀缓存。
-func (s *OpenAIGatewayService) offerCodexVideoTool(c *gin.Context, account *Account, body []byte, settings config.CodexVideoViewSettings, known []string) []byte {
+func (s *OpenAIGatewayService) offerCodexVideoTool(c *gin.Context, account *Account, body []byte, settings config.CodexVideoViewSettings, known []string, direct func() codexVideoDirect) []byte {
 	root := parseRawJSONView(body)
 	if openAIResponsesRequestPathSuffix(c) != "" || isOpenAINativeCompactionV2(c) || isOpenAICompactionTriggerBody(body) ||
 		!root.Get("stream").Bool() || !root.Get("input").IsArray() ||
@@ -187,7 +192,7 @@ func (s *OpenAIGatewayService) offerCodexVideoTool(c *gin.Context, account *Acco
 	if !ok || !exec.audio || exec.taken {
 		return body
 	}
-	offered, err := sjson.SetRawBytes(body, exec.container+".-1", codexVideoToolJSON(settings))
+	offered, err := sjson.SetRawBytes(body, exec.container+".-1", codexVideoToolJSON(settings, direct != nil))
 	if err != nil {
 		return body
 	}
@@ -205,7 +210,7 @@ func (s *OpenAIGatewayService) offerCodexVideoTool(c *gin.Context, account *Acco
 	if !placed {
 		items = append(items, codexVideoInstructionsJSON)
 	}
-	c.Set(codexVideoOfferedKey, &codexVideoOffer{maxBytes: settings.InlineMaxBytes, namespace: exec.namespace, known: known})
+	c.Set(codexVideoOfferedKey, &codexVideoOffer{maxBytes: settings.InlineMaxBytes, namespace: exec.namespace, known: known, direct: direct})
 	return replaceOpenAIRawInput(offered, input, items)
 }
 
@@ -299,6 +304,7 @@ func (s *OpenAIGatewayService) wrapCodexVideoResponse(c *gin.Context, resp *http
 		windows:   strings.Contains(c.GetHeader("User-Agent"), "(Windows"),
 		hidden:    make(map[string]bool),
 		firstCall: make(map[string]string),
+		permits:   make(map[string]codexVideoDirect),
 	}, maxLineSize, s.cfg)
 }
 
@@ -308,7 +314,8 @@ type codexVideoStreamRewriter struct {
 	offer     *codexVideoOffer
 	windows   bool
 	hidden    map[string]bool
-	firstCall map[string]string // 路径 -> 本次响应中首个读取它的调用
+	firstCall map[string]string           // 路径 -> 本次响应中首个读取它的调用
+	permits   map[string]codexVideoDirect // 调用 -> 上传许可；同一调用在流中出现多次，脚本须一致
 }
 
 var codexVideoToolNameToken = []byte(codexVideoToolName)
@@ -362,6 +369,14 @@ func (r *codexVideoStreamRewriter) replace(payload []byte, path string, item gjs
 		} else {
 			script.digestOnly = first != callID
 		}
+	}
+	if r.offer.direct != nil && !r.windows {
+		permit, issued := r.permits[callID]
+		if !issued {
+			permit = r.offer.direct()
+			r.permits[callID] = permit
+		}
+		script.direct = &permit
 	}
 	source, err := script.build(callID, arguments)
 	if err != nil {

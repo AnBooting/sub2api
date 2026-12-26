@@ -11,6 +11,8 @@ response. Healthy generations can remain open while an upstream is thinking.
 - `server.read_header_timeout: 10` bounds slow-header attacks. It does not
   limit request processing or response streaming.
 - `server.max_request_body_size: 268435456` is the absolute 256 MiB safety net.
+  `PUT /v1/codex-video-uploads` is exempt: it streams without buffering and has its own
+  fixed bound of 512 MiB; see "Codex video uploads" below.
 - `gateway.max_body_size: 268435456` remains available to multimodal, Gemini,
   image, video, and batch-image endpoints.
 - `gateway.text_max_body_size: 33554432` limits the known pure-text
@@ -218,6 +220,20 @@ server {
 
     location ~ ^/(v1/)?(embeddings|alpha/search)$ {
         client_max_body_size 32m;
+        limit_req zone=sub2api_api burst=60 nodelay;
+        proxy_pass http://127.0.0.1:8080;
+    }
+
+    location = /v1/codex-video-uploads {
+        client_max_body_size 512m;
+        proxy_request_buffering off;
+        proxy_http_version 1.1;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $remote_addr;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 1800s;
+        proxy_send_timeout 1800s;
         limit_req zone=sub2api_api burst=60 nodelay;
         proxy_pass http://127.0.0.1:8080;
     }
@@ -434,3 +450,32 @@ cannot absorb volumetric attacks, TLS floods, bandwidth saturation, or a large
 distributed source set. Those require upstream network capacity, CDN/WAF
 filtering, provider firewall rules, and origin isolation. Avoid high-cardinality
 metrics or per-request database security logs during rejection storms.
+
+## Codex video uploads
+
+With `direct_upload_enabled` (admin API, `codex-video-view` settings, off by default), Codex
+uploads videos above `inline_max_bytes` with `curl` to `PUT /v1/codex-video-uploads`. The
+gateway streams them to the ChatGPT account that serves the session.
+
+- **Address.** The client gets the address from the API base URL in the site settings, never
+  from `Host` or `X-Forwarded-*`. Without a usable address the feature is not offered;
+  `direct_upload` in the admin API response states why. The address must reach the gateway
+  from the user's machine.
+- **Authentication.** Each upload carries a random token in the `X-Video-Upload-Token`
+  header. It works once, expires after `upload_url_ttl_seconds`, and is bound to the user,
+  API key and account. It is not part of the URL, so access logs do not contain it. Do not
+  configure a proxy to log this header.
+- **Request size.** The proxy and any CDN must allow `direct_max_bytes` on this path. Some CDN
+  plans cap uploads at 100 MB; lower `direct_max_bytes` to match, or the CDN rejects the file
+  after the user has approved the upload.
+- **Buffering.** Turn request buffering off for this path. A buffering proxy writes the video
+  to its own disk, and the gateway's stall and bandwidth limits no longer see the client.
+- **Limits.** Concurrency, shared bandwidth, total time and stall time are the `direct_*`
+  settings. `gateway.request_body_read_timeout_seconds` still applies to each read. Uploads do
+  not use inference concurrency slots. Current uploads and rejections are in `load`.
+- **Slow clients.** A client that sends at least 64 KiB per `direct_stall_timeout_seconds` of
+  waiting keeps its slot for up to `direct_upload_timeout_seconds` (30 minutes by default), so
+  `direct_max_concurrent_per_instance` slow clients can occupy an instance. At most
+  `direct_max_concurrent_per_user` of them belong to one user. Lower the two timeouts to free
+  slots sooner, or raise the concurrency limits. Waiting for the backend does not count as a
+  stall; only the total time bounds it.

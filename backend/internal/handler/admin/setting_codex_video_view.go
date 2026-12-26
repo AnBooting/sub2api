@@ -12,6 +12,7 @@ import (
 type codexVideoViewSettingsResponse struct {
 	Settings map[string]service.CodexVideoViewSettingField `json:"settings"`
 	Load     service.CodexVideoViewLoad                    `json:"load"`
+	Direct   service.CodexVideoDirectStatus                `json:"direct_upload"`
 }
 
 // GetCodexVideoViewSettings 返回 video_view 的运行时限制与本实例的负载数据
@@ -22,7 +23,9 @@ func (h *SettingHandler) GetCodexVideoViewSettings(c *gin.Context) {
 		response.ErrorFrom(c, err)
 		return
 	}
-	response.Success(c, codexVideoViewSettingsResponse{Settings: fields, Load: h.settingService.CodexVideoViewLoad()})
+	response.Success(c, codexVideoViewSettingsResponse{
+		Settings: fields, Load: h.settingService.CodexVideoViewLoad(), Direct: h.settingService.CodexVideoDirectStatus(c.Request.Context()),
+	})
 }
 
 // UpdateCodexVideoViewSettings 部分更新：请求体是字段到值的对象，未出现的字段不变，null 恢复默认值

@@ -49,6 +49,8 @@ server:
   # 全局最大请求体大小（字节，默认 256MB）
   # Applies to all requests, especially important for h2c first request memory protection
   # 适用于所有请求，对 h2c 第一请求的内存保护尤为重要
+  # Exception: PUT /v1/codex-video-uploads streams and has its own 512 MiB bound
+  # 例外：PUT /v1/codex-video-uploads 流式转发，使用自己的 512 MiB 上限
   max_request_body_size: 268435456
   # HTTP/2 Cleartext (h2c) configuration
   # HTTP/2 Cleartext (h2c) 配置
@@ -399,6 +401,24 @@ gateway:
   #   max_views_per_request: 16             # [1-64]
   #   upload_timeout_seconds: 120           # [5-230]
   #   view_timeout_seconds: 180             # [5-230]
+  #   # Direct upload of larger files. Switched on only through the admin API (direct_upload_enabled);
+  #   # needs the API base URL in the site settings and a reverse proxy that allows this size on
+  #   # /v1/codex-video-uploads, see EDGE_SECURITY.md. Codex asks its user only when its
+  #   # sandbox has no network access (the default); a file already uploaded is not sent again.
+  #   # 大文件直传。只能通过管理接口打开（direct_upload_enabled）；需要在站点设置中填写 API 端点地址，
+  #   # 且反向代理在 /v1/codex-video-uploads 上放行相应大小，见 EDGE_SECURITY.md。
+  #   # 仅当 Codex 的沙箱不能联网时（默认如此）才会询问用户；已上传过的文件不会重复上传。
+  #   # A slow client that still sends 64 KiB per direct_stall_timeout_seconds keeps its slot until
+  #   # direct_upload_timeout_seconds. Lower either one, or raise the concurrency limits, if slots run out.
+  #   # 慢速客户端只要每 direct_stall_timeout_seconds 秒送达 64 KiB，就能占用名额直到
+  #   # direct_upload_timeout_seconds。名额不足时可调低这两项，或调高并发上限。
+  #   direct_max_bytes: 104857600           # [1-536870912]
+  #   upload_url_ttl_seconds: 600           # [30-3600]
+  #   direct_max_concurrent_per_instance: 4 # [1-64]
+  #   direct_max_concurrent_per_user: 2     # [1-64]
+  #   direct_max_bytes_per_second: 52428800 # [1048576-10737418240]
+  #   direct_upload_timeout_seconds: 1800   # [60-7200]
+  #   direct_stall_timeout_seconds: 30      # [5-300]
   # Optional: template file used to build the final top-level Codex `instructions`.
   # 可选：用于构建最终 Codex 顶层 `instructions` 的模板文件路径。
   #

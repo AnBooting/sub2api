@@ -76,12 +76,12 @@ func TestCodexVideoSettingsPrecedenceAndHardLimits(t *testing.T) {
 	require.Equal(t, int64(65), other.CodexVideoViewSettingsCached(ctx).MaxFramesPerView)
 	repo.err = nil
 
-	// 直接改库也不能突破硬上限，或打开尚未实现的功能。
-	repo.data[SettingKeyCodexVideoViewSettings] = fmt.Sprintf(`{"inline_max_bytes":%d,"max_fps":61,"direct_upload_enabled":true,"max_result_pages":"x","nope":1,"max_views_per_request":3}`, config.CodexVideoViewHardMaxBytes+1)
+	// 直接改库也不能突破硬上限。
+	repo.data[SettingKeyCodexVideoViewSettings] = fmt.Sprintf(`{"inline_max_bytes":%d,"max_fps":61,"direct_max_bytes":%d,"max_result_pages":"x","nope":1,"max_views_per_request":3}`, config.CodexVideoViewHardMaxBytes+1, config.CodexVideoDirectHardMaxBytes+1)
 	tampered := NewSettingService(repo, cfg).CodexVideoViewSettingsCached(ctx)
 	require.Equal(t, int64(5<<20), tampered.InlineMaxBytes)
 	require.Equal(t, int64(12), tampered.MaxFPS)
-	require.False(t, tampered.DirectUploadEnabled)
+	require.Equal(t, int64(100<<20), tampered.DirectMaxBytes)
 	require.Equal(t, int64(3), tampered.MaxViewsPerRequest, "同一条记录里的有效项仍然生效")
 }
 
@@ -98,9 +98,9 @@ func TestCodexVideoSettingsValidation(t *testing.T) {
 		`{"enabled":1}`:                           "enabled must be true or false",
 		`{}`:                                      "at least one setting is required",
 		`{"nope":1}`:                              "unknown setting",
-		`{"direct_upload_enabled":true}`:          "not implemented yet",
-		`{"direct_max_bytes":1}`:                  "not implemented yet",
-		`{"upload_url_ttl_seconds":null}`:         "not implemented yet",
+		`{"direct_upload_enabled":1}`:             "direct_upload_enabled must be true or false",
+		`{"direct_max_bytes":536870913}`:          "between 1 and 536870912 bytes",
+		`{"upload_url_ttl_seconds":3601}`:         "between 30 and 3600",
 		`{"max_frames_per_view":10,"max_fps":61}`: "max_fps",
 	} {
 		err := s.UpdateCodexVideoViewSettings(ctx, codexVideoChanges(t, raw))
