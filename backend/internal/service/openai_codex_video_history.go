@@ -288,8 +288,8 @@ type codexExecTool struct {
 func findCodexExecTool(root gjson.Result) (codexExecTool, bool) {
 	var found codexExecTool
 	ok, taken := false, false
-	var scan func(tools gjson.Result, path, namespace string)
-	scan = func(tools gjson.Result, path, namespace string) {
+	var scan func(tools gjson.Result, path, namespace string, insideNamespace bool)
+	scan = func(tools gjson.Result, path, namespace string, insideNamespace bool) {
 		if !tools.IsArray() {
 			return
 		}
@@ -299,8 +299,8 @@ func findCodexExecTool(root gjson.Result) (codexExecTool, bool) {
 			name := tool.Get("name").String()
 			switch tool.Get("type").String() {
 			case "namespace":
-				if namespace == "" {
-					scan(tool.Get("tools"), path+"."+strconv.Itoa(index)+".tools", name)
+				if !insideNamespace {
+					scan(tool.Get("tools"), path+"."+strconv.Itoa(index)+".tools", name, true)
 				}
 			case "custom":
 				if name == "exec" && !ok {
@@ -319,13 +319,13 @@ func findCodexExecTool(root gjson.Result) (codexExecTool, bool) {
 	root.Get("input").ForEach(func(_, item gjson.Result) bool {
 		index++
 		if item.Get("type").String() == "additional_tools" {
-			scan(item.Get("tools"), "input."+strconv.Itoa(index)+".tools", "")
+			scan(item.Get("tools"), "input."+strconv.Itoa(index)+".tools", "", false)
 		} else if item.Get("type").String() == "tool_search_output" { // 按需载入的工具，只看是否同名
 			taken = taken || declaresCodexVideoTool(item.Get("tools"))
 		}
 		return true
 	})
-	scan(root.Get("tools"), "tools", "")
+	scan(root.Get("tools"), "tools", "", false)
 	found.taken = taken
 	return found, ok
 }

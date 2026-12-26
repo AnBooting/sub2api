@@ -374,3 +374,25 @@ func TestCodexVideoToolScanIgnoresDeepNesting(t *testing.T) {
 	require.False(t, taken(strings.Repeat(`[{"tools":`, depth)+`[]`+strings.Repeat(`}]`, depth)))
 	require.Less(t, time.Since(started), time.Second)
 }
+
+func TestCodexVideoExecScanLimitsUnnamedNamespaceDepth(t *testing.T) {
+	deepNamespace := `[ {"type":"namespace","tools":[{"type":"namespace","tools":[{"type":"custom","name":"exec","description":"audio()"}]}]} ]`
+	for name, raw := range map[string]string{
+		"additional_tools": `{"input":[{"type":"additional_tools","tools":` + deepNamespace + `}]}`,
+		"top-level tools":  `{"tools":` + deepNamespace + `}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			found, ok := findCodexExecTool(gjson.Parse(raw))
+			require.False(t, ok, "exec below the permitted namespace level must not be found")
+			require.False(t, found.audio)
+		})
+	}
+
+	// A legal one-level namespace still exposes exec and preserves its namespace.
+	root := gjson.Parse(`{"input":[{"type":"additional_tools","tools":[{"type":"namespace","name":"functions","tools":[{"type":"custom","name":"exec","description":"audio()"},{"type":"custom","name":"video_view"}]}]}]}`)
+	found, ok := findCodexExecTool(root)
+	require.True(t, ok)
+	require.Equal(t, "functions", found.namespace)
+	require.True(t, found.audio)
+	require.True(t, found.taken, "same-level video_view declarations must still suppress injection")
+}
