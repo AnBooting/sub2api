@@ -139,13 +139,10 @@ func (s *OpenAIGatewayService) openAIFilesSettings(ctx context.Context) OpenAIFi
 
 var errOpenAIFilesSettingsUnreadable = errors.New("openai files settings could not be read")
 
-// OpenAIFileChecksActive 报告是否要检查请求里的文件引用：功能开启，或开关状态读不出来。
+// OpenAIFileChecksActive 报告是否要扫描请求里的文件引用。即使 Files 功能关闭，也必须
+// 查出已登记的 id，避免关闭开关后绕过跨租户归属检查。
 func (s *OpenAIGatewayService) OpenAIFileChecksActive(ctx context.Context) bool {
-	if s == nil {
-		return false
-	}
-	settings := s.openAIFilesSettings(ctx)
-	return settings.Enabled || settings.Unreadable
+	return s != nil
 }
 
 // OpenAIFilesEnabled 报告 Files 中继当前是否开启，可在运行时改变。

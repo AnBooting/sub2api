@@ -861,6 +861,26 @@ func TestOpenAIFilesPinnedResponsesSubpaths(t *testing.T) {
 	}
 }
 
+func TestOpenAIFilesDisabledStillChecksRegisteredFileReferences(t *testing.T) {
+	f := newOpenAIFilesFixture(t, true, filesAccount(1, "k1", officialBase))
+	id := f.mustUpload("alice", "private file")
+	f.set(`{"enabled":false}`)
+
+	status, _, payload := f.do("bob", http.MethodPost, "/v1/responses", "application/json", strings.NewReader(`{"model":"gpt-5.1","input":`+fileInput(id)+`}`))
+	require.Equal(t, http.StatusNotFound, status, payload)
+	require.Equal(t, "No such File object: "+id, gjson.Get(payload, "error.message").String())
+	require.Empty(t, f.fake.responseCalls(), "foreign registered file must not reach upstream")
+
+	status, payload = f.respond("alice", fileInput(id))
+	require.Equal(t, http.StatusBadRequest, status, payload)
+	require.Equal(t, "openai_files_disabled", gjson.Get(payload, "error.code").String())
+	require.Empty(t, f.fake.responseCalls(), "owned registered file must not reach upstream while disabled")
+
+	status, payload = f.respond("alice", fileInput("file-unknown"))
+	require.Equal(t, http.StatusOK, status, payload)
+	require.Len(t, f.fake.responseCalls(), 1, "unknown IDs retain legacy forwarding when setting is readable and disabled")
+}
+
 func TestOpenAIFilesUploadPrefersAccountOfLatestFile(t *testing.T) {
 	k1, k2 := filesAccount(1, "k1", officialBase), filesAccount(2, "k2", officialBase)
 	f := newOpenAIFilesFixture(t, true, k1, k2)

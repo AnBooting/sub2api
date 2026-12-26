@@ -458,9 +458,11 @@ runtime through `GET`/`PUT /api/v1/admin/settings/openai-files`; `config.yaml` s
 defaults and hard maximums in code always apply.
 
 - **Pausing.** Set `uploads_enabled` to `false`. New uploads get a 503 while existing files
-  can still be listed, read, deleted and referenced. Do not switch `enabled` off for this:
-  that also hides existing files from their owners and stops every ownership check, so a
-  request naming another user's file id is forwarded to OpenAI like any unknown id.
+  can still be listed, read, deleted and referenced. Turning `enabled` off disables Files
+  operations and blocks references to owned registered files with an explicit error. Ownership
+  checks remain active: another user's registered file id is indistinguishable from a missing
+  id (404) and is never sent upstream. An unregistered id retains legacy forwarding while the
+  setting is readable and disabled; unreadable settings fail closed with 503.
 - **Slow clients.** At least 64 KiB must arrive in every `upload_stall_timeout_seconds`
   spent waiting for the client, even when `gateway.request_body_read_timeout_seconds` is 0.
   `upload_timeout_seconds` bounds the whole transfer. Uploads do not use inference

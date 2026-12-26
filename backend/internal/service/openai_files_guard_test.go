@@ -81,6 +81,42 @@ func TestOpenAIFileUpstreamBodyCheck(t *testing.T) {
 	}
 }
 
+func TestOpenAIFileUpstreamBodyCheckWhenFilesDisabled(t *testing.T) {
+	cfg := openAIFilesTestConfig(t)
+	cfg.Gateway.OpenAIFilesEnabled = false
+	repo := &openAIFilesGuardRepo{}
+	svc := &OpenAIGatewayService{cfg: cfg, openAIFileRepo: repo}
+	official := &Account{ID: 7, Platform: PlatformOpenAI, Type: AccountTypeAPIKey, Credentials: map[string]any{"api_key": "k"}}
+	body := []byte(`{"input":[{"file_id":"file-a"}]}`)
+
+	err := svc.checkOpenAIFileUpstreamBody(WithOpenAIFilePin(context.Background(), 1, 7), official, "", body)
+	var fileErr *OpenAIFileError
+	require.ErrorAs(t, err, &fileErr)
+	require.Equal(t, "openai_files_disabled", fileErr.Code)
+
+	err = svc.checkOpenAIFileUpstreamBody(WithOpenAIFilePin(context.Background(), 2, 7), official, "", body)
+	require.ErrorAs(t, err, &fileErr)
+	require.Equal(t, http.StatusNotFound, fileErr.Status)
+	require.NoError(t, svc.checkOpenAIFileUpstreamBody(context.Background(), official, "", []byte(`{"file_id":"file-z"}`)))
+	require.True(t, svc.OpenAIFileChecksActive(context.Background()))
+}
+
+func TestOpenAIFileReferenceRejectionWhenFilesDisabled(t *testing.T) {
+	cfg := openAIFilesTestConfig(t)
+	cfg.Gateway.OpenAIFilesEnabled = false
+	svc := &OpenAIGatewayService{cfg: cfg, openAIFileRepo: &openAIFilesGuardRepo{}}
+	body := []byte(`{"input":[{"file_id":"file-a"}]}`)
+
+	err := svc.RejectOpenAIFileReferences(context.Background(), 2, "", body, "not supported")
+	var fileErr *OpenAIFileError
+	require.ErrorAs(t, err, &fileErr)
+	require.Equal(t, http.StatusNotFound, fileErr.Status)
+	err = svc.RejectOpenAIFileReferences(context.Background(), 1, "", body, "not supported")
+	require.ErrorAs(t, err, &fileErr)
+	require.Equal(t, "openai_files_disabled", fileErr.Code)
+	require.NoError(t, svc.RejectOpenAIFileReferences(context.Background(), 1, "", []byte(`{"file_id":"file-z"}`), "not supported"))
+}
+
 // 关闭原因会发给客户端：归属表出错时不得带上数据库错误的原文。
 func TestOpenAIFileWSCloseReasonHidesInternalError(t *testing.T) {
 	cfg := openAIFilesTestConfig(t)

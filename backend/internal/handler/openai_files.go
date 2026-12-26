@@ -372,7 +372,7 @@ const openAIFileOnlyResponsesMessage = "Uploaded files are only supported on POS
 
 // RejectOpenAIFileReferences 是 /v1/responses（含 compact、input_tokens）以外全部推理入口共用的检查：这些入口不固定账号，
 // 引用已登记的文件会绕过归属校验，因此在选号与转发之前拒绝。挂在统一中间件链上，
-// 新增入口自动受保护。功能关闭时直接放行；请求不含 file_id 时不查表。
+// 新增入口自动受保护。关闭时仍查已登记引用的归属；请求不含 file_id 时不查表。
 func (h *OpenAIGatewayHandler) RejectOpenAIFileReferences() gin.HandlerFunc {
 	return func(c *gin.Context) {
 		if h == nil || !h.gatewayService.OpenAIFileChecksActive(c.Request.Context()) {

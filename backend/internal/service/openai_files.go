@@ -129,6 +129,10 @@ func openAIFileStoreError(err error) *OpenAIFileError {
 		Message: "File ownership could not be verified; retry later", cause: err}
 }
 
+func openAIFilesDisabledError() *OpenAIFileError {
+	return openAIFileInvalidRequest("file_id", "openai_files_disabled", "OpenAI Files is disabled; this file reference cannot be used")
+}
+
 // HostsOpenAIFiles 报告账号是否直连 OpenAI 官方 Files API：仅 API Key 账号，且实际
 // base_url 指向 api.openai.com。OAuth 与第三方中转没有可用或可信的文件存储。
 func (a *Account) HostsOpenAIFiles() bool {
@@ -295,6 +299,9 @@ func (s *OpenAIGatewayService) checkOpenAIFileUpstreamBody(ctx context.Context, 
 			return OpenAIFileNotFound(file.UpstreamFileID)
 		}
 	}
+	if len(files) > 0 && !s.OpenAIFilesEnabled(ctx) {
+		return openAIFilesDisabledError()
+	}
 	return nil
 }
 
@@ -303,7 +310,7 @@ func (s *OpenAIGatewayService) checkOpenAIFileUpstreamBody(ctx context.Context, 
 func (s *OpenAIGatewayService) refuseOpenAIFileUpstreamRequest(request *http.Request, account *Account) (*http.Response, error) {
 	ctx := request.Context()
 	if request.Body == nil || request.Body == http.NoBody || ctx.Value(openAIFileRelayContextKey{}) != nil ||
-		!account.HostsOpenAIFiles() || !s.OpenAIFileChecksActive(ctx) {
+		!account.HostsOpenAIFiles() {
 		return nil, nil
 	}
 	if request.GetBody != nil {
@@ -382,7 +389,7 @@ func openAIFileWSCloseError(err error) error {
 
 // writeOpenAIWSUpstreamPayload 是向上游 WebSocket 写入请求帧的唯一入口，先执行同一项检查。
 func (s *OpenAIGatewayService) writeOpenAIWSUpstreamPayload(ctx context.Context, account *Account, lease *openAIWSConnLease, payload any) error {
-	if account.HostsOpenAIFiles() && s.OpenAIFileChecksActive(ctx) {
+	if account.HostsOpenAIFiles() {
 		raw, err := json.Marshal(payload)
 		if err != nil {
 			return err
@@ -510,12 +517,9 @@ func collectOpenAIFileFormIDs(contentType string, body []byte) ([]string, error)
 	}
 }
 
-// openAIFileReferenceIDs 返回请求引用的全部文件 id。功能关闭时返回空；开关状态读不出来时，
-// 带 file_id 的请求一律 503，不能当作关闭而跳过归属检查。
+// openAIFileReferenceIDs 返回请求引用的全部文件 id。即使功能关闭也解析引用，以便检查
+// 已登记文件的归属；设置读不出来时，带 file_id 的请求一律 503。
 func (s *OpenAIGatewayService) openAIFileReferenceIDs(ctx context.Context, contentType string, body []byte) ([]string, error) {
-	if !s.OpenAIFileChecksActive(ctx) {
-		return nil, nil
-	}
 	ids, err := collectOpenAIFileIDs(body)
 	if err != nil {
 		return nil, err
@@ -524,7 +528,8 @@ func (s *OpenAIGatewayService) openAIFileReferenceIDs(ctx context.Context, conte
 	if err != nil {
 		return nil, err
 	}
-	if ids = append(ids, formIDs...); len(ids) > 0 && !s.OpenAIFilesEnabled(ctx) {
+	ids = append(ids, formIDs...)
+	if len(ids) > 0 && s.openAIFilesSettings(ctx).Unreadable {
 		return nil, openAIFileStoreError(errOpenAIFilesSettingsUnreadable)
 	}
 	return ids, nil
@@ -549,7 +554,7 @@ func (s *OpenAIGatewayService) ownedOpenAIFileReferences(ctx context.Context, us
 }
 
 // RejectOpenAIFileReferences 用于不能固定账号的入口：引用已登记的文件一律报错，
-// 别人的文件与不存在相同（404），自己的文件返回 400 与 unsupported 说明。
+// 别人的文件与不存在相同（404）；自有文件返回 unsupported 或 Files disabled 错误。
 func (s *OpenAIGatewayService) RejectOpenAIFileReferences(ctx context.Context, userID int64, contentType string, body []byte, unsupported string) error {
 	ids, err := s.openAIFileReferenceIDs(ctx, contentType, body)
 	if err != nil {
@@ -560,13 +565,16 @@ func (s *OpenAIGatewayService) RejectOpenAIFileReferences(ctx context.Context, u
 		return err
 	}
 	if len(files) > 0 {
+		if !s.OpenAIFilesEnabled(ctx) {
+			return openAIFilesDisabledError()
+		}
 		return openAIFileInvalidRequest("file_id", "file_reference_unsupported", unsupported)
 	}
 	return nil
 }
 
 // ResolveOpenAIFileReferences 校验请求引用的文件归属，返回必须使用的账号。
-// 返回 0 表示功能关闭或没有引用已登记的文件，此时请求行为不变。
+// 返回 0 表示没有引用已登记的文件；未知 id 保持上游原有处理。
 func (s *OpenAIGatewayService) ResolveOpenAIFileReferences(ctx context.Context, userID int64, body []byte) (int64, error) {
 	ids, err := s.openAIFileReferenceIDs(ctx, "", body)
 	if err != nil {
@@ -575,6 +583,9 @@ func (s *OpenAIGatewayService) ResolveOpenAIFileReferences(ctx context.Context, 
 	files, err := s.ownedOpenAIFileReferences(ctx, userID, ids)
 	if err != nil {
 		return 0, err
+	}
+	if len(files) > 0 && !s.OpenAIFilesEnabled(ctx) {
+		return 0, openAIFilesDisabledError()
 	}
 	now := time.Now()
 	accountID := int64(0)

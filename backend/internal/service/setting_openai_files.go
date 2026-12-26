@@ -89,7 +89,7 @@ type openAIFilesSwitch struct {
 }
 
 var openAIFilesSwitches = []openAIFilesSwitch{
-	{"enabled", "Whole feature. Turning it off also hides existing files from their owners and stops ownership checks on file ids; to pause the feature use uploads_enabled instead.",
+	{"enabled", "Whole feature. Turning it off disables Files API operations and blocks owned file references; ownership checks for registered file ids remain active. Use uploads_enabled to pause uploads only.",
 		func(s *OpenAIFilesSettings) *bool { return &s.Enabled }},
 	{"uploads_enabled", "Accept new uploads. Turn this off to pause the feature: existing files can still be listed, read, deleted and referenced, and ownership checks stay active.",
 		func(s *OpenAIFilesSettings) *bool { return &s.UploadsEnabled }},
