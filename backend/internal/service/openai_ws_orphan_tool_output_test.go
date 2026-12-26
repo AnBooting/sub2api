@@ -357,6 +357,25 @@ func TestOpenAIWSToolCallChainWithUnseenParent(t *testing.T) {
 	require.Equal(t, 1, resolution.dropped)
 }
 
+func TestOpenAIWSToolCallChainDoesNotCarryCallsAcrossParentSwitch(t *testing.T) {
+	oauth := &Account{Platform: PlatformOpenAI, Type: AccountTypeOAuth}
+	chain := &openAIWSToolCallChain{}
+	chain.startTurn([]byte(`{"input":[{"type":"message","role":"user"}]}`), false)
+	chain.observe(gjson.Parse(parallelTestCall1))
+	chain.finishTurn("response.completed", "resp_A")
+
+	// A request explicitly continues a different response chain. Its successful
+	// response must not inherit call_1 from resp_A.
+	chain.startTurn([]byte(`{"previous_response_id":"resp_external","input":[{"type":"message","role":"user"}]}`), true)
+	chain.finishTurn("response.completed", "resp_B")
+
+	resolution, err := chain.resolveToolOutputs(oauth, []byte(`{"input":[`+parallelTestOut1+`,`+orphanTestUser+`]}`), nil)
+	require.NoError(t, err)
+	require.False(t, resolution.needsAnchor, "a call from the abandoned parent must not be anchored to resp_B")
+	require.Equal(t, 1, resolution.dropped)
+	require.Equal(t, `"message"`, gjson.GetBytes(resolution.payload, "input.0.type").Raw)
+}
+
 const (
 	failedEvent    = `{"type":"response.failed","response":{"id":"resp_failed","model":"gpt-5.1","error":{"code":"server_error","message":"boom"}}}`
 	cancelledEvent = `{"type":"response.cancelled","response":{"id":"resp_failed","model":"gpt-5.1"}}`

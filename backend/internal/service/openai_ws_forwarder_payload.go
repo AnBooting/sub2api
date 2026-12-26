@@ -780,6 +780,9 @@ type openAIWSToolCallState struct {
 	// omitted holds the pending calls that a history replay left out. The last
 	// response does not know them, so it cannot anchor their outputs.
 	omitted map[string]struct{}
+	// abandoned identifies calls known before switching to an external parent.
+	// Unknown outputs may still belong to that parent, but these cannot.
+	abandoned map[string]struct{}
 	// unseenParent is set while the chain continues a response that this
 	// connection never saw, whose calls are therefore unknown.
 	unseenParent bool
@@ -798,13 +801,27 @@ func (c *openAIWSToolCallChain) anchorID() string {
 // startTurn records the payload about to be sent. A turn that neither carries a
 // previous_response_id nor replays history starts a new chain.
 func (c *openAIWSToolCallChain) startTurn(payload []byte, continues bool) {
-	next := &openAIWSToolCallState{pending: map[string]struct{}{}, answered: map[string]struct{}{}, omitted: map[string]struct{}{}}
+	next := &openAIWSToolCallState{pending: map[string]struct{}{}, answered: map[string]struct{}{}, omitted: map[string]struct{}{}, abandoned: map[string]struct{}{}}
 	if continues {
-		maps.Copy(next.pending, c.state.pending)
-		maps.Copy(next.answered, c.state.answered)
-		maps.Copy(next.omitted, c.state.omitted)
 		previousResponseID := openAIWSPayloadStringFromRaw(payload, "previous_response_id")
-		next.unseenParent = previousResponseID != "" && (c.state.unseenParent || previousResponseID != c.lastResponseID)
+		if previousResponseID == "" || previousResponseID == c.lastResponseID {
+			maps.Copy(next.pending, c.state.pending)
+			maps.Copy(next.answered, c.state.answered)
+			maps.Copy(next.omitted, c.state.omitted)
+			maps.Copy(next.abandoned, c.state.abandoned)
+			next.unseenParent = c.state.unseenParent
+		} else {
+			// An explicit parent outside this connection's latest response starts
+			// a distinct chain. Keep unknown-output protection, but never attribute
+			// calls from the old chain to that parent.
+			maps.Copy(next.abandoned, c.state.abandoned)
+			for _, calls := range []map[string]struct{}{c.state.pending, c.state.answered, c.state.omitted} {
+				for id := range calls {
+					next.abandoned[id] = struct{}{}
+				}
+			}
+			next.unseenParent = true
+		}
 	}
 	input := gjson.Get(openAIWSPayloadStringView(payload), "input")
 	input.ForEach(func(_, item gjson.Result) bool {
@@ -933,7 +950,7 @@ func (c *openAIWSToolCallChain) resolveToolOutputs(account *Account, payload []b
 	}
 	owed := func(callID string) bool {
 		return has(c.state.pending, callID) ||
-			(keepUnknown && !has(c.state.answered, callID) && !has(references, callID))
+			(keepUnknown && !has(c.state.answered, callID) && !has(c.state.abandoned, callID) && !has(references, callID))
 	}
 	for _, item := range items {
 		if callID, isOutput := outputCallID(item); isOutput && callID != "" && !has(ownCalls, callID) && owed(callID) {

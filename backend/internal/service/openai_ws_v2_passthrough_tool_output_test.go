@@ -25,8 +25,13 @@ func TestOpenAIWSPassthroughOAuthToolOutputsAreAnchoredOrRefused(t *testing.T) {
 		frames []string
 		want   []string // expected upstream input after the first turn
 	}{
-		"tool output only":          {frames: []string{frame(parallelTestOut1)}, want: []string{"resp_1|out:1"}},
-		"client anchor is kept":     {frames: []string{withPrev(frame(parallelTestOut1, orphanTestStray))}, want: []string{"resp_1|out:1 out:unknown"}},
+		"tool output only":      {frames: []string{frame(parallelTestOut1)}, want: []string{"resp_1|out:1"}},
+		"client anchor is kept": {frames: []string{withPrev(frame(parallelTestOut1, orphanTestStray))}, want: []string{"resp_1|out:1 out:unknown"}},
+		"parent switch drops old chain output": {
+			second: orphanTestCompleted("resp_B", "[]"),
+			frames: []string{strings.Replace(frame(orphanTestUser), `"store":false`, `"store":false,"previous_response_id":"resp_external"`, 1), frame(parallelTestOut1, orphanTestUser)},
+			want:   []string{"resp_external|message", "|message"},
+		},
 		"output without call_id":    {frames: []string{frame(parallelTestOut1, noCallIDOutput)}, want: []string{"resp_1|out:1"}},
 		"client pair next to it":    {frames: []string{frame(parallelTestCall3, parallelTestOut3, parallelTestOut1)}, want: []string{"resp_1|call:3 out:3 out:1"}},
 		"self-contained with stray": {frames: []string{frame(orphanTestUser, parallelTestCall1, parallelTestOut1, orphanTestStray)}, want: []string{"|message call:1 out:1"}},
