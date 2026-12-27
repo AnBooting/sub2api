@@ -827,6 +827,18 @@ func (d inflightEstimateDeps) validateNativePricingRequest(ctx context.Context, 
 	if d.billing == nil || req.Model == "" {
 		return nil
 	}
+	// Estimation also considers the public alias. For native token prices use
+	// only the frozen billing policy of the active group. Other requests can
+	// defer price validation until after local warmup interception.
+	locked := GatewayRequestBillingFromContext(ctx)
+	if req.Kind == InflightEstimateToken && locked != nil && locked.requestedModel == req.Model && apiKey != nil && apiKey.GroupID != nil {
+		if candidate := locked.candidates[*apiKey.GroupID]; candidate != nil {
+			prices := locked.billing.pricingService
+			if prices.RequiresNativeCNY(req.Model) || prices.RequiresNativeCNY(candidate.mapping.MappedModel) {
+				return locked.validateGroupPricing(*apiKey.GroupID)
+			}
+		}
+	}
 	primary, _, _ := inflightBillingModelCandidates(ctx, d, apiKey, req.Model)
 	for _, model := range primary {
 		requiresNative := d.billing.pricingService.RequiresNativeCNY(model)

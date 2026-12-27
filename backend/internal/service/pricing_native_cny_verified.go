@@ -5,7 +5,7 @@ import (
 	"time"
 )
 
-// Published mainland rates per million tokens, checked 2026-12-22. These
+// Published mainland rates per million tokens, checked 2026-12-22 unless dated below. These
 // supplement the remote catalog when it has no complete original CNY card. Do not
 // merge dimensions across price lists or use a neighbouring model's rates.
 // https://platform.minimax.cn/docs/pricing/overview.md
@@ -20,9 +20,11 @@ var verifiedNativeRates = []NativeCNYCard{
 	{Provider: "sensenova", ModelID: "sensenova-6.9-flash", NativeRates: NativeRates{Input: float64Ptr(1), Output: float64Ptr(4), CacheRead: float64Ptr(0.10)}},
 	{Provider: "moonshotai-cn", ModelID: "kimi-k3.1-pro", NativeRates: NativeRates{Input: float64Ptr(13), Output: float64Ptr(68), CacheRead: float64Ptr(1.30), CacheWrite: float64Ptr(13), CacheWrite1h: float64Ptr(26)}},
 	{Provider: "moonshotai-cn", ModelID: "kimi-k3.1-pro-highspeed", NativeRates: NativeRates{Input: float64Ptr(26), Output: float64Ptr(136), CacheRead: float64Ptr(1.30), CacheWrite: float64Ptr(26), CacheWrite1h: float64Ptr(52)}},
+	{Provider: "moonshotai-cn", ModelID: "kimi-k3.2-flash", FetchedAt: time.Date(2026, 12, 28, 0, 0, 0, 0, time.UTC),
+		NativeRates: NativeRates{Input: float64Ptr(2), Output: float64Ptr(8), CacheRead: float64Ptr(.04), CacheWrite: float64Ptr(2), CacheWrite1h: float64Ptr(4)}},
 }
 
-const verifiedCNYSource = "verified-cny:2026-12-22"
+const verifiedCNYSourcePrefix = "verified-cny:"
 
 // https://platform.minimax.cn/docs/api-reference/text-prompt-caching.md
 // Only apply this rule to the exact SKUs whose cache policy was verified.
@@ -62,8 +64,10 @@ func verifiedNativeCNYCard(name string) *NativeCNYCard {
 	for i := range verifiedNativeRates {
 		if strings.EqualFold(verifiedNativeRates[i].ModelID, id) {
 			card := cloneRequestNativeCard(&verifiedNativeRates[i])
-			card.Source = verifiedCNYSource
-			card.FetchedAt = time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
+			if card.FetchedAt.IsZero() {
+				card.FetchedAt = time.Date(2026, 12, 22, 0, 0, 0, 0, time.UTC)
+			}
+			card.Source = verifiedCNYSourcePrefix + card.FetchedAt.Format(time.DateOnly)
 			return card
 		}
 	}

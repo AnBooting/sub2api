@@ -51,14 +51,14 @@ export interface GroupPricingSummary {
   incompleteModels: string[]
 }
 
-/**
- * token 模式规则的必需价格字段。
- * CNY 另需缓存写价与缓存读价（与后端 manualTokenPricingError 一致；
- * USD 缺缓存价时后端用基础价的缓存价补齐，因此不算缺价）。
- */
-export function requiredTokenPriceFields(currency?: string): string[] {
+// A manual USD card can inherit cache rates only from a USD base. An
+// unprobed rule retains the static group summary until a probe completes.
+export function requiredTokenPriceFields(currency?: string, snapshot?: ModelDefaultPricing): string[] {
   const fields = ['input_price', 'output_price']
-  if (currency === 'CNY') fields.push('cache_write_price', 'cache_read_price')
+  const usd = snapshot?.usd_cache
+  const noBase = snapshot?.found === false || snapshot?.currency === 'CNY'
+  if (currency === 'CNY' || (usd ? !usd.write : noBase)) fields.push('cache_write_price')
+  if (currency === 'CNY' || (usd ? !usd.read : noBase)) fields.push('cache_read_price')
   return fields
 }
 
@@ -77,7 +77,7 @@ function rulePriceValue(
 }
 
 /** 规则里缺失的必需价格字段。 */
-export function missingRulePriceFields(rule: ChannelModelPricing): string[] {
+export function missingRulePriceFields(rule: ChannelModelPricing, snapshot?: ModelDefaultPricing): string[] {
   const mode = rule.billing_mode || 'token'
   if (mode !== 'token') {
     // 按次/图片/视频：默认单价或计费层级至少要有一个（与渠道表单校验一致）。
@@ -86,7 +86,7 @@ export function missingRulePriceFields(rule: ChannelModelPricing): string[] {
     if (rule.per_request_price != null || hasTier || hasImage) return []
     return ['per_request_price']
   }
-  return requiredTokenPriceFields(rule.currency).filter(field => rulePriceValue(rule, field) == null)
+  return requiredTokenPriceFields(rule.currency, snapshot).filter(field => rulePriceValue(rule, field) == null)
 }
 
 /** 规则里是否填了任何价格（用于区分「手工定价」与「只登记模型」）。 */
@@ -138,7 +138,7 @@ export function priceStatusOf(
     }
   }
 
-  const missing = missingRulePriceFields(rule)
+  const missing = missingRulePriceFields(rule, snapshot)
 
   // 规则填全了 → 手工价，直接可计费。
   if (missing.length === 0) {
@@ -162,9 +162,9 @@ export function priceStatusOf(
     }
   }
 
-  // CNY 手工 token 价缺字段 → 后端 manualTokenPricingError 直接拒绝，
-  // 即使有官方 CNY 价卡也不行（CNY 手工价是运营者售价，不继承官方价）。
-  if ((rule.billing_mode || 'token') === 'token' && rule.currency === 'CNY') {
+  // Explicit cache gaps cannot be filled with a TTL rate or a different currency.
+  const missingCache = missing.includes('cache_write_price') || missing.includes('cache_read_price')
+  if (rule.currency === 'CNY' || (ruleHasAnyPrice(rule) && (snapshot?.currency === 'CNY' || missingCache))) {
     return {
       availability: 'rejected',
       source: 'none',

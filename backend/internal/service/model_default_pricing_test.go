@@ -70,3 +70,20 @@ func TestDefaultPricingSnapshotWithoutTokenRatesIsNotReady(t *testing.T) {
 	p.ImageOutputPricePerToken = 3e-5
 	require.True(t, p.DefaultPricingSnapshot().SnapshotReady)
 }
+
+func TestNativeDefaultReportsIndependentUSDCachePresence(t *testing.T) {
+	billing := newNativeBillingTest(t)
+	const model = "kimi-k3.2-flash"
+	now := time.Now()
+	quote := billing.ModelDefaultPricingAt(model, now)
+	require.True(t, quote.NativeCNY)
+	require.Nil(t, quote.USDCache)
+	billing.pricingService.pricingData[model] = &LiteLLMModelPricing{
+		InputCostPerToken: 1e-6, OutputCostPerToken: 2e-6,
+		TokenPricePresence: TokenPricePresence{Known: true, Input: true, Output: true, CacheWrite: true},
+	}
+	quote = billing.ModelDefaultPricingAt(model, now)
+	require.True(t, quote.NativeCNY)
+	require.Equal(t, &USDCachePresence{Write: true}, quote.USDCache)
+	require.InDelta(t, 2e-6, *quote.CacheWritePrice, 1e-12)
+}

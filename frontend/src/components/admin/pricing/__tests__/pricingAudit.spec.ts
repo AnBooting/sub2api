@@ -5,6 +5,7 @@
  * buildPriceTableRows），不重写判定逻辑。
  */
 import { describe, expect, it } from 'vitest'
+import { priceStatusOf } from '../priceStatus'
 import {
   buildPriceTableRows,
   cardStatusOf,
@@ -131,6 +132,29 @@ describe('requiredPriceFields / missingPriceFields', () => {
 describe('resolveMissingPriceRows', () => {
   const groupRule = rule({ models: ['gpt-5'], input_price: 1e-6, output_price: null })
 
+  it('checks missing USD cache rates against the probed base without treating a TTL as the write rate', () => {
+    const model = 'kimi-k3.2-flash'
+    const manual = rule({
+      models: [model], input_price: 2e-6, output_price: 8e-6, cache_read_price: 0, cache_write_1h_price: 4e-6
+    })
+    const data = collectPricingAuditData([channel({ model_pricing: [manual] })], [])
+    const missing = { found: false }
+    expect(priceStatusOf(manual, missing).availability).toBe('rejected')
+    expect(resolveMissingPriceRows(data, { results: { [model]: missing }, failures: {} }))
+      .toMatchObject([{ kind: 'rule', missingFields: ['cache_write_price'] }])
+
+    const native = { found: true, native_cny: true, currency: 'CNY' as const,
+      input_price: 2e-6, output_price: 8e-6, cache_write_price: 2e-6, cache_read_price: 4e-8 }
+    expect(priceStatusOf(manual, native).availability).toBe('rejected')
+    expect(resolveMissingPriceRows(data, { results: { [model]: native }, failures: {} })).toHaveLength(1)
+    const inherited = { ...native, usd_cache: { read: false, write: true } }
+    expect(priceStatusOf(manual, inherited).availability).toBe('billable')
+    expect(resolveMissingPriceRows(data, { results: { [model]: inherited }, failures: {} })).toHaveLength(0)
+    manual.cache_write_price = 0
+    expect(priceStatusOf(manual, missing).availability).toBe('billable')
+    expect(resolveMissingPriceRows(data, { results: { [model]: missing }, failures: {} })).toHaveLength(0)
+  })
+
   it('flags an incomplete group rule even when the default price card is complete', () => {
     const data = collectPricingAuditData(
       [],
@@ -229,7 +253,10 @@ describe('resolveMissingPriceRows', () => {
   it('keeps incomplete manual prices visible even with native CNY available', () => {
     const data = collectPricingAuditData([channel({ model_pricing: [rule({ models: ['model'], cache_write_1h_price: 0 })] })], [])
     const probe = { results: { model: { found: true, native_cny: true, currency: 'CNY' as const, input_price: 1e-6, output_price: 4e-6 } }, failures: {} }
-    expect(resolveMissingPriceRows(data, probe)[0]).toMatchObject({ kind: 'rule', missingFields: ['input_price', 'output_price'] })
+    expect(resolveMissingPriceRows(data, probe)[0]).toMatchObject({
+      kind: 'rule',
+      missingFields: ['input_price', 'output_price', 'cache_write_price', 'cache_read_price']
+    })
     expect(buildPriceTableRows(data, probe)[0]).toMatchObject({ source: 'manual', inputPrice: null, currency: 'USD' })
   })
 
