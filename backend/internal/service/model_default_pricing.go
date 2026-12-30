@@ -2,12 +2,21 @@ package service
 
 import (
 	"maps"
+	"strings"
 	"time"
 )
+
+// USDCachePresence describes the fields a manual USD override can inherit.
+// An original CNY quote may coexist with an independent USD catalog entry.
+type USDCachePresence struct {
+	Read  bool `json:"read"`
+	Write bool `json:"write"`
+}
 
 // ModelDefaultPricing is a one-time snapshot of current base token rates.
 // Nullable cache fields distinguish unknown native CNY rates from explicit zero.
 type ModelDefaultPricing struct {
+	USDCache                   *USDCachePresence  `json:"usd_cache,omitempty"`
 	NativeCNY                  bool               `json:"native_cny,omitempty"`
 	NativeSourceKind           string             `json:"native_source_kind,omitempty"`
 	Found                      bool               `json:"found"`
@@ -47,17 +56,22 @@ func (s *BillingService) ModelDefaultPricingAt(model string, at time.Time) Model
 		}
 	}
 	quote := p.DefaultPricingSnapshot()
+	usd := p
 	if quote.NativeCNY {
+		usd, _ = s.getUSDModelPricingAt(model, at)
 		switch {
 		case p.NativeCard.Retained:
 			quote.NativeSourceKind = "retained"
-		case p.NativeCard.Source == verifiedCNYSource:
+		case strings.HasPrefix(p.NativeCard.Source, verifiedCNYSourcePrefix):
 			quote.NativeSourceKind = "verified"
 		case p.NativeCard.Source == nativeCNYSupplementDefaultURL || (s.pricingService.cfg != nil && p.NativeCard.Source != "" && p.NativeCard.Source == s.pricingService.cfg.Pricing.NativeCNYSupplementURL):
 			quote.NativeSourceKind = "supplement"
 		default:
 			quote.NativeSourceKind = "primary"
 		}
+	}
+	if usd != nil && usd.TokenPricePresence.Known {
+		quote.USDCache = &USDCachePresence{Read: usd.TokenPricePresence.CacheRead, Write: usd.TokenPricePresence.CacheWrite}
 	}
 	return quote
 }

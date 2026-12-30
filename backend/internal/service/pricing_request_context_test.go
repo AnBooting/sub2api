@@ -360,3 +360,43 @@ func TestFrozenCacheWriteAndUltrafastOverrides(t *testing.T) {
 	require.Equal(t, 0.002, *pricing.CacheCreation12hPricePerToken)
 	require.Equal(t, 3.5, *pricing.UltrafastMultiplierOverride)
 }
+
+func TestNativeTokenPreflightUsesFrozenBillingModel(t *testing.T) {
+	const alias, target = "kimi-custom-flash", "kimi-k3.2-flash"
+	group := &Group{ID: 7, Platform: PlatformOpenAI, RateMultiplier: 1.5}
+	key := &APIKey{GroupID: &group.ID, Group: group}
+	req := InflightEstimateRequest{Model: alias, Kind: InflightEstimateToken}
+	for _, tc := range []struct {
+		source, mapped string
+		reject         bool
+	}{
+		{BillingModelSourceChannelMapped, target, false},
+		{BillingModelSourceRequested, target, true},
+		{BillingModelSourceChannelMapped, "kimi-unknown", true},
+	} {
+		t.Run(tc.source+"/"+tc.mapped, func(t *testing.T) {
+			channel := Channel{ID: 3, Status: StatusActive, GroupIDs: []int64{group.ID}, BillingModelSource: tc.source,
+				ModelMapping: map[string]map[string]string{group.Platform: {alias: tc.mapped}}}
+			channels := newTestChannelServiceWithCache(t, populateChannelCache([]Channel{channel}, map[int64]string{group.ID: group.Platform}))
+			billing := newNativeBillingTest(t)
+			gw := &OpenAIGatewayService{billingService: billing, channelService: channels, resolver: NewModelPricingResolver(channels, billing)}
+			ctx, frozen, err := gw.PrepareRequestBilling(context.Background(), key, req)
+			require.NoError(t, err)
+			if tc.reject {
+				require.ErrorIs(t, gw.ValidateRequestPricing(ctx, key, req), ErrModelPricingUnavailable)
+				require.ErrorIs(t, gw.ValidateNativePricingRequest(ctx, key, req), ErrModelPricingUnavailable)
+				return
+			}
+			require.NoError(t, gw.ValidateRequestPricing(ctx, key, req))
+			require.NoError(t, gw.ValidateNativePricingRequest(ctx, key, req))
+			scope, err := frozen.ScopeFor(group.ID, target, "")
+			require.NoError(t, err)
+			require.Equal(t, target, scope.BillingModel)
+			quote, err := frozen.PricingFor(scope)
+			require.NoError(t, err)
+			cost, err := quote.Calculate(CostInput{Tokens: UsageTokens{InputTokens: 1000, OutputTokens: 100, CacheReadTokens: 500}})
+			require.NoError(t, err)
+			require.InDelta(t, (2*1000+8*100+0.04*500)*1.5/1e6, cost.ActualCost, 1e-12)
+		})
+	}
+}

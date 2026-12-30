@@ -16,6 +16,10 @@ func (r *RequestBillingContext) validateRequestPricing(req InflightEstimateReque
 	if r.requestedGroupID != nil {
 		groupID = *r.requestedGroupID
 	}
+	return r.validateGroupPricing(groupID)
+}
+
+func (r *RequestBillingContext) validateGroupPricing(groupID int64) error {
 	candidate, known := r.candidates[groupID]
 	if !known {
 		return fmt.Errorf("%w: requested group is not a frozen candidate", ErrModelPricingUnavailable)
@@ -25,15 +29,8 @@ func (r *RequestBillingContext) validateRequestPricing(req InflightEstimateReque
 		expected = candidate.allowedUpstreamModels
 	}
 	for _, upstream := range expected {
-		scope, err := r.ScopeFor(groupID, upstream, "")
-		if err != nil {
-			return err
-		}
-		quote, err := r.PricingFor(scope)
-		if err != nil {
-			return err
-		}
-		if err = quote.Availability(); err != nil {
+		// ScopeFor resolves the frozen price and checks its availability.
+		if _, err := r.ScopeFor(groupID, upstream, ""); err != nil {
 			return err
 		}
 	}

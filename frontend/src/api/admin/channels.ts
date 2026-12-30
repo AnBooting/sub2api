@@ -185,6 +185,8 @@ export async function remove(id: number): Promise<void> {
 export type ModelPricingSource = 'manual' | 'catalog' | 'fallback' | (string & {})
 
 export interface ModelDefaultPricing {
+  // Presence in the independent USD base. An explicit zero is a quoted price.
+  usd_cache?: { read: boolean; write: boolean }
   currency?: 'USD' | 'CNY'
   found: boolean
   snapshot_ready?: boolean

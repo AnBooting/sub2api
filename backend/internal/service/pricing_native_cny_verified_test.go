@@ -23,6 +23,7 @@ func TestVerifiedNativeCNYQuotesAndUsage(t *testing.T) {
 		{"MiniMax-M3.1-Flash", 1, 4, .10, 0, 0},
 		{"sensenova-6.9-flash", 1, 4, .10, 0, 0},
 		{"kimi-k3.1-pro", 13, 68, 1.30, 13, 26},
+		{"kimi-k3.2-flash", 2, 8, .04, 2, 4},
 		{"kimi-k3.1-pro-highspeed", 26, 136, 1.30, 26, 52},
 	} {
 		t.Run(tc.model, func(t *testing.T) {

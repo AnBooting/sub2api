@@ -24,8 +24,8 @@
  *      snapshot_ready===false 也可以有可用的输入输出价。
  *
  *   必需价格字段按计费模式判定：
- *   - token 模式：input_price、output_price；币种 CNY 时另需
- *     cache_write_price、cache_read_price（与 usablePriceSnapshot 的 CNY 判定一致）
+ *   - token 模式：input_price、output_price；手工 CNY 或无可继承 USD 缓存价时另需
+ *     cache_write_price、cache_read_price（显式零价有效）
  *   - per_request / image / video 模式：per_request_price
  *     （默认价卡快照没有这个字段，所以这三种计费模式只有手工规则能兜住）
  */
@@ -33,7 +33,7 @@ import type { Channel, ChannelModelPricing, ModelDefaultPricing } from '@/api/ad
 import type { AdminGroup } from '@/types'
 import type { BillingMode } from '@/constants/channel'
 import { perTokenToMTok } from '@/components/admin/channel/types'
-import { builtinPriceAvailable, ruleHasAnyPrice } from './priceStatus'
+import { builtinPriceAvailable, missingRulePriceFields, requiredTokenPriceFields, ruleHasAnyPrice } from './priceStatus'
 
 export type PricingScopeKind = 'channel' | 'group'
 
@@ -196,7 +196,7 @@ export function matchScopeRule(scope: PricingScope, model: string): ChannelModel
 
 /**
  * 某条规则在其计费模式下的必需价格字段。
- *  - token：input_price / output_price；币种为 CNY 时还需要缓存写价与缓存读价
+ *  - token：input_price / output_price；缺少同币种基础价时还需要缓存写价与缓存读价
  *    （与 usablePriceSnapshot 的 CNY 判定保持一致）
  *  - per_request / image / video：per_request_price（默认价卡快照没有这个字段，
  *    所以这三种计费模式只有手工规则能兜住）
@@ -204,29 +204,12 @@ export function matchScopeRule(scope: PricingScope, model: string): ChannelModel
 export function requiredPriceFields(
   rule: Pick<ChannelModelPricing, 'billing_mode' | 'currency'>
 ): string[] {
-  if (rule.billing_mode === 'token') {
-    const fields = ['input_price', 'output_price']
-    if (rule.currency === 'CNY') fields.push('cache_write_price', 'cache_read_price')
-    return fields
-  }
-  return ['per_request_price']
+  return rule.billing_mode === 'token' ? requiredTokenPriceFields(rule.currency) : ['per_request_price']
 }
 
-/** 该规则缺失的必需价格字段。 */
-export function missingPriceFields(rule: ChannelModelPricing): string[] {
-  return requiredPriceFields(rule).filter((field) => {
-    const value =
-      field === 'input_price'
-        ? rule.input_price
-        : field === 'output_price'
-          ? rule.output_price
-          : field === 'cache_write_price'
-            ? rule.cache_write_price
-            : field === 'cache_read_price'
-              ? rule.cache_read_price
-              : rule.per_request_price
-    return value == null
-  })
+export function missingPriceFields(rule: ChannelModelPricing, snapshot?: ModelDefaultPricing): string[] {
+  if (rule.billing_mode === 'token') return missingRulePriceFields(rule, snapshot)
+  return rule.per_request_price == null ? ['per_request_price'] : []
 }
 
 /** 规则里是否填了任何价格（用于区分「手工」与「缺省」）。 */
@@ -375,7 +358,7 @@ export function resolveMissingPriceRows(
 
     for (const ref of refs) {
       if (ruleHasPricingIntent(ref.rule)) {
-        const missing = missingPriceFields(ref.rule)
+        const missing = missingPriceFields(ref.rule, probe.results[model])
         if (missing.length === 0) continue
         rows.push({
           model,
